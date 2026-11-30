@@ -39,14 +39,25 @@ if (!onPostPage) {
   initBoard();
 }
 
-// Arm view. The page loads as the plain site; the first jog key (W A S D Q E),
-// a right click or a drag with the right mouse button swaps to the view from a robot arm's
-// camera, with the page floating in front of it.
+// Arm view: the page floats in front of a robot arm, seen from the camera the
+// arm carries. On a desktop (a mouse and a hover) the site opens in it. Esc
+// leaves it, and a jog key (W A S D Q E), a right click or a right drag goes
+// back in.
 //
-// Its code is kept out of the page's own bundle. On a device with a mouse it
-// is fetched and set up once the page has settled, so that the first key press
-// swaps views at once; elsewhere it is only fetched if asked for.
-{
+// Phones and tablets, and automated visitors (crawlers, headless browsers,
+// AI agents driving a browser), only ever get the plain page: the arm code is
+// never fetched and no key or click switches to it.
+const isAgent = () =>
+  navigator.webdriver === true ||
+  /bot|crawl|spider|slurp|headless|lighthouse|pagespeed|preview|fetch|curl|wget|python|httpclient|axios|playwright|puppeteer|selenium|phantom|gpt|claude|anthropic|openai|perplexity|bytespider|facebookexternalhit|embedly|quora link|vkshare|w3c_validator/i.test(
+    navigator.userAgent
+  );
+const armAllowed =
+  window.matchMedia("(hover: hover) and (pointer: fine)").matches &&
+  !window.matchMedia("(prefers-reduced-motion: reduce)").matches &&
+  !isAgent();
+
+if (armAllowed) {
   const site = document.getElementById("site");
   let armView = null;
   let pending = null;
@@ -71,13 +82,11 @@ if (!onPostPage) {
     if (view && !view.active) view.enter([...held]);
   };
 
-  if (window.matchMedia("(hover: hover) and (pointer: fine)").matches) {
-    const warm = () => (window.requestIdleCallback || setTimeout)(loadArm, { timeout: 4000 });
-    if (document.readyState === "complete") warm();
-    else window.addEventListener("load", warm, { once: true });
-  }
-
   const held = new Set();
+  // Open in the arm view. The chunk starts loading now; the plain page shows
+  // until it is ready.
+  enterArm();
+
   window.addEventListener("keyup", (e) => held.delete(e.key.toLowerCase()));
   window.addEventListener("blur", () => held.clear());
   window.addEventListener("keydown", (e) => {
