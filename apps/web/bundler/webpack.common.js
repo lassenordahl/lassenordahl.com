@@ -13,7 +13,10 @@ module.exports = {
   },
   output: {
     hashFunction: "xxhash64",
-    filename: "[name].bundle.[contenthash].js",
+    // Everything under /assets/ carries a content hash in its name, so
+    // static/_headers lets browsers keep it for good.
+    filename: "assets/[name].[contenthash].js",
+    chunkFilename: "assets/[name].[contenthash].js",
     path: path.resolve(__dirname, "../public"),
     publicPath: "/",
   },
@@ -55,7 +58,10 @@ module.exports = {
       chunks: ['admin'],
       minify: true,
     }),
-    new MiniCSSExtractPlugin(),
+    new MiniCSSExtractPlugin({
+      filename: "assets/[name].[contenthash].css",
+      chunkFilename: "assets/[name].[contenthash].css",
+    }),
   ],
   module: {
     rules: [

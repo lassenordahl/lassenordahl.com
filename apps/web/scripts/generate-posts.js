@@ -57,7 +57,16 @@ function loadMarkdown(slug) {
 
 function generatePostHtml(post, baseHtml) {
   const content = loadMarkdown(post.slug);
-  const htmlContent = content ? marked.parse(content) : '';
+  // Clips load as they come near the screen and play only while on it; the
+  // page's script (src/blog/index.js, deferVideos) does the same to posts it
+  // renders itself. Keep the two in step.
+  const deferVideos = (html) =>
+    html
+      .replace(/<video\b[^>]*\sautoplay\b[^>]*>/g, (tag) =>
+        tag.replace(/\sautoplay\b(="[^"]*")?/, ' data-autoplay').replace(/\spreload="[^"]*"/, '').replace(/>$/, ' preload="none">')
+      )
+      .replace(/<img\b(?![^>]*\sloading=)/g, '<img loading="lazy" decoding="async"');
+  const htmlContent = content ? deferVideos(marked.parse(content)) : '';
 
   // Generate the post detail HTML
   const postDetailHtml = `
@@ -120,7 +129,7 @@ function generatePostHtml(post, baseHtml) {
   // Insert pre-rendered content into post-detail div
   html = html.replace(
     /<div id="post-detail" class="post-detail"><\/div>/,
-    `<div id="post-detail" class="post-detail">${postDetailHtml}</div>`
+    `<div id="post-detail" class="post-detail" data-prerendered="${post.slug}">${postDetailHtml}</div>`
   );
 
   return html;

@@ -13,6 +13,7 @@
 // so we never pull an image from the CDN until you're about to scroll to it.
 
 import { fetchBoardPage } from "./data.js";
+import { scrollToElement } from "../scroll.js";
 
 // Target column width in px; column count is derived from the container so the
 // gutters stay even. MIN 1 means phones collapse to a single column. Tune here.
@@ -200,9 +201,7 @@ export function initBoard() {
   const toBoard = document.getElementById("scroll-to-board");
   if (toBoard) {
     toBoard.addEventListener("click", () => {
-      document
-        .getElementById("board-section")
-        ?.scrollIntoView({ behavior: "smooth" });
+      scrollToElement(document.getElementById("board-section"));
     });
   }
 }

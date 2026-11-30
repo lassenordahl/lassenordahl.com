@@ -6,6 +6,7 @@
     url("./../static/fonts/BerkeleyMono-Regular.woff") format("woff");
   font-weight: normal;
   font-style: normal;
+  font-display: swap;
 }
 
 @font-face {
@@ -14,6 +15,7 @@
     url("./../static/fonts/BerkeleyMono-Bold.woff") format("woff");
   font-weight: bold;
   font-style: normal;
+  font-display: swap;
 }
 
 /* Document

@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>arm lab</title>
+  </head>
+  <body>
+    <canvas id="lab-view" class="lab-view"></canvas>
+
+    <aside class="lab-panel">
+      <div class="lab-title-row">
+        <h2 class="lab-title">arm lab</h2>
+        <span class="lab-note">drag to orbit, scroll to zoom</span>
+      </div>
+      <div class="lab-divider"></div>
+      <div id="lab-joints" class="lab-joints"></div>
+      <div class="lab-actions">
+        <button class="lab-btn" id="lab-home">home</button>
+        <button class="lab-btn" id="lab-zero">zero</button>
+        <button class="lab-btn" id="lab-axes" aria-pressed="false">axes</button>
+      </div>
+    </aside>
+
+    <figure class="lab-head">
+      <canvas id="lab-head-view"></canvas>
+      <figcaption>arm camera</figcaption>
+    </figure>
+  </body>
+</html>

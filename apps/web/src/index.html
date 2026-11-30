@@ -10,13 +10,7 @@
         document.documentElement.classList.add('is-post-page');
       }
     </script>
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=Poppins:ital,wght@0,100;0,200;0,300;0,400;0,500;0,600;0,700;0,800;0,900;1,100;1,200;1,300;1,400;1,500;1,600;1,700;1,800;1,900&display=swap"
-      rel="stylesheet"
-    />
-
+    <link rel="preload" href="../static/fonts/BerkeleyMono-Regular.woff2" as="font" type="font/woff2" crossorigin />
 
     <!-- Google tag (gtag.js) -->
     <script
@@ -33,10 +27,13 @@
     </script>
   </head>
   <body>
+    <!-- Everything the visitor reads lives in #site, so the arm view can lift the
+         whole page into 3D as one piece. -->
+    <div id="site">
     <div class="container hero">
       <div class="content">
         <div class="glow-container">
-          <img class="glow-image" src="../static/images/01.webp" alt="" aria-hidden="true" />
+          <img class="glow-image" src="../static/images/01.webp" alt="" aria-hidden="true" fetchpriority="high" decoding="async" />
           <canvas class="webgl"></canvas>
         </div>
         <h1 class="name">Lasse Nordahl</h1>
@@ -143,5 +140,6 @@
 
     <!-- Post Detail View (hidden by default) -->
     <div id="post-detail" class="post-detail"></div>
+    </div>
   </body>
 </html>

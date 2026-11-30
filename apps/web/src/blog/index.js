@@ -1,10 +1,83 @@
-import { marked } from "marked";
 import { getSortedPosts, getPostBySlug, loadPostContent } from "./posts.js";
-import { mountBlogCanvases, unmountBlogCanvases } from "./canvases.js";
 import { formatDate, postDetailHtml } from "./post-template.js";
+import { getScroll, setScroll } from "../scroll.js";
 
 // Store scroll position before navigating to a post
 let savedScrollPosition = 0;
+
+// The markdown parser and the live sketches are only needed by some pages, so
+// each is fetched the first time something asks for it.
+let markedLoad = null;
+const loadMarked = () => (markedLoad ??= import(/* webpackChunkName: "marked" */ "marked"));
+let canvases = null;
+const loadCanvases = async () => (canvases ??= await import(/* webpackChunkName: "sketches" */ "./canvases.js"));
+const unmountBlogCanvases = () => canvases?.unmountBlogCanvases();
+
+// Start fetching what a post needs before it is asked for (on hover).
+function warmPost(slug) {
+  loadMarked();
+  loadPostContent(slug);
+}
+
+// Posts are written with autoplaying clips. Left alone, every clip on the page
+// downloads and plays at once; instead each one loads when it comes near the
+// screen and plays only while it is on it.
+export function deferVideos(html) {
+  return html
+    .replace(/<video\b[^>]*\sautoplay\b[^>]*>/g, (tag) =>
+      tag
+        .replace(/\sautoplay\b(="[^"]*")?/, " data-autoplay")
+        .replace(/\spreload="[^"]*"/, "")
+        .replace(/>$/, ' preload="none">')
+    )
+    // Pictures further down the post wait until they are scrolled near.
+    .replace(/<img\b(?![^>]*\sloading=)/g, '<img loading="lazy" decoding="async"');
+}
+
+let videoWatch = null;
+function watchVideos(container) {
+  videoWatch?.disconnect();
+  videoWatch = null;
+  const videos = container.querySelectorAll("video[data-autoplay]");
+  if (!videos.length) return;
+  videoWatch = new IntersectionObserver(
+    (entries) => {
+      for (const { target, isIntersecting } of entries) {
+        if (isIntersecting) target.play().catch(() => {});
+        else target.pause();
+      }
+    },
+    { rootMargin: "200px" }
+  );
+  videos.forEach((video) => videoWatch.observe(video));
+}
+
+// Everything a post's content needs once it is in the page.
+async function activatePost(container, slug) {
+  const content = container.querySelector(".post-content");
+  if (!content) return;
+  watchVideos(content);
+  // One post sets a wordmark in Poppins; the font is fetched only for it.
+  if (content.querySelector(".palette-logo-word") && !document.getElementById("poppins-font")) {
+    const link = document.createElement("link");
+    link.id = "poppins-font";
+    link.rel = "stylesheet";
+    link.href = "https://fonts.googleapis.com/css2?family=Poppins:wght@500&display=swap";
+    document.head.append(link);
+  }
+  if (content.querySelector(".blog-canvas")) {
+    const { mountBlogCanvases } = await loadCanvases();
+    // The reader may have moved on while the sketches were loading.
+    if (currentSlug() !== slug || !content.isConnected) return;
+    mountBlogCanvases(content);
+    if (window.lucide) window.lucide.createIcons({ icons: window.lucide.icons });
+  }
+}
+
+const currentSlug = () =>
+  window.location.pathname.startsWith("/post/")
+    ? window.location.pathname.replace("/post/", "").replace(/\/+$/, "")
+    : null;
 
 
 // Extract domain from URL
@@ -30,8 +103,8 @@ function renderFeed() {
       return `
         <a href="/post/${post.slug}" class="post-card post-card--thumbnail" data-slug="${post.slug}">
           <div class="post-thumbnail-container">
-            <img src="${post.thumbnail}" alt="" class="post-thumbnail-glow" aria-hidden="true" />
-            <img src="${post.thumbnail}" alt="${post.title}" class="post-thumbnail" />
+            <img src="${post.thumbnail}" alt="" class="post-thumbnail-glow" aria-hidden="true" loading="lazy" decoding="async" />
+            <img src="${post.thumbnail}" alt="${post.title}" class="post-thumbnail" loading="lazy" decoding="async" />
           </div>
           <div class="post-info">
             <h3 class="post-title">${post.title}</h3>
@@ -230,29 +303,32 @@ async function renderPost(slug) {
   container.style.display = "block";
 
   // Scroll to top
-  window.scrollTo(0, 0);
+  setScroll(0);
 
   // Update page title immediately
   document.title = `${post.title} - lasse's website`;
+
+  // A direct visit arrives with the post already written into the page by the
+  // build; it only needs its videos and sketches switched on.
+  if (container.dataset.prerendered === slug) {
+    delete container.dataset.prerendered;
+    await activatePost(container, slug);
+    return;
+  }
+  delete container.dataset.prerendered;
+  videoWatch?.disconnect();
 
   // Immediately render post header (no flash of old content)
   container.innerHTML = postDetailHtml(post);
 
   // Load and render markdown content
-  const content = await loadPostContent(slug);
-  if (content) {
-    const htmlContent = marked.parse(content);
-    const contentContainer = container.querySelector('.post-content');
-    if (contentContainer) {
-      contentContainer.innerHTML = htmlContent;
-      // Boot any <div class="blog-canvas"> Three.js sketches in the post
-      mountBlogCanvases(contentContainer);
-    }
-  }
-
-  // Re-initialize Lucide icons after rendering
-  if (window.lucide) {
-    window.lucide.createIcons({ icons: window.lucide.icons });
+  const [content, { marked }] = await Promise.all([loadPostContent(slug), loadMarked()]);
+  // The reader may have moved on while it loaded.
+  if (currentSlug() !== slug) return;
+  const contentContainer = container.querySelector('.post-content');
+  if (content && contentContainer) {
+    contentContainer.innerHTML = deferVideos(marked.parse(content));
+    await activatePost(container, slug);
   }
 }
 
@@ -265,6 +341,10 @@ function showMainView() {
 
   // Tear down any post canvases when leaving a post
   unmountBlogCanvases();
+  videoWatch?.disconnect();
+  videoWatch = null;
+  // Empty the post so its clips stop and release their memory.
+  if (container) container.replaceChildren();
 
   // Remove post-page class when navigating back
   document.documentElement.classList.remove('is-post-page');
@@ -279,7 +359,7 @@ function showMainView() {
   document.title = "lasse's website";
 
   // Restore scroll position
-  window.scrollTo(0, savedScrollPosition);
+  setScroll(savedScrollPosition);
 }
 
 // Handle routing
@@ -292,8 +372,7 @@ async function handleRoute() {
     // Cloudflare, and the slash used to survive into the slug — so
     // getPostBySlug missed, renderPost bailed, and the post's canvases never
     // mounted on any direct visit or refresh.
-    const slug = path.replace("/post/", "").replace(/\/+$/, "");
-    await renderPost(slug);
+    await renderPost(currentSlug());
   } else {
     showMainView();
   }
@@ -319,6 +398,14 @@ export function initBlog() {
   // Listen for popstate (back/forward button)
   window.addEventListener("popstate", handleRoute);
 
+  // Pointing at a post starts loading it, so the click has little left to do.
+  const warm = (e) => {
+    const card = e.target.closest?.(".post-card");
+    if (card) warmPost(card.dataset.slug);
+  };
+  document.addEventListener("pointerover", warm, { passive: true });
+  document.addEventListener("touchstart", warm, { passive: true });
+
   // Handle link clicks
   document.addEventListener("click", (e) => {
     const postCard = e.target.closest(".post-card");
@@ -326,7 +413,7 @@ export function initBlog() {
 
     if (postCard) {
       e.preventDefault();
-      savedScrollPosition = window.scrollY;
+      savedScrollPosition = getScroll();
       const slug = postCard.dataset.slug;
       window.history.pushState({}, "", `/post/${slug}`);
       handleRoute();

@@ -29,8 +29,23 @@ export function getPostBySlug(slug) {
   return posts.find(p => p.slug === slug);
 }
 
-// Load markdown content for a post
-export async function loadPostContent(slug) {
+// Load markdown content for a post. Each post is fetched once; asking early
+// (when a card is hovered) makes the click feel instant.
+const contentLoads = new Map();
+
+export function loadPostContent(slug) {
+  if (!contentLoads.has(slug)) {
+    const load = fetchPostContent(slug);
+    contentLoads.set(slug, load);
+    // A failed load is not kept, so the next ask tries again.
+    load.then((content) => {
+      if (content === null) contentLoads.delete(slug);
+    });
+  }
+  return contentLoads.get(slug);
+}
+
+async function fetchPostContent(slug) {
   try {
     const response = await fetch(`/content/blog/${slug}.md`);
     if (!response.ok) return null;

@@ -6,6 +6,14 @@ I decide it would be a good idea to add updates.
 
 html {
   background: black;
+  /* No scrollbars: the page still scrolls, but a bar would take width from the
+     100vw sections (adding a second, sideways bar) and make the page jump when
+     the arm view takes over. */
+  scrollbar-width: none;
+}
+
+html::-webkit-scrollbar {
+  display: none;
 }
 
 body {
@@ -56,6 +64,22 @@ body {
   opacity: 0.4;
   pointer-events: none;
   z-index: 0;
+}
+
+/* Fine grain over the glows. A soft, dark gradient has too few shades to
+   draw smoothly on an 8-bit screen and shows up as bands; a little noise
+   breaks the bands up. It fades out toward the edge so it has no outline. */
+.glow-container::after,
+.post-detail-thumbnail-container::after {
+  content: "";
+  position: absolute;
+  inset: -140px;
+  z-index: 0;
+  pointer-events: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  opacity: 0.07;
+  -webkit-mask-image: radial-gradient(closest-side, #000 35%, transparent 100%);
+  mask-image: radial-gradient(closest-side, #000 35%, transparent 100%);
 }
 
 .webgl {
