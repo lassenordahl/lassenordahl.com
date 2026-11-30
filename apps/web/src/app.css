@@ -16,6 +16,15 @@ html::-webkit-scrollbar {
   display: none;
 }
 
+/* The page is never wider than the screen. Glows and their grain spread past
+   the edges on a phone; without this they widened the page, so it could be
+   zoomed out and shown off centre. `clip`, not `hidden`, so neither box
+   becomes a scroller (sticky parts keep working). */
+html,
+body {
+  overflow-x: clip;
+}
+
 body {
   flex-direction: column;
 }
