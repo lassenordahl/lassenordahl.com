@@ -39,8 +39,8 @@ if (!onPostPage) {
   initBoard();
 }
 
-// Arm view. The page loads as the plain site; the first jog key (W A S D Q E)
-// or a drag with the right mouse button swaps to the view from a robot arm's
+// Arm view. The page loads as the plain site; the first jog key (W A S D Q E),
+// a right click or a drag with the right mouse button swaps to the view from a robot arm's
 // camera, with the page floating in front of it.
 //
 // Its code is kept out of the page's own bundle. On a device with a mouse it
@@ -89,6 +89,19 @@ if (!onPostPage) {
       held.add(key);
       enterArm();
     }
+  });
+
+  // A right click opens the arm view too. On macOS the context menu opens as
+  // the button goes down, so a right drag never gets to move there; taking
+  // the menu here works the same everywhere. Links, pictures, form fields and
+  // selected text keep the browser's own menu.
+  window.addEventListener("contextmenu", (e) => {
+    if (armView?.active || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+    const t = e.target;
+    if (t instanceof Element && t.closest("a, img, video, input, textarea, select, [contenteditable]")) return;
+    if (String(window.getSelection?.() ?? "").trim()) return;
+    e.preventDefault();
+    enterArm();
   });
 
   let dragFrom = null;
