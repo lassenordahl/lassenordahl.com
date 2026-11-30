@@ -32,7 +32,15 @@ for (const file of fs.readdirSync(contentDir).sort()) {
     hidden++;
     continue;
   }
-  posts.push(toIndexEntry(slug, meta));
+  const entry = toIndexEntry(slug, meta);
+  // The feed shows thumbnails at 120 x 80. A small copy beside the picture
+  // (<name>.thumb.webp, 240 px tall at most) is used there when it exists,
+  // so the feed does not download every full-size picture.
+  if (entry.thumbnail?.startsWith("/")) {
+    const small = entry.thumbnail.replace(/\.[a-z0-9]+$/i, ".thumb.webp");
+    if (fs.existsSync(path.join(rootDir, "static", small))) entry.thumbnailSmall = small;
+  }
+  posts.push(entry);
 }
 
 if (problems.length) {

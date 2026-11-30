@@ -31,7 +31,7 @@ export function deferVideos(html) {
         .replace(/>$/, ' preload="none">')
     )
     // Pictures further down the post wait until they are scrolled near.
-    .replace(/<img\b(?![^>]*\sloading=)/g, '<img loading="lazy" decoding="async"');
+    .replace(/<img\b(?![^>]*\sloading=)/g, '<img loading="lazy" decoding="async" data-fade');
 }
 
 let videoWatch = null;
@@ -92,6 +92,19 @@ function getDomain(url) {
 
 
 // Render the blog feed (list of posts)
+// The feed's thumbnails sit below the first screen, but the browser starts
+// lazy pictures well before they scroll near. On a slow line that takes
+// bandwidth from the font and the hero photo, so the feed's pictures wait
+// (src parked in data-src) until initBlog's `thumbnailsAfter` settles.
+let thumbnailsReleased = false;
+function releaseThumbnails() {
+  thumbnailsReleased = true;
+  document.querySelectorAll("#posts-container img[data-src]").forEach((img) => {
+    img.src = img.dataset.src;
+    img.removeAttribute("data-src");
+  });
+}
+
 function renderFeed() {
   const posts = getSortedPosts();
   const container = document.getElementById("posts-container");
@@ -103,8 +116,7 @@ function renderFeed() {
       return `
         <a href="/post/${post.slug}" class="post-card post-card--thumbnail" data-slug="${post.slug}">
           <div class="post-thumbnail-container">
-            <img src="${post.thumbnail}" alt="" class="post-thumbnail-glow" aria-hidden="true" loading="lazy" decoding="async" />
-            <img src="${post.thumbnail}" alt="${post.title}" class="post-thumbnail" loading="lazy" decoding="async" />
+            <img ${thumbnailsReleased ? "src" : "data-src"}="${post.thumbnailSmall || post.thumbnail}" alt="${post.title}" class="post-thumbnail" data-fade loading="lazy" decoding="async" fetchpriority="low" />
           </div>
           <div class="post-info">
             <h3 class="post-title">${post.title}</h3>
@@ -378,10 +390,12 @@ async function handleRoute() {
   }
 }
 
-// Initialize the blog
-export function initBlog() {
+// Initialize the blog. `thumbnailsAfter`: the feed's pictures load once this
+// promise settles (see releaseThumbnails).
+export function initBlog({ thumbnailsAfter = Promise.resolve() } = {}) {
   // Render the feed
   renderFeed();
+  thumbnailsAfter.then(releaseThumbnails, releaseThumbnails);
 
   // Set latest post date
   const posts = getSortedPosts();

@@ -12,11 +12,49 @@
     </script>
     <link rel="preload" href="../static/fonts/BerkeleyMono-Regular.woff2" as="font" type="font/woff2" crossorigin />
 
-    <!-- Google tag (gtag.js) -->
-    <script
-      async
-      src="https://www.googletagmanager.com/gtag/js?id=G-WWFYRZKY9N"
-    ></script>
+    <!-- Loading (see the notes in app.css):
+         - The page fades in once its font is in, or after 2 s at most, so the
+           words never wait long on a slow line. Two frames later than that, so
+           the fade is always seen starting from nothing.
+         - A picture marked data-fade fades in when it arrives. One listener
+           here catches every picture, including ones added later. -->
+    <script>
+      (function () {
+        var root = document.documentElement;
+        var shown = false;
+        function reveal() {
+          if (shown) return;
+          shown = true;
+          requestAnimationFrame(function () {
+            requestAnimationFrame(function () {
+              root.classList.add("is-revealed");
+            });
+          });
+        }
+        setTimeout(reveal, 2000);
+        // The stylesheet's @font-face is not known yet when this runs, so the
+        // font is registered here from the preload above, to wait on its real
+        // download (the stylesheet's face then reuses the same file).
+        var preload = document.querySelector('link[rel="preload"][as="font"]');
+        if (preload && window.FontFace && document.fonts) {
+          var face = new FontFace("Berkeley Mono Regular", "url(" + preload.href + ") format('woff2')");
+          document.fonts.add(face);
+          face.load().then(reveal, reveal);
+        } else {
+          reveal();
+        }
+        function arrived(e) {
+          var el = e.target;
+          if (el && el.tagName === "IMG" && el.hasAttribute("data-fade")) el.setAttribute("data-loaded", "");
+        }
+        document.addEventListener("load", arrived, true);
+        document.addEventListener("error", arrived, true);
+      })();
+    </script>
+    <noscript><style>#site { opacity: 1 !important; } img[data-fade] { opacity: 1 !important; }</style></noscript>
+
+    <!-- Google tag (gtag.js). Fetched only after the page has fully loaded, so
+         its ~180 KB never competes with the page itself on a slow line. -->
     <script>
       window.dataLayer = window.dataLayer || [];
       function gtag() {
@@ -24,6 +62,14 @@
       }
       gtag("js", new Date());
       gtag("config", "G-WWFYRZKY9N");
+      window.addEventListener("load", function () {
+        (window.requestIdleCallback || setTimeout)(function () {
+          var s = document.createElement("script");
+          s.async = true;
+          s.src = "https://www.googletagmanager.com/gtag/js?id=G-WWFYRZKY9N";
+          document.head.appendChild(s);
+        }, { timeout: 3000 });
+      });
     </script>
   </head>
   <body>
@@ -33,7 +79,12 @@
     <div class="container hero">
       <div class="content">
         <div class="glow-container">
-          <img class="glow-image" src="../static/images/01.webp" alt="" aria-hidden="true" fetchpriority="high" decoding="async" />
+          <!-- Drawn to cover its 608 x 460 box (4:3 on phones), so about 1.13x the
+               box's width: the 800 px copy unless the screen is high density. -->
+          <img class="glow-image" src="../static/images/01-800.webp"
+            srcset="../static/images/01-800.webp 800w, ../static/images/01.webp 1600w"
+            sizes="(max-width: 768px) 113vw, 690px"
+            alt="" aria-hidden="true" fetchpriority="high" decoding="async" data-fade />
           <canvas class="webgl"></canvas>
         </div>
         <h1 class="name">Lasse Nordahl</h1>

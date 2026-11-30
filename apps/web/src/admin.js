@@ -14,6 +14,18 @@ import { DEFAULT_AUTHOR } from "./blog/posts.js";
 import { formatDate, postDetailHtml } from "./blog/post-template.js";
 import { mountBlogCanvases, unmountBlogCanvases } from "./blog/canvases.js";
 
+// Pictures marked data-fade stay hidden until they arrive (app.css); on the
+// site a script in index.html marks them, here this does.
+for (const type of ["load", "error"]) {
+  document.addEventListener(
+    type,
+    (e) => {
+      if (e.target instanceof HTMLImageElement && e.target.hasAttribute("data-fade")) e.target.setAttribute("data-loaded", "");
+    },
+    true
+  );
+}
+
 const IS_LOCAL = location.hostname === "localhost" || location.hostname === "127.0.0.1";
 const API_BASE = IS_LOCAL
   ? "http://localhost:8787"

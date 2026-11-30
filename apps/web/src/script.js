@@ -31,8 +31,22 @@ if (!onPostPage) {
   }
 }
 
+// The hero photo is what the first screen waits on. Bigger downloads that are
+// not on the first screen (the feed's thumbnails, the arm view's code) start
+// once it has arrived, so on a slow line they do not split the bandwidth with
+// it and the font. Never more than 4 s, and at once on a post page.
+const hero = onPostPage ? null : document.querySelector(".glow-image");
+const heroSettled =
+  !hero || hero.complete
+    ? Promise.resolve()
+    : new Promise((resolve) => {
+        hero.addEventListener("load", resolve, { once: true });
+        hero.addEventListener("error", resolve, { once: true });
+        setTimeout(resolve, 4000);
+      });
+
 // Initialize blog (this will call createIcons again after rendering blog content)
-initBlog();
+initBlog({ thumbnailsAfter: heroSettled });
 
 // Initialize the image board below the Notes feed (skip on post detail pages)
 if (!onPostPage) {
@@ -64,8 +78,8 @@ if (armAllowed) {
 
   const loadArm = () =>
     (pending ??= import(/* webpackChunkName: "arm" */ "./arm/site-view.js")
-      .then(({ createSiteView }) => {
-        armView = createSiteView(site);
+      .then(async ({ createSiteView }) => {
+        armView = await createSiteView(site);
         window.armView = armView;
         return armView;
       })
@@ -83,9 +97,10 @@ if (armAllowed) {
   };
 
   const held = new Set();
-  // Open in the arm view. The chunk starts loading now; the plain page shows
-  // until it is ready.
-  enterArm();
+  // Open in the arm view. The plain page shows until it is ready. Its code
+  // (three.js, ~150 KB) waits for the hero photo (see heroSettled); a key
+  // press or right click before then loads it at once.
+  heroSettled.then(enterArm);
 
   window.addEventListener("keyup", (e) => held.delete(e.key.toLowerCase()));
   window.addEventListener("blur", () => held.clear());

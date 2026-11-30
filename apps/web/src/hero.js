@@ -93,6 +93,8 @@ export function initHero(container) {
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
     ready = true;
     draw(performance.now());
+    // Fade in (app.css) from the next frame, once the first picture is up.
+    requestAnimationFrame(() => canvas.classList.add("is-ready"));
   };
   if (image.complete && image.naturalWidth) upload();
   else image.addEventListener("load", upload, { once: true });

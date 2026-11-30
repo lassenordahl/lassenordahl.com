@@ -75,8 +75,8 @@ function generatePostHtml(post, baseHtml) {
 
       ${post.thumbnail ? `
         <div class="post-detail-thumbnail-container">
-          <img src="${post.thumbnail}" alt="" class="post-detail-thumbnail-glow" aria-hidden="true" />
-          <img src="${post.thumbnail}" alt="${post.title}" class="post-detail-thumbnail" />
+          <img src="${post.thumbnail}" alt="" class="post-detail-thumbnail-glow" aria-hidden="true" data-fade />
+          <img src="${post.thumbnail}" alt="${post.title}" class="post-detail-thumbnail" data-fade />
         </div>
       ` : ""}
 

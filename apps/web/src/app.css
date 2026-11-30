@@ -29,6 +29,45 @@ body {
   flex-direction: column;
 }
 
+/* Loading. Everything fades in instead of popping, and only with opacity,
+   which the browser animates by itself even while the page is busy.
+   - The page fades in once its font is in (or after a short wait, so a slow
+     font never keeps the words back). See the script in index.html.
+   - Pictures marked data-fade fade in as each one arrives.
+   - The hero photo, drawn with WebGL, fades in on its first frame (hero.js). */
+html:not(.is-revealed) #site {
+  opacity: 0;
+}
+
+#site {
+  transition: opacity 0.6s ease;
+}
+
+img[data-fade] {
+  transition: opacity 0.6s ease;
+}
+
+img[data-fade]:not([data-loaded]) {
+  opacity: 0;
+}
+
+.glow-container .webgl {
+  opacity: 0;
+  transition: opacity 0.9s ease;
+}
+
+.glow-container .webgl.is-ready {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #site,
+  img[data-fade],
+  .glow-container .webgl {
+    transition: none;
+  }
+}
+
 .container {
   display: flex;
   width: 100vw;
@@ -667,7 +706,7 @@ a {
 }
 
 /* Special handling for wider aspect ratio images */
-.post-thumbnail[src*="google-tlds.webp"] {
+.post-thumbnail[src*="google-tlds."] {
   object-fit: contain;
   background-color: white;
   padding: 8px;

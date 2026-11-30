@@ -83,6 +83,10 @@ A post is one file, `apps/web/content/blog/<slug>.md`. Its frontmatter
 generated from it at build time and gitignored. The format rules live in
 `apps/web/scripts/post-format.mjs` (`pnpm --filter @lassenordahl/web test`).
 
+The feed shows thumbnails at 120 x 80. Put a small copy beside a post's
+thumbnail as `<name>.thumb.webp` (about 240 x 160, covering) and the feed uses
+it instead of the full picture; without one it falls back to the full picture.
+
 `lassenordahl.com/admin` is a browser editor for posts. It calls the API
 worker's `/admin/*` routes (`apps/api/src/blog-admin.ts`) with a bearer
 `ADMIN_TOKEN`. Drafts autosave to KV (`blog-draft:<slug>` in `DISPLAY_STATE`)

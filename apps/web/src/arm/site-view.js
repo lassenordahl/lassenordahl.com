@@ -37,7 +37,12 @@ const el = (tag, className, text) => {
   return node;
 };
 
-export function createSiteView(site) {
+// Resolves after the next frame has been drawn.
+const nextFrame = () => new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
+
+// Builds the arm view. Async: the setup is spread over several frames (see
+// below), and it resolves once everything is ready to enter without a hitch.
+export async function createSiteView(site) {
   // --- scene ----------------------------------------------------------------
 
   const scene = new THREE.Scene();
@@ -152,9 +157,15 @@ export function createSiteView(site) {
 
   stage.append(farCanvas, css.domElement, nearCanvas, hud, inset);
 
+  // Making a WebGL context holds the page up for tens of milliseconds while
+  // the GPU process answers, so the three are made in separate tasks with a
+  // frame between them, never all in one.
   const far = createOutlineView(farCanvas);
+  await nextFrame();
   const near = createOutlineView(nearCanvas);
+  await nextFrame();
   const small = createOutlineView(insetCanvas);
+  await nextFrame();
 
   const cssScene = new THREE.Scene();
   let page = null; // CSS3DObject, made on enter
@@ -532,6 +543,9 @@ export function createSiteView(site) {
     view = "outside";
     swapView();
 
+    // The arm, readout and small window fade in once the first frame of the
+    // view is on screen (see site-view.css).
+    stage.classList.add("is-entering");
     document.body.append(stage);
     document.body.classList.add("arm-mode");
     page = new CSS3DObject(site);
@@ -556,6 +570,7 @@ export function createSiteView(site) {
     resize();
     last = performance.now();
     frame = requestAnimationFrame(tick);
+    requestAnimationFrame(() => requestAnimationFrame(() => stage.classList.remove("is-entering")));
   }
 
   function leave() {
@@ -588,20 +603,12 @@ export function createSiteView(site) {
   }
 
   // Draw each layer once off screen, so its shaders are compiled before the
-  // view is first asked for. Spread over idle moments, one layer at a time.
-  const idle = (work) => (window.requestIdleCallback ? window.requestIdleCallback(work, { timeout: 2000 }) : setTimeout(work, 50));
-  const prime = (layers) => {
-    const [layer, ...rest] = layers;
-    if (!layer) return;
-    idle(() => {
-      if (!active) {
-        scene.updateMatrixWorld(true);
-        layer.render(scene, head);
-      }
-      prime(rest);
-    });
-  };
-  prime([near, far, small]);
+  // view is first shown. One layer per frame.
+  scene.updateMatrixWorld(true);
+  for (const layer of [near, far, small]) {
+    layer.render(scene, head);
+    await nextFrame();
+  }
 
   return {
     enter,

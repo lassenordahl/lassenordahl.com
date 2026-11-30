@@ -14,6 +14,30 @@ body.arm-mode {
   color: #fff;
 }
 
+/* Coming in, the page stays put (the arm's starting pose shows it exactly
+   where the plain site had it) and the arm, its readout and the small window
+   fade in around it. Opacity only, so the browser runs the fade by itself
+   even while the page is busy. */
+.arm-stage .arm-layer,
+.arm-stage .arm-hud,
+.arm-stage .arm-inset {
+  transition: opacity 0.9s ease;
+}
+
+.arm-stage.is-entering .arm-layer,
+.arm-stage.is-entering .arm-hud,
+.arm-stage.is-entering .arm-inset {
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .arm-stage .arm-layer,
+  .arm-stage .arm-hud,
+  .arm-stage .arm-inset {
+    transition: none;
+  }
+}
+
 .arm-layer {
   position: absolute;
   inset: 0;
