@@ -476,9 +476,25 @@ export function createSiteView(site) {
     note(11, width);
     note(12, height);
     note(13, pageHeight);
-    if (!same) draw();
+    if (!same) {
+      draw();
+      lastMoved = now;
+    }
+
+    // While the view moves, the browser keeps the page as one picture and only
+    // moves that, instead of painting it again at each new size and angle,
+    // which stalled a frame for a moment now and then. Once the view has been
+    // still for a moment it paints the page once more, sharp at its distance.
+    const moving = now - lastMoved < SHARPEN_AFTER;
+    if (moving !== pageMoving) {
+      pageMoving = moving;
+      site.style.willChange = moving ? "transform" : "";
+    }
   };
   const drawn = new Array(14).fill(NaN);
+  const SHARPEN_AFTER = 250; // ms
+  let lastMoved = -Infinity;
+  let pageMoving = false;
 
   // --- enter / leave ----------------------------------------------------------
 
@@ -508,6 +524,8 @@ export function createSiteView(site) {
     homing = false;
     calm = 0;
     drawn.fill(NaN);
+    lastMoved = -Infinity;
+    pageMoving = false;
     keys.clear();
     for (const key of held) if (MOVE_KEYS.has(key)) keys.add(key);
     lookX = lookY = 0;

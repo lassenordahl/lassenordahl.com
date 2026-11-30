@@ -151,9 +151,14 @@ export function initHero(container) {
     draw(performance.now());
   });
 
-  // No drawing while the hero is scrolled out of view or the tab is hidden.
+  // No drawing while the hero is scrolled out of view or the tab is hidden,
+  // or in the arm view: there the page is a 3D sheet, and a canvas inside it
+  // that changes every frame makes the browser recomposite the whole sheet
+  // each frame. The glow holds still there instead.
   let visible = true;
-  const update = () => (visible && !document.hidden ? start() : stop());
+  const armView = () => document.body.classList.contains("arm-mode");
+  const update = () => (visible && !document.hidden && !armView() ? start() : stop());
+  new MutationObserver(update).observe(document.body, { attributes: true, attributeFilter: ["class"] });
   new IntersectionObserver((entries) => {
     visible = entries[entries.length - 1].isIntersecting;
     update();
