@@ -93,12 +93,12 @@ if (!onPostPage) {
 
   // A right click opens the arm view too. On macOS the context menu opens as
   // the button goes down, so a right drag never gets to move there; taking
-  // the menu here works the same everywhere. Links, pictures, form fields and
+  // the menu here works the same everywhere. Links, form fields and
   // selected text keep the browser's own menu.
   window.addEventListener("contextmenu", (e) => {
     if (armView?.active || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
     const t = e.target;
-    if (t instanceof Element && t.closest("a, img, video, input, textarea, select, [contenteditable]")) return;
+    if (t instanceof Element && t.closest("a, input, textarea, select, [contenteditable]")) return;
     if (String(window.getSelection?.() ?? "").trim()) return;
     e.preventDefault();
     enterArm();
