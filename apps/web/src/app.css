@@ -1022,3 +1022,29 @@ html.is-post-page .post-detail {
   padding: 2px 4px;
   border-radius: 2px;
 }
+
+.post-content .photo-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin: 0 0 24px;
+}
+
+.post-content .photo-pair figure {
+  margin: 0;
+}
+
+.post-content .photo-pair img {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin: 0;
+}
+
+@media (max-width: 600px) {
+  .post-content .photo-pair {
+    grid-template-columns: 1fr;
+    gap: 24px;
+    margin-bottom: 24px;
+  }
+}
