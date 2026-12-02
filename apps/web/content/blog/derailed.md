@@ -5,7 +5,6 @@ icon: "train-front"
 thumbnail: "/images/blog/derailed/preview.jpg"
 ---
 
-
 <div class="photo-stack">
   <figure><video autoplay loop muted playsinline preload="metadata" poster="/images/blog/derailed/hero-showcase-poster.avif"><source src="/images/blog/derailed/hero-showcase.mp4" type="video/mp4" /><source src="/images/blog/derailed/hero-showcase.webm" type="video/webm" /></video></figure>
   <figure><img src="/images/blog/derailed/ui-main-menu.avif" alt="The menu. Platform 9¾ is the Grab Lab." loading="lazy" /></figure>
