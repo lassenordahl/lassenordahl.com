@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#000">
+<title>board</title>
+<style>
+  @font-face { font-family: "BM"; src: url("/fonts/BerkeleyMono-Regular.woff2") format("woff2"); font-display: swap; }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body { margin: 0; background: #000; color: #fff; font: 11px/1.4 "BM", monospace; padding: env(safe-area-inset-top) 0 24px; }
+  a, button { color: inherit; font: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+  .dim { color: #777; }
+  nav { padding: 8px 6px 6px; display: flex; flex-wrap: wrap; gap: 0 10px; }
+  nav button { color: #777; }
+  nav button.on { color: #fff; text-decoration: underline; }
+  h2 { font-size: 11px; font-weight: normal; color: #777; margin: 10px 6px 2px; }
+  .s { margin: 0 0 6px; }
+  .s p { margin: 0; padding: 0 6px 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .s p .w { color: #c9a0ff; }
+  .s p .x { color: #ffb347; }
+  .row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; }
+  .row img { width: 100%; aspect-ratio: 3/2; object-fit: cover; display: block; background: #111; }
+  @media (min-width: 900px) { main { display: grid; grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); gap: 0 6px; } h2 { grid-column: 1/-1; } }
+  #box { position: fixed; inset: 0; background: #000; z-index: 9; display: none; flex-direction: column; touch-action: none; }
+  #box.on { display: flex; }
+  #box div { flex: 1; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+  #box img { max-width: 100%; max-height: 100%; }
+  #box p { margin: 0; padding: 6px 6px calc(8px + env(safe-area-inset-bottom)); }
+</style>
+</head>
+<body>
+<nav id="nav"></nav>
+<main id="grid"><p class="dim" style="padding:6px">loading</p></main>
+<div id="box"><div><img id="big" alt=""></div><p id="cap"></p></div>
+<script>
+// Data and images live on the board's GitHub Pages site, written by Lasse's local sync task.
+const BASE = 'https://lassenordahl.github.io/derailed-board/';
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+let board = null, filter = localStorage.getItem('board-filter') || 'all', cur = null;
+
+function ago(iso) {
+  if (!iso) return '';
+  const s = (Date.now() - new Date(iso)) / 1000;
+  if (s < 90) return 'now';
+  if (s < 5400) return Math.round(s / 60) + 'm';
+  if (s < 129600) return Math.round(s / 3600) + 'h';
+  return Math.round(s / 86400) + 'd';
+}
+function where(v) {
+  if (v.branch === 'main') return 'main';
+  const b = esc(v.branch.replace(/^codex\//, ''));
+  return v.merged ? `${b}${v.pr ? ' #' + v.pr : ''}` : `<span class="w">${b}</span>`;
+}
+
+async function load() {
+  board = await (await fetch(BASE + 'manifest.json?' + Date.now(), {cache: 'no-store'})).json();
+  render();
+}
+
+function render() {
+  const groups = ['all', ...new Set(board.subjects.map(s => s.group))];
+  if (!groups.includes(filter)) filter = 'all';
+  $('nav').innerHTML = groups.map(g => `<button class="${g === filter ? 'on' : ''}" data-g="${esc(g)}">${esc(g.toLowerCase())}</button>`).join('')
+    + `<span class="dim">${ago(board.published)}</span>`;
+  let html = '', last = '';
+  for (const s of board.subjects) {
+    if (filter !== 'all' && s.group !== filter) continue;
+    if (filter === 'all' && s.group !== last) { html += `<h2>${esc(s.group.toLowerCase())}</h2>`; last = s.group; }
+    const v = s.angles.map(a => a.versions[0]).sort((a, b) => (b.at || '').localeCompare(a.at || ''))[0];
+    const stale = s.stale ? ` <span class="x">stale</span>` : '';
+    html += `<section class="s"><p>${esc(s.title.toLowerCase())} <span class="dim">${ago(v.at)} ${where(v)}</span>${stale}</p><div class="row">`;
+    s.angles.forEach((a, i) => { html += `<img loading="lazy" src="${BASE + esc(a.versions[0].thumb)}" alt="${esc(a.title)}" data-s="${esc(s.id)}" data-a="${i}">`; });
+    html += '</div></section>';
+  }
+  $('grid').innerHTML = html || '<p class="dim" style="padding:6px">no shots yet</p>';
+}
+
+$('nav').onclick = e => { const g = e.target.dataset.g; if (!g) return; filter = g; localStorage.setItem('board-filter', g); render(); scrollTo(0, 0); };
+
+// Lightbox: left/right = older/newer versions, up/down = other angles.
+function show() {
+  const s = board.subjects.find(x => x.id === cur.s), a = s.angles[cur.a], v = a.versions[cur.v];
+  $('big').src = BASE + v.full;
+  $('cap').innerHTML = `${esc(s.title.toLowerCase())} / ${esc(a.id)} <span class="dim">${cur.v + 1}/${a.versions.length} ${ago(v.at)} ${where(v)} ${esc(v.commit)}${a.main === cur.v ? ' main' : ''}</span>`;
+  const n = a.versions[cur.v + 1]; if (n) new Image().src = BASE + n.full;
+}
+function step(dv, da) {
+  const s = board.subjects.find(x => x.id === cur.s);
+  if (da) { cur.a = (cur.a + da + s.angles.length) % s.angles.length; cur.v = 0; }
+  else { const v = cur.v + dv; if (v < 0 || v >= s.angles[cur.a].versions.length) return; cur.v = v; }
+  show();
+}
+$('grid').onclick = e => { const el = e.target.closest('img'); if (!el) return; cur = {s: el.dataset.s, a: +el.dataset.a, v: 0}; $('box').classList.add('on'); history.pushState({b: 1}, ''); show(); };
+$('box').onclick = () => history.back();
+addEventListener('popstate', () => { if (cur) { $('box').classList.remove('on'); cur = null; } });
+addEventListener('keydown', e => {
+  if (!cur) return;
+  const k = {ArrowLeft: [1, 0], ArrowRight: [-1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1]}[e.key];
+  if (k) step(...k); if (e.key === 'Escape') history.back();
+});
+let t0 = null;
+$('box').addEventListener('touchstart', e => { t0 = e.touches[0]; }, {passive: true});
+$('box').addEventListener('touchend', e => {
+  if (!t0) return; const t = e.changedTouches[0], dx = t.clientX - t0.clientX, dy = t.clientY - t0.clientY; t0 = null;
+  if (Math.max(Math.abs(dx), Math.abs(dy)) < 40) return;
+  e.preventDefault();
+  if (Math.abs(dx) > Math.abs(dy)) step(dx < 0 ? 1 : -1, 0); else step(0, dy < 0 ? 1 : -1);
+});
+document.addEventListener('visibilitychange', () => { if (!document.hidden && !cur) load(); });
+load().catch(e => { $('grid').innerHTML = `<p class="dim" style="padding:6px">could not load: ${esc(e)}</p>`; });
+</script>
+</body>
+</html>
