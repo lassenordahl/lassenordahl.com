@@ -9,5 +9,12 @@
       "source": "/tasks",
       "destination": "/tasks.html"
     }
+  ],
+  "redirects": [
+    {
+      "source": "/board",
+      "destination": "https://lassenordahl.github.io/derailed-board/",
+      "permanent": false
+    }
   ]
 }
