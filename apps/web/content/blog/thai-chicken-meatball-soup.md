@@ -4,7 +4,7 @@ date: "2026-12-11"
 icon: "pen-line"
 ---
 
-One pot, 30 minutes. Ginger-cilantro chicken meatballs simmered in coconut broth with spinach. Serves 4 to 6. From Ali Slagle at NYT Cooking.
+One pot, 30 minutes. Ginger-cilantro chicken meatballs simmered in coconut broth with spinach. Serves 4 to 6.
 
 ## Ingredients
 
