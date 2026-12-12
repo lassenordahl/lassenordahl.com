@@ -1,6 +1,7 @@
 import { getSortedPosts, getPostBySlug, loadPostContent } from "./posts.js";
 import { formatDate, postDetailHtml } from "./post-template.js";
 import { getScroll, setScroll } from "../scroll.js";
+import { mountBlogApps, unmountBlogApps } from "./apps/index.js";
 
 // Store scroll position before navigating to a post
 let savedScrollPosition = 0;
@@ -64,6 +65,10 @@ async function activatePost(container, slug) {
     link.rel = "stylesheet";
     link.href = "https://fonts.googleapis.com/css2?family=Poppins:wght@500&display=swap";
     document.head.append(link);
+  }
+  // Interactive pieces (each fetches its own code); not awaited, the rest of the post does not wait on them.
+  if (content.querySelector(".blog-app")) {
+    mountBlogApps(content, () => currentSlug() === slug && content.isConnected);
   }
   if (content.querySelector(".blog-canvas")) {
     const { mountBlogCanvases } = await loadCanvases();
@@ -305,6 +310,7 @@ async function renderPost(slug) {
 
   // Tear down any canvases from a previously viewed post
   unmountBlogCanvases();
+  unmountBlogApps();
 
   // Hide hero, blog feed and image board; show post detail. (The board must be
   // hidden explicitly here: the is-post-page CSS only applies on direct loads,
@@ -353,6 +359,7 @@ function showMainView() {
 
   // Tear down any post canvases when leaving a post
   unmountBlogCanvases();
+  unmountBlogApps();
   videoWatch?.disconnect();
   videoWatch = null;
   // Empty the post so its clips stop and release their memory.

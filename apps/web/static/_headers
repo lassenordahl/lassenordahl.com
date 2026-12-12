@@ -1,2 +1,6 @@
 /assets/*
   Cache-Control: public, max-age=31536000, immutable
+
+# Shape data for the asteroid pareidolia post. Every file name carries a content hash.
+/pareidolia/*
+  Cache-Control: public, max-age=31536000, immutable
