@@ -12,6 +12,7 @@ import { coarseCpu, createCpuBackend } from "../src/blog/apps/asteroid-pareidoli
 import { FLIP, quatMul, quatNormalize, rollQuat } from "../src/blog/apps/asteroid-pareidolia/engine/math.mjs";
 import { searchAll, seedPose } from "../src/blog/apps/asteroid-pareidolia/engine/search.mjs";
 import { canonicalise, ellipseBaseline, fromRuns, iou, queryBits, resample } from "../src/blog/apps/asteroid-pareidolia/engine/shape2d.mjs";
+import { distance, julianDate, locate, longitude, planetPosition, solveKepler } from "../src/blog/apps/asteroid-pareidolia/engine/orbits.mjs";
 import { standout, studentSf, verdict } from "../src/blog/apps/asteroid-pareidolia/engine/stats.mjs";
 
 const here = (p) => fileURLToPath(new URL(p, import.meta.url));
@@ -158,4 +159,65 @@ test("the stage's orthographic camera reproduces the matcher's silhouette; persp
   // the dolly keeps the framing at the body's centre: half the stage height at distance d spans the same units
   const w = orthoWindow(pose, frame, stage);
   for (const fov of [2, 10, 38]) assert.ok(Math.abs(dollyDistance(w.halfH, fov) * Math.tan((fov * Math.PI) / 360) - w.halfH) < 1e-9);
+});
+
+// ---------------------------------------------------------------- solar system locator
+// Reference: JPL Horizons, heliocentric (@sun) ecliptic J2000 state vectors at 2026-Dec-12 00:00 TDB
+// (JD 2461386.5), in km.
+const AU_KM = 149597870.7;
+const HORIZONS_JD = 2461386.5;
+const HORIZONS = {
+  Earth: [2.66287820851714e7, 1.448796331967279e8, -8.986461789116263e3],
+  Jupiter: [-5.816094170956616e8, 5.452718277362301e8, 1.074769220234203e7],
+  eros: [1.106916799230039e8, -2.415962736219497e8, -8.522667247394934e6],
+  bennu: [3.449198819131657e7, -1.910897337923251e8, -2.030872445931742e7],
+};
+const apart = (a, b) => Math.abs(((a - b + 540) % 360) - 180);
+
+test("locator: planets and asteroids land where JPL Horizons puts them", () => {
+  assert.ok(Math.abs(solveKepler(1, 0) - 1) < 1e-12);
+  for (const e of [0.1, 0.64, 0.967]) {
+    for (const M of [-3, 0.01, 1, 3.1, 40]) {
+      const E = solveKepler(M, e);
+      const back = E - e * Math.sin(E);
+      assert.ok(Math.abs(Math.sin(back - M)) < 1e-9 && Math.cos(back - M) > 0, `Kepler e ${e} M ${M}`);
+    }
+  }
+  const check = (name, got, degrees, au) => {
+    const want = HORIZONS[name].map((v) => v / AU_KM);
+    const dLon = apart(longitude(got), longitude(want));
+    const dR = Math.abs(distance(got) - distance(want));
+    assert.ok(dLon < degrees, `${name}: longitude off by ${dLon.toFixed(3)} deg`);
+    assert.ok(dR < au, `${name}: distance off by ${dR.toFixed(4)} au`);
+    return `${name} ${dLon.toFixed(3)} deg, ${dR.toFixed(4)} au`;
+  };
+  const notes = [
+    check("Earth", planetPosition("Earth", HORIZONS_JD), 0.1, 0.001),
+    check("Jupiter", planetPosition("Jupiter", HORIZONS_JD), 0.5, 0.02),
+    check("eros", locate(byId("eros"), catalogue.bodies, HORIZONS_JD).at, 1, 0.01),
+    check("bennu", locate(byId("bennu"), catalogue.bodies, HORIZONS_JD).at, 1, 0.01),
+  ];
+  console.log(`    off from Horizons: ${notes.join("; ")}`);
+  // 2026-12-12 00:00 UTC is that Julian date (TDB is 69 s ahead, which is nothing here)
+  assert.ok(Math.abs(julianDate(new Date(Date.UTC(2026, 11, 12))) - HORIZONS_JD) < 1e-9);
+});
+
+test("locator: every body has an orbit or a parent, and moons sit at what they orbit", () => {
+  for (const body of catalogue.bodies) {
+    const found = locate(body, catalogue.bodies, HORIZONS_JD);
+    assert.ok(found, `${body.id} has nowhere to be drawn`);
+    const r = distance(found.at);
+    assert.ok(r > 0.2 && r < 60 && found.at.every(Number.isFinite), `${body.id} at ${r} au`);
+    // elements are baked near the present, so a fixed ellipse has not had years to drift
+    if (found.epoch) assert.ok(Math.abs(found.epoch - HORIZONS_JD) < 3 * 365.25, `${body.id}: stale elements`);
+  }
+  const at = (id) => locate(byId(id), catalogue.bodies, HORIZONS_JD);
+  assert.equal(at("hyperion").moonOf, "Saturn");
+  assert.deepEqual(at("hyperion").at, planetPosition("Saturn", HORIZONS_JD));
+  assert.equal(at("dimorphos").moonOf, byId("didymos").name);
+  assert.deepEqual(at("dimorphos").at, at("didymos").at);
+  assert.equal(locate({ name: "x" }, catalogue.bodies, HORIZONS_JD), null);
+  assert.equal(locate({ name: "x", orbit: { a: -3, e: 1.2 } }, catalogue.bodies, HORIZONS_JD), null);
+  const far = distance(at("arrokoth").at);
+  assert.ok(far > 40 && far < 48, `Arrokoth at ${far} au`);
 });

@@ -12,6 +12,7 @@ import { formatEval, runEval } from "./engine/evaluate.mjs";
 import { createGpuBackend } from "./engine/gpu.mjs";
 import { search } from "./engine/search.mjs";
 import { canonicalise, iou, resample } from "./engine/shape2d.mjs";
+import { createLocator } from "./locator.js";
 import { createStage } from "./stage.js";
 import "./style.css";
 
@@ -87,7 +88,26 @@ export function mount(root) {
   const status = el("div", "ap-status", "");
   const result = el("div", "ap-result");
   const board = el("ol", "ap-board");
-  root.append(wrap, bar, status, result, board);
+  const mapEl = el("div", "ap-locator");
+  const sources = el("div", "ap-sources");
+  const cite = (text, href) => {
+    const a = el("a", null, text);
+    a.href = href;
+    a.target = "_blank";
+    a.rel = "noopener";
+    return a;
+  };
+  sources.append(
+    "shape models: ",
+    cite("NASA PDS Small Bodies Node", "https://sbn.psi.edu/pds/shape-models/"),
+    ", ESA/Rosetta/MPS for OSIRIS Team, JAXA, NASA/JPL-Caltech, NASA/JHUAPL/SwRI, NASA/Goddard/University of Arizona, ",
+    cite("DAMIT", "https://damit.cuni.cz/"),
+    " (Ďurech et al. 2010, CC BY 4.0). orbits: ",
+    cite("JPL Small-Body Database", "https://ssd.jpl.nasa.gov/tools/sbdb_lookup.html"),
+    " and Horizons. meshes are simplified copies."
+  );
+  root.append(wrap, bar, status, result, board, mapEl, sources);
+  const locator = createLocator(mapEl);
 
   // ---------------------------------------------------------------- state
   const stage = createStage(stageEl, glowCanvas);
@@ -225,6 +245,7 @@ export function mount(root) {
     status.textContent = "";
     result.replaceChildren();
     board.replaceChildren();
+    locator.show(null);
   }
   function example(name) {
     const unit = Math.min(size.width, size.height) / size.width;
@@ -453,6 +474,7 @@ export function mount(root) {
     credit.append(document.createTextNode(`${entry.body.credit} `), link);
     lines.append(credit);
     result.replaceChildren(head, lines);
+    locator.show(entry.body, catalogue.bodies);
 
     // The certainty lands last.
     if (isWinner && r.certainty != null) {
@@ -565,6 +587,11 @@ export function mount(root) {
     example,
     setMode,
     result: () => final,
+    // the locator's caption; with an id, point the locator at that body first
+    where: (id) => {
+      if (id && catalogue) locator.show(catalogue.bodies.find((b) => b.id === id), catalogue.bodies);
+      return locator.caption();
+    },
     idle: () => running,
     evaluate: async (drawings, options) => {
       await ensureLoaded();
@@ -609,6 +636,7 @@ export function mount(root) {
     clearTimeout(timer);
     cancelSearch();
     observer.disconnect();
+    locator.dispose();
     stage.dispose();
     if (backend) running.finally(() => backend.dispose());
     delete window.__asteroidPareidolia;

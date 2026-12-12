@@ -283,3 +283,40 @@
     min-width: 0;
   }
 }
+
+.ap-locator {
+  margin-top: 28px;
+  border-top: 1px solid rgba(255, 255, 255, 0.3);
+  padding-top: 16px;
+}
+
+.ap-map {
+  display: block;
+  width: 100%;
+  max-width: 420px;
+  aspect-ratio: 1;
+  margin: 0 auto;
+  background: #000;
+}
+
+.ap-map-caption {
+  margin-top: 10px;
+  color: #bbb;
+  font-variant-numeric: tabular-nums;
+}
+
+.ap-map-note,
+.ap-sources {
+  color: #777;
+  margin-top: 6px;
+}
+
+.ap-sources {
+  margin-top: 28px;
+  font-size: 0.6875rem;
+  line-height: 1.5;
+}
+
+.ap-sources a {
+  color: inherit;
+}

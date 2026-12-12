@@ -7,6 +7,9 @@ Embedded in the post with `<div class="blog-app" data-app="asteroid-pareidolia">
   `search.mjs` is the algorithm; `gpu.mjs` (WebGPU) and `cpu.mjs` (fallback) do the heavy work behind one interface.
 - `stage.js` is the three.js picture, with its own orthographic and perspective cameras.
 - `index.js` is the UI: drawing on the stage, the search animation, the leaderboard.
+- `locator.js` is the solar system map under the results: where the shown body is today. `engine/orbits.mjs`
+  does the Kepler maths (planets from JPL's approximate elements; small bodies from elements baked into
+  `bodies.*.json`; moons are drawn at what they orbit). Nothing is fetched for it at run time.
 - `assets.json` names the catalogue file under `static/pareidolia/`.
 
 ## Data
@@ -24,3 +27,6 @@ no Worker, Function, R2 or KV is involved, so serving them costs nothing.
     pnpm --filter @lassenordahl/web test          # matcher against fixtures from the bake
     node scripts/pareidolia-eval.mjs               # eval on the CPU matcher
     # real GPU, in Edge (D:\dev\ln-win-pw): node pareidolia.js   (MOBILE=1, NOGPU=1, NET=4g, EVAL=1)
+
+The post has no prose by choice. Credits live in the app: one line per result, and the data-sources line at the
+bottom (DAMIT is CC BY 4.0, so that line has to stay).
