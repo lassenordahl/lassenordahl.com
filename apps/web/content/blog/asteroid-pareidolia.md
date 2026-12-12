@@ -2,6 +2,8 @@
 title: "Asteroid Pareidolia"
 date: "2026-12-11"
 icon: "orbit"
+thumbnail: "/images/blog/asteroid-pareidolia/thumbnail.avif"
+thumbnailInPost: false
 ---
 
 Draw a shape. This finds the asteroid, comet or small moon that looks most like it, and the angle to look at it from.

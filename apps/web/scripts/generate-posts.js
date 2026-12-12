@@ -73,7 +73,7 @@ function generatePostHtml(post, baseHtml) {
     <div class="post-detail-content">
       <a href="/" class="back-link">&larr; Back</a>
 
-      ${post.thumbnail ? `
+      ${post.thumbnail && post.thumbnailInPost !== false ? `
         <div class="post-detail-thumbnail-container">
           <img src="${post.thumbnail}" alt="" class="post-detail-thumbnail-glow" aria-hidden="true" data-fade />
           <img src="${post.thumbnail}" alt="${post.title}" class="post-detail-thumbnail" data-fade />

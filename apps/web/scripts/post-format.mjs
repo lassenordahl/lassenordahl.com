@@ -24,6 +24,7 @@ export const FIELDS = [
   { key: "date", type: "string", required: true }, // YYYY-MM-DD
   { key: "icon", type: "string" }, // lucide icon name
   { key: "thumbnail", type: "string" }, // image URL or /images/... path
+  { key: "thumbnailInPost", type: "boolean" }, // false = feed picture only, no header picture on the post
   { key: "originalUrl", type: "string" }, // set = external post ("View Original")
   { key: "isOwnProject", type: "boolean" }, // hide the domain on the External badge
   { key: "hasAuthor", type: "boolean" }, // false = no "Lasse Nordahl on <date>" byline

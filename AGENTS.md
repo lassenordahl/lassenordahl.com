@@ -78,8 +78,10 @@ directly is only for a maintainer on a machine with Cloudflare auth.
 ### Blog posts and /admin
 
 A post is one file, `apps/web/content/blog/<slug>.md`. Its frontmatter
-(`title`, `date`, optional `icon`, `thumbnail`, `originalUrl`, `isOwnProject`,
-`hasAuthor`, `hidden`) is the source of truth. `src/blog/posts.json` is
+(`title`, `date`, optional `icon`, `thumbnail`, `thumbnailInPost`, `originalUrl`,
+`isOwnProject`, `hasAuthor`, `hidden`) is the source of truth. `thumbnailInPost: false`
+keeps the thumbnail in the feed but leaves the header picture off the post page
+(for posts whose interactive piece should sit at the top). `src/blog/posts.json` is
 generated from it at build time and gitignored. The format rules live in
 `apps/web/scripts/post-format.mjs` (`pnpm --filter @lassenordahl/web test`).
 
