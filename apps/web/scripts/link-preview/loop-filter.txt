@@ -1,1 +1,1 @@
-[0:v]trim=end_frame=345[main];[1:v][2:v]blend=shortest=1:all_expr='A*(1-(N+0.5)/15)+B*((N+0.5)/15)'[seam];[main][seam]concat=n=2:v=1,scale=1280:720:flags=lanczos,format=yuv420p[v]
+[0:v]trim=end_frame=285[main];[1:v][2:v]blend=shortest=1:all_expr='A*(1-(N+0.5)/15)+B*((N+0.5)/15)'[seam];[main][seam]concat=n=2:v=1,scale=1280:720:flags=lanczos,format=yuv420p[v]

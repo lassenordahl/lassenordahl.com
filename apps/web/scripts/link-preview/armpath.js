@@ -1,26 +1,56 @@
 // The choreography of the link-preview film: where the arm's camera is at time t of a lap that takes T seconds.
 // It runs in the page (armfilm.js hands it over as text), so it uses nothing from outside itself.
 //
-// The camera always looks at `centre` (the middle of the hero picture, world metres; the page faces -x). It
-// swings round the picture on a figure of eight: side to side once a lap, up and down twice, closest as it
-// crosses the middle, banking a little into each turn. Everything is a sine of the lap, so it is smooth
-// everywhere and the end of a lap is exactly its beginning: the film loops.
+// A product-film move round the hero picture, in four beats:
+//   1. close in, gliding slowly across the picture
+//   2. swing out and up to a wide shot from the right
+//   3. swoop across the front, low and near, to a wide shot from the left
+//   4. swing back in to where it began, so the film loops
+//
+// Each key is [time, azimuth, elevation, distance, roll, aim x, aim y]: angles in radians round the picture
+// (0 = square on), distance in metres, and what the camera aims at as metres right of and above the picture's
+// centre (the picture is about 0.37 m wide). The arm cannot back far away square on (the camera would be over
+// its own base: 0.5 m is about the limit there), so the wide shots are from the sides (up to about 0.85 m at
+// 0.75 rad) and the way between them passes close. armfilm.js prints how far the head strays from the path: if
+// that is more than a millimetre or two, the path left the arm's reach. A smooth curve is drawn through the keys (each one is passed at a
+// speed set by its neighbours, so nothing stops dead), and the last key leads back into the first.
 module.exports = {
-  seconds: 12,
+  seconds: 10,
   path(t, T, centre) {
-    const a = (2 * Math.PI * t) / T;
-    const azimuth = 0.6 * Math.sin(a); // radians round the picture, 0 = square on
-    const elevation = 0.13 * Math.sin(2 * a + 0.5);
-    const distance = 0.5 + 0.16 * Math.sin(a) ** 2;
-    const roll = -0.09 * Math.cos(a); // leaning into the direction of travel
+    const KEYS = [
+      [0.0, -0.3, 0.05, 0.27, 0.04, -0.1, 0.0],
+      [3.0, 0.3, 0.02, 0.3, -0.04, 0.1, 0.01],
+      [4.3, 0.66, 0.16, 0.74, -0.1, 0.0, -0.03],
+      [5.7, 0.58, 0.12, 0.78, -0.03, 0.0, -0.03],
+      [6.45, 0.0, 0.04, 0.48, 0.05, 0.0, -0.02],
+      [7.2, -0.66, 0.0, 0.74, 0.1, 0.0, -0.03],
+      [8.6, -0.58, 0.04, 0.78, 0.03, 0.0, -0.03],
+    ];
+    const n = KEYS.length;
+    const key = (i) => KEYS[((i % n) + n) % n];
+    const time = (i) => key(i)[0] + Math.floor(i / n) * T; // keys repeat every lap
+    const u = ((t % T) + T) % T;
+    let i = 0;
+    while (i + 1 < n && KEYS[i + 1][0] <= u) i++;
+    const t0 = time(i), t1 = time(i + 1), h = t1 - t0, s = (u - t0) / h;
+    const value = (c) => {
+      // cubic Hermite; the slope at a key is the average slope between its neighbours
+      const p0 = key(i)[c], p1 = key(i + 1)[c];
+      const m0 = (p1 - key(i - 1)[c]) / (t1 - time(i - 1));
+      const m1 = (key(i + 2)[c] - p0) / (time(i + 2) - t0);
+      const s2 = s * s, s3 = s2 * s;
+      return (2 * s3 - 3 * s2 + 1) * p0 + (s3 - 2 * s2 + s) * h * m0 + (-2 * s3 + 3 * s2) * p1 + (s3 - s2) * h * m1;
+    };
+    const azimuth = value(1), elevation = value(2), distance = Math.max(0.24, value(3));
+    const target = [centre[0], centre[1] + value(6), centre[2] + value(5)];
     return {
       eye: [
-        centre[0] - distance * Math.cos(elevation) * Math.cos(azimuth),
-        centre[1] + distance * Math.sin(elevation),
-        centre[2] + distance * Math.cos(elevation) * Math.sin(azimuth),
+        target[0] - distance * Math.cos(elevation) * Math.cos(azimuth),
+        target[1] + distance * Math.sin(elevation),
+        target[2] + distance * Math.cos(elevation) * Math.sin(azimuth),
       ],
-      target: centre,
-      roll,
+      target,
+      roll: value(4),
     };
   },
 };

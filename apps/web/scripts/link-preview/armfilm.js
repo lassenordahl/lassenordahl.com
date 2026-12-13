@@ -1,6 +1,6 @@
 // Films the arm view of the home page flying along a path (armpath.js), on a virtual clock: every frame is
 // stepped by hand and screenshotted, so the film is smooth whatever the machine does.
-//   node armfilm.js <out-dir> [armpath.js]      env: W H DPR FPS URL, STILLS=1 (every 15th frame, for looking)
+//   node armfilm.js <out-dir> [armpath.js]      env: W H DPR FPS URL, STILLS=n (every nth frame only, for looking)
 // One lap is flown unfilmed first, so the arm is already in its stride; then a lap plus TAIL extra frames are
 // kept. Cross-fading those extra frames into the start hides whatever does not repeat exactly (README.md).
 const { chromium } = require("playwright-core");
@@ -40,31 +40,37 @@ const film = require(path.resolve(process.argv[3] || path.join(__dirname, "armpa
     let x = hero.offsetWidth / 2, y = hero.offsetHeight / 2;
     for (let n = hero; n && n.id !== "site"; n = n.offsetParent) { x += n.offsetLeft; y += n.offsetTop; }
     const centre = window.armView.pagePoint(x, y);
-    // a point with no size at the picture's centre: where it lands on screen is where the centre is drawn
-    const mark = document.createElement("i");
-    mark.style.cssText = "position:absolute;left:50%;top:50%;width:0;height:0";
-    hero.parentElement.append(mark);
-    let t = 0;
+    // Lead in: two seconds easing from where the head rests to where the path starts, so the arm is never asked
+    // to jump (a jump can wind its wrist round to a limit, and it stays wound).
+    const LEAD = 2;
+    const rest = window.armView.headPosition(), ahead = [rest[0] + 0.38, rest[1], rest[2]], first = fly(0, T, centre);
+    const mix = (a, b, k) => a.map((v, i) => v + (b[i] - v) * k);
+    let t = -LEAD;
     window.__film.goal = null;
     window.__film.start();
-    window.armView.fly((dt) => { t += dt; return (window.__film.goal = fly(t, T, centre)); });
-    // how far the picture's centre is from the centre of the screen, and the head from where it was asked to be
+    window.armView.fly((dt) => {
+      t += dt;
+      if (t >= 0) return (window.__film.goal = fly(t, T, centre));
+      const u = 1 + t / LEAD, k = u * u * (3 - 2 * u);
+      return (window.__film.goal = { eye: mix(rest, first.eye, k), target: mix(ahead, first.target, k), roll: first.roll * k });
+    });
+    // how far the head is from where the path asked it to be, in mm
     window.__film.error = () => {
-      if (!window.__film.goal) return [0, 0]; // the view's own first frame has not come round yet
-      const r = mark.getBoundingClientRect(), g = window.__film.goal.eye, h = window.armView.headPosition();
-      return [Math.hypot(r.x - innerWidth / 2, r.y - innerHeight / 2), 1000 * Math.hypot(g[0] - h[0], g[1] - h[1], g[2] - h[2])];
+      if (!window.__film.goal) return 0; // the view's own first frame has not come round yet
+      const g = window.__film.goal.eye, h = window.armView.headPosition();
+      return 1000 * Math.hypot(g[0] - h[0], g[1] - h[1], g[2] - h[2]);
     };
   }, [film.path.toString(), film.seconds]);
   const lap = Math.round(film.seconds * FPS);
   const step = () => p.evaluate((ms) => { window.__film.step(ms); return window.__film.error(); }, 1000 / FPS);
-  for (let f = 0; f < lap; f++) await step();
-  let shot = 0, worst = [0, 0];
+  for (let f = 0; f < lap + 2 * FPS + 1; f++) await step(); // the lead-in, then one lap unfilmed
+  let shot = 0, worst = 0, at = 0;
   for (let f = 0; f < lap + TAIL; f++) {
     const e = await step();
-    worst = [Math.max(worst[0], e[0]), Math.max(worst[1], e[1])];
-    if (process.env.STILLS && f % 15) continue;
+    if (e > worst) { worst = e; at = f / FPS; }
+    if (process.env.STILLS && f % +process.env.STILLS) continue;
     await p.screenshot({ path: path.join(out, `f${String(shot++).padStart(4, "0")}.png`) });
   }
-  console.log(`${shot} frames -> ${out}; lap ${lap} frames + ${TAIL} tail; picture centre off by at most ${worst[0].toFixed(1)} px, head off its path by at most ${worst[1].toFixed(1)} mm`);
+  console.log(`${shot} frames -> ${out}; lap ${lap} frames + ${TAIL} tail; head off its path by at most ${worst.toFixed(1)} mm (at ${at.toFixed(2)} s)`);
   await b.close();
 })();

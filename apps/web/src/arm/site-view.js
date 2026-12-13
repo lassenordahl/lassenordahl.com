@@ -207,7 +207,6 @@ export async function createSiteView(site) {
   const UP = new THREE.Vector3(0, 1, 0);
   const trimPos = new THREE.Vector3();
   const trimQuat = new THREE.Quaternion();
-  const IDENTITY = new THREE.Quaternion();
 
   let scroll = 0;
   let scrollGoal = 0;
@@ -397,9 +396,15 @@ export async function createSiteView(site) {
         solver.solve(tmpPos.copy(goalPos).add(trimPos), tmpQuat.copy(trimQuat).multiply(goalQuat), solved);
         arm.setAngles(solved);
         solver.headPose(tmpPos, tmpQuat);
-        trimPos.add(goalPos).sub(tmpPos).clampLength(0, 0.05);
-        trimQuat.premultiply(tmpQuat.invert().premultiply(goalQuat)).normalize();
-        if (trimQuat.angleTo(IDENTITY) > 0.3) trimQuat.identity(); // out of reach: do not wind up
+        // Only while the head is on the path. Far from it (catching up, or out of reach) the miss is not the
+        // solver's small one, and adding it up would wind the arm into a knot.
+        if (tmpPos.distanceTo(goalPos) < 0.02 && tmpQuat.angleTo(goalQuat) < 0.1) {
+          trimPos.add(goalPos).sub(tmpPos).clampLength(0, 0.03);
+          trimQuat.premultiply(tmpQuat.invert().premultiply(goalQuat)).normalize();
+        } else {
+          trimPos.set(0, 0, 0);
+          trimQuat.identity();
+        }
       } else {
         solver.solve(goalPos, goalQuat, solved);
       }
