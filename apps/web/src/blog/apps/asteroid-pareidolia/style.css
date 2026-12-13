@@ -229,8 +229,18 @@
   text-overflow: ellipsis;
 }
 
+/* hovering (or tabbing to) a row underlines its name, like the buttons above */
+.ap-row-btn:hover .ap-name,
+.ap-row-btn:focus-visible .ap-name {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* inline-block so the "> " marker is left out of that underline */
 .ap-row.is-shown .ap-name::before {
   content: "> ";
+  display: inline-block;
+  white-space: pre;
 }
 
 .ap-bar-track {
@@ -285,15 +295,6 @@
 
 .ap-locator {
   margin-top: 28px;
-}
-
-/* the divider stays the width of the text column while the map is wider */
-.ap-locator::before {
-  content: "";
-  display: block;
-  max-width: var(--column);
-  margin: 0 auto 16px;
-  border-top: 1px solid rgba(255, 255, 255, 0.3);
 }
 
 .ap-map {

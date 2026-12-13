@@ -158,12 +158,6 @@ export function createStage(host, glowCanvas) {
       }
       request();
     },
-    // Draw now and hand the frame to `use` before the browser clears it.
-    snapshot(use) {
-      if (raf) cancelAnimationFrame(raf);
-      draw();
-      use(renderer.domElement);
-    },
     // Pixels that are covered right now, as a mask (for checking the camera against the matcher).
     coverage() {
       if (raf) cancelAnimationFrame(raf);

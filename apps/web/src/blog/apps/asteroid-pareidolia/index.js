@@ -69,6 +69,11 @@ const EXAMPLES = {
     circle(-0.29, -0.08, 0.1), circle(-0.29, 0.08, 0.1), circle(0.29, -0.08, 0.1), circle(0.29, 0.08, 0.1),
   ],
   snowman: [circle(0, 0.12, 0.2), circle(0, -0.17, 0.13)],
+  // traced from a photo of Monica: head and hair, the goggles pushed up on top, an ear, shoulders and the arm
+  // raised to hold her sign
+  monica: [
+    [[-0.021, -0.296], [0.018, -0.32], [0.07, -0.33], [0.132, -0.33], [0.178, -0.306], [0.213, -0.27], [0.225, -0.229], [0.225, -0.151], [0.213, -0.141], [0.202, -0.104], [0.194, -0.068], [0.204, -0.053], [0.192, -0.027], [0.186, 0.02], [0.182, 0.071], [0.186, 0.123], [0.204, 0.144], [0.23, 0.185], [0.246, 0.247], [0.251, 0.33], [-0.23, 0.33], [-0.251, 0.247], [-0.23, 0.164], [-0.189, 0.092], [-0.178, 0.02], [-0.173, -0.063], [-0.184, -0.12], [-0.147, -0.136], [-0.111, -0.094], [-0.101, -0.053], [-0.106, -0.115], [-0.091, -0.187], [-0.065, -0.239], [-0.044, -0.275]],
+  ],
 };
 
 export function mount(root) {
@@ -94,15 +99,12 @@ export function mount(root) {
   };
   const left = el("div", "ap-group");
   const right = el("div", "ap-group");
-  const undoBtn = button("undo", () => undo());
   const clearBtn = button("clear", () => clear());
-  const againBtn = button("search", () => startSearch(0), "search again");
-  left.append(undoBtn, clearBtn, againBtn, el("span", "ap-label", "try"));
+  left.append(clearBtn, el("span", "ap-label", "try"));
   for (const name of Object.keys(EXAMPLES)) left.append(button(name, () => example(name)));
   const orthoBtn = button("ortho", () => setMode("ortho"), "orthographic: the view the match is measured in");
   const perspBtn = button("perspective", () => setMode("perspective"));
-  const shotBtn = button("screenshot", () => screenshot(), "save a picture for slides");
-  right.append(orthoBtn, el("span", "ap-label", "/"), perspBtn, shotBtn);
+  right.append(orthoBtn, el("span", "ap-label", "/"), perspBtn);
   bar.append(left, right);
 
   const status = el("div", "ap-status", "");
@@ -251,12 +253,6 @@ export function mount(root) {
   drawCanvas.addEventListener("pointerup", onUp);
   drawCanvas.addEventListener("pointercancel", onUp);
 
-  function undo() {
-    strokes.pop();
-    paint();
-    if (strokes.length) startSearch(DEBOUNCE);
-    else reset();
-  }
   function clear() {
     strokes = [];
     reset();
@@ -543,43 +539,6 @@ export function mount(root) {
     return value;
   }
   stage.onFov(() => liveIou());
-
-  // ---------------------------------------------------------------- screenshot
-  function screenshot() {
-    if (!final || !shown) return;
-    const scale = 2;
-    const pad = 20;
-    const text = 86;
-    const out = document.createElement("canvas");
-    out.width = scale * (size.width + 2 * pad);
-    out.height = scale * (size.height + 2 * pad + text);
-    const ctx = out.getContext("2d");
-    ctx.scale(scale, scale);
-    ctx.fillStyle = "#000";
-    ctx.fillRect(0, 0, out.width, out.height);
-    stage.snapshot((gl) => ctx.drawImage(gl, pad, pad, size.width, size.height));
-    ctx.drawImage(drawCanvas, pad, pad, size.width, size.height);
-    const e = shown.entry;
-    const font = getComputedStyle(root).fontFamily;
-    ctx.fillStyle = "#fff";
-    ctx.textBaseline = "top";
-    ctx.font = `16px ${font}`;
-    let y = size.height + 2 * pad;
-    ctx.fillText(e.body.name, pad, y);
-    ctx.font = `11px ${font}`;
-    ctx.fillStyle = "#aaa";
-    const certainty = e === final.winner && final.certainty != null ? `certainty ${pct(final.certainty)}, ` : "";
-    ctx.fillText(`${certainty}overlap ${e.iou.toFixed(3)}, quaternion [${e.pose.slice(0, 4).map((v) => v.toFixed(4)).join(", ")}]`, pad, (y += 26));
-    ctx.fillText(stage.fov > 0 ? `perspective view, ${stage.fov.toFixed(0)}° lens (the match itself is orthographic)` : "orthographic view", pad, (y += 18));
-    ctx.fillText("asteroid pareidolia, lassenordahl.com", pad, (y += 18));
-    out.toBlob((blob) => {
-      const a = document.createElement("a");
-      a.href = URL.createObjectURL(blob);
-      a.download = `asteroid-pareidolia-${e.body.id}.png`;
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-    });
-  }
 
   // ---------------------------------------------------------------- layout
   function layout() {
