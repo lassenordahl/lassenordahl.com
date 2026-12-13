@@ -199,6 +199,16 @@ export async function createSiteView(site) {
   const velocity = new THREE.Vector3();
   const wanted = new THREE.Vector3();
 
+  // A path flying the head instead of the keys (see `fly` below), or null.
+  let path = null;
+  const lookMatrix = new THREE.Matrix4();
+  const eye = new THREE.Vector3();
+  const target = new THREE.Vector3();
+  const UP = new THREE.Vector3(0, 1, 0);
+  const trimPos = new THREE.Vector3();
+  const trimQuat = new THREE.Quaternion();
+  const IDENTITY = new THREE.Quaternion();
+
   let scroll = 0;
   let scrollGoal = 0;
 
@@ -349,7 +359,17 @@ export async function createSiteView(site) {
       arm.setAngles(angles);
       goalFromHead();
       if (done) homing = false;
-    } else if (calm < CALM_FRAMES || keys.size) {
+    } else if (calm < CALM_FRAMES || keys.size || path) {
+      if (path) {
+        // The path says where the head is and what it looks at; the arm follows as it does for the keys.
+        const shot = path(dt);
+        goalPos.copy(eye.fromArray(shot.eye));
+        lookMatrix.lookAt(eye, target.fromArray(shot.target), UP);
+        goalAim.setFromRotationMatrix(lookMatrix, "YXZ");
+        goalAim.z = shot.roll || 0;
+        velocity.set(0, 0, 0);
+        calm = 0;
+      }
       const speed = JOG_SPEED * (fine ? FINE : 1);
       goalQuat.setFromEuler(goalAim);
       wanted.set(
@@ -370,7 +390,19 @@ export async function createSiteView(site) {
 
       // Solve for the goal, then let each joint turn no faster than it can.
       for (let i = 0; i < solved.length; i++) solved[i] = angles[i];
-      solver.solve(goalPos, goalQuat, solved);
+      if (path) {
+        // The solver gives up a little accuracy for a calm wrist, which the keys never notice. A path is
+        // followed exactly (what it looks at must not swim in the frame): whatever the last answer missed by
+        // is added to what is asked for next.
+        solver.solve(tmpPos.copy(goalPos).add(trimPos), tmpQuat.copy(trimQuat).multiply(goalQuat), solved);
+        arm.setAngles(solved);
+        solver.headPose(tmpPos, tmpQuat);
+        trimPos.add(goalPos).sub(tmpPos).clampLength(0, 0.05);
+        trimQuat.premultiply(tmpQuat.invert().premultiply(goalQuat)).normalize();
+        if (trimQuat.angleTo(IDENTITY) > 0.3) trimQuat.identity(); // out of reach: do not wind up
+      } else {
+        solver.solve(goalPos, goalQuat, solved);
+      }
       // The whole move is slowed together, so the head stays on its path.
       let share = 1;
       arm.joints.forEach((j, i) => {
@@ -621,5 +653,26 @@ export async function createSiteView(site) {
     angles,
     orbit,
     swapView,
+    // Fly the head along a path instead of by the keys (how the link-preview film is made, see
+    // scripts/link-preview). Every frame `fn(dt)` returns { eye: [x, y, z], target: [x, y, z], roll } in world
+    // metres and radians: where the camera is, what it looks at, and its tilt. `fly(null)` hands back to the keys.
+    fly(fn) {
+      path = fn;
+      trimPos.set(0, 0, 0);
+      trimQuat.identity();
+      homing = false;
+      calm = 0;
+      if (!fn) goalFromHead();
+    },
+    // World position of a point on the page, given in CSS pixels from the page's top left corner.
+    pagePoint(x, y) {
+      placePage();
+      return [planeX, page.position.y + pixel * (pageHeight / 2 - y), pixel * (x - site.offsetWidth / 2)];
+    },
+    // Where the head really is: [x, y, z] in world metres.
+    headPosition() {
+      solver.headPose(tmpPos, tmpQuat);
+      return tmpPos.toArray();
+    },
   };
 }
