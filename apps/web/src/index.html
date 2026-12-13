@@ -4,6 +4,23 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>lasse's website</title>
+    <!-- Link previews (Messages, Slack, ...): a short film of the arm view flying round the home page, with its
+         first frame as the picture for apps that do not play video. Post pages replace these with their own
+         (scripts/generate-posts.js). How the film is made: scripts/link-preview/README.md. -->
+    <meta property="og:title" content="lasse's website" />
+    <meta property="og:site_name" content="lasse's website" />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://lassenordahl.com/" />
+    <meta property="og:image" content="https://lassenordahl.com/images/preview/home-arm.jpg" />
+    <meta property="og:image:width" content="1280" />
+    <meta property="og:image:height" content="720" />
+    <meta property="og:video" content="https://lassenordahl.com/images/preview/home-arm.mp4" />
+    <meta property="og:video:secure_url" content="https://lassenordahl.com/images/preview/home-arm.mp4" />
+    <meta property="og:video:type" content="video/mp4" />
+    <meta property="og:video:width" content="1280" />
+    <meta property="og:video:height" content="720" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:image" content="https://lassenordahl.com/images/preview/home-arm.jpg" />
     <!-- Prevent flash of wrong content on direct post links -->
     <script>
       if (window.location.pathname.startsWith('/post/')) {

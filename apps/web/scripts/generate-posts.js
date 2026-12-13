@@ -121,6 +121,8 @@ function generatePostHtml(post, baseHtml) {
     <meta name="twitter:title" content="${post.title}" />
     ${post.thumbnail ? `<meta name="twitter:image" content="https://lassenordahl.com${post.thumbnail}" />` : ''}
   `;
+  // The home page's own link-preview tags (its film) do not belong on a post.
+  html = html.replace(/\s*<meta (?:property="og:|name="twitter:)[^>]*>/g, '');
   html = html.replace('</title>', `</title>${ogTags}`);
 
   // Add is-post-page class to html element
