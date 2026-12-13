@@ -5,7 +5,7 @@
 //   - it comes down and in from the left and tracks low and close across the picture, left to right; it looks
 //     up the page and a little towards the picture's middle, so the picture fills the frame up to a horizon
 //     near the top
-//   - at the right it swings out: up and back, turning to keep the picture in view
+//   - at the right it swings out and up into a circle over the top, looking straight down on the picture
 //   - it comes back in and tracks across again, right to left, a little lower and further down the page
 //   - and swings out on the left (not as high as on the right), to begin again
 //
@@ -26,9 +26,14 @@ module.exports = {
     const e = Math.cos(2 * a); // 1 at either end, -1 in the middle of either pass
     const ends = (1 + (e * (3 - e * e)) / 2) / 2; // 0 on a pass, 1 at an end, staying longer at both
 
-    const across = -0.27 * side;
-    const height = 0.132 + 0.012 * pass + (0.26 - 0.03 * side) * ends; // above the page: close on a pass, high at an end
-    const along = -0.22 + 0.02 * pass + 0.12 * ends + 0.02 * Math.sin(2 * a); // up the page from the picture's middle
+    // The swing out on the right is the big one: it carries on up and round over the top of the picture, to look
+    // straight down on it, before it comes back down into the second pass. `top` is 1 at the height of that
+    // swing and 0 everywhere else (on both passes and at the left end).
+    const top = (ends * (1 - side)) / 2;
+
+    const across = -0.27 * side - 0.17 * top; // curls back in over the picture at the top
+    const height = 0.132 + 0.012 * pass + (0.26 - 0.03 * side) * ends + 0.05 * top; // above the page: close on a pass, high at an end
+    const along = -0.22 + 0.02 * pass + 0.12 * ends + 0.08 * top + 0.02 * Math.sin(2 * a); // up the page from the picture's middle
     const aimAlong = 0.03 - 0.04 * ends; // what it looks at: just past the middle on a pass (the horizon stays in frame)
     const aimAcross = across * (0.5 - 0.3 * ends); // towards the middle, more so from the ends
     const bank = 0.05 * pass; // leaning into the way it is going
