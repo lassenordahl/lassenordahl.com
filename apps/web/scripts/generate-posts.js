@@ -111,17 +111,21 @@ function generatePostHtml(post, baseHtml) {
     `<title>${post.title} - lasse's website</title>`
   );
 
-  // Add Open Graph meta tags after the title
+  // Link-preview tags, after the title. A post with a thumbnail shows that. One without borrows the home
+  // page's picture and film (its og:image / og:video / twitter:image tags, lifted from the home page as built,
+  // so the file names live in one place: src/index.html).
+  const homeTags = html.match(/<meta (?:property="og:|name="twitter:)[^>]*>/g) || [];
+  const homeMedia = homeTags.filter((tag) => /"(?:og:image|og:video|twitter:image)/.test(tag)).join('\n    ');
   const ogTags = `
     <meta property="og:title" content="${post.title}" />
     <meta property="og:type" content="article" />
     <meta property="og:url" content="https://lassenordahl.com/post/${post.slug}" />
-    ${post.thumbnail ? `<meta property="og:image" content="https://lassenordahl.com${post.thumbnail}" />` : ''}
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="${post.title}" />
-    ${post.thumbnail ? `<meta name="twitter:image" content="https://lassenordahl.com${post.thumbnail}" />` : ''}
+    ${post.thumbnail ? `<meta property="og:image" content="https://lassenordahl.com${post.thumbnail}" />
+    <meta name="twitter:image" content="https://lassenordahl.com${post.thumbnail}" />` : homeMedia}
   `;
-  // The home page's own link-preview tags (its film) do not belong on a post.
+  // The home page's own tags come out; the post's go in.
   html = html.replace(/\s*<meta (?:property="og:|name="twitter:)[^>]*>/g, '');
   html = html.replace('</title>', `</title>${ogTags}`);
 
