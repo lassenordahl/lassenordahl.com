@@ -391,9 +391,13 @@ async function handleRoute() {
     // Cloudflare, and the slash used to survive into the slug — so
     // getPostBySlug missed, renderPost bailed, and the post's canvases never
     // mounted on any direct visit or refresh.
+    // Before rendering, so the arm view (homepage only) is already gone and
+    // the post's scroll-to-top lands on the plain page.
+    window.dispatchEvent(new Event("postopen"));
     await renderPost(currentSlug());
   } else {
     showMainView();
+    window.dispatchEvent(new Event("homeshown"));
   }
 }
 

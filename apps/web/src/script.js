@@ -58,6 +58,9 @@ if (!onPostPage) {
 // leaves it, and a jog key (W A S D Q E), a right click or a right drag goes
 // back in.
 //
+// Homepage only: never on a post, whether it was loaded directly or opened
+// from the feed (client-side, so the route is checked on every navigation).
+//
 // Phones and tablets, and automated visitors (crawlers, headless browsers,
 // AI agents driving a browser), only ever get the plain page: the arm code is
 // never fetched and no key or click switches to it.
@@ -90,11 +93,27 @@ if (armAllowed) {
         return null;
       }));
 
+  const isHomepage = () => !window.location.pathname.startsWith("/post/");
+
   const enterArm = async () => {
+    if (!isHomepage()) return;
     const view = armView ?? (await loadArm());
+    // Re-check: a post may have opened while the arm code was loading.
     // Hand over the keys already held, so the first press moves the arm.
-    if (view && !view.active) view.enter([...held]);
+    if (view && !view.active && isHomepage()) view.enter([...held]);
   };
+
+  // Opening a post drops the arm view. Coming back home brings it back only
+  // if it was up when the post opened (or never got the chance, on a direct
+  // post load), so someone who left it with Esc stays on the plain page.
+  let resumeArm = true;
+  window.addEventListener("postopen", () => {
+    if (armView) resumeArm = armView.active;
+    armView?.leave();
+  });
+  window.addEventListener("homeshown", () => {
+    if (resumeArm) enterArm();
+  });
 
   const held = new Set();
   // Open in the arm view. The plain page shows until it is ready. Its code
@@ -105,7 +124,7 @@ if (armAllowed) {
   window.addEventListener("keyup", (e) => held.delete(e.key.toLowerCase()));
   window.addEventListener("blur", () => held.clear());
   window.addEventListener("keydown", (e) => {
-    if (armView?.active || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (armView?.active || !isHomepage() || e.ctrlKey || e.metaKey || e.altKey) return;
     const t = e.target;
     if (t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
     const key = e.key.toLowerCase();
@@ -120,7 +139,7 @@ if (armAllowed) {
   // the menu here works the same everywhere. Links, form fields and
   // selected text keep the browser's own menu.
   window.addEventListener("contextmenu", (e) => {
-    if (armView?.active || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+    if (armView?.active || !isHomepage() || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
     const t = e.target;
     if (t instanceof Element && t.closest("a, input, textarea, select, [contenteditable]")) return;
     if (String(window.getSelection?.() ?? "").trim()) return;
@@ -133,7 +152,7 @@ if (armAllowed) {
     dragFrom = e.button === 2 ? [e.clientX, e.clientY] : null;
   });
   window.addEventListener("pointermove", (e) => {
-    if (!dragFrom || armView?.active || !(e.buttons & 2)) return;
+    if (!dragFrom || armView?.active || !isHomepage() || !(e.buttons & 2)) return;
     if (Math.hypot(e.clientX - dragFrom[0], e.clientY - dragFrom[1]) > 6) enterArm();
   });
 }
