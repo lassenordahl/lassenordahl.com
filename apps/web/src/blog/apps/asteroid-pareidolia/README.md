@@ -20,7 +20,9 @@ those files by hand. They are static files only, named by content hash and cache
 no Worker, Function, R2 or KV is involved, so serving them costs nothing.
 
 - matching tier, loaded once: `bodies.*.json`, `meshes.*.bin`, `index.*.bin` (about 0.8 MB)
-- display tier, one file per body, loaded only for bodies the stage shows: `d/<id>.*.bin` (about 2.3 MB in total)
+- display tier, one file per body, loaded only for bodies the stage shows: `d/<id>.*.bin`, the full shape model
+  (up to 200,000 triangles; about 5.8 MB in total, largest about 0.96 MB). `run.ps1 redisplay <site>` re-bakes only
+  these onto the catalogue already here. The stage draws them with creased normals and self-shadowing.
 
 ## Checking it
 

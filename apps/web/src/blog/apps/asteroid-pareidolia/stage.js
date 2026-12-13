@@ -11,12 +11,73 @@ export const PERSPECTIVE_FOV = 38;
 const NEAR_ORTHO_FOV = 1.2;
 const DOLLY_MS = 800;
 
+// Display meshes are the full shape models. Normals are smoothed across gentle slopes but not across a fold
+// sharper than this, so ridges, boulders and crater rims keep their edge instead of melting into the surface.
+// Coarse models (lightcurve inversions, a few thousand triangles) fold more between neighbours without any real
+// edge there, so they get a wider angle.
+const CREASE_DEG = 35;
+const COARSE_CREASE_DEG = 60;
+const COARSE_TRIS = 5000;
+const SHADOW_MAP = 2048;
+
 const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
+
+// Indexed triangles -> non-indexed geometry whose normals average only the faces around a vertex that bend
+// less than `degrees` from the face being drawn. Uses the mesh's own connectivity (three's toCreasedNormals
+// merges by rounded position, which welds neighbouring vertices of a dense mesh together).
+export function creasedGeometry(positions, indices, degrees) {
+  const m = indices.length / 3;
+  const n = positions.length / 3;
+  const fn = new Float32Array(3 * m); // area-weighted face normals
+  const unit = new Float32Array(3 * m);
+  for (let f = 0; f < m; f++) {
+    const a = 3 * indices[3 * f], b = 3 * indices[3 * f + 1], c = 3 * indices[3 * f + 2];
+    const ux = positions[b] - positions[a], uy = positions[b + 1] - positions[a + 1], uz = positions[b + 2] - positions[a + 2];
+    const vx = positions[c] - positions[a], vy = positions[c + 1] - positions[a + 1], vz = positions[c + 2] - positions[a + 2];
+    const x = uy * vz - uz * vy, y = uz * vx - ux * vz, z = ux * vy - uy * vx;
+    const l = Math.hypot(x, y, z) || 1;
+    fn[3 * f] = x; fn[3 * f + 1] = y; fn[3 * f + 2] = z;
+    unit[3 * f] = x / l; unit[3 * f + 1] = y / l; unit[3 * f + 2] = z / l;
+  }
+  // faces around each vertex (CSR)
+  const start = new Uint32Array(n + 1);
+  for (let i = 0; i < 3 * m; i++) start[indices[i] + 1]++;
+  for (let v = 0; v < n; v++) start[v + 1] += start[v];
+  const fill = start.slice(0, n);
+  const around = new Uint32Array(3 * m);
+  for (let i = 0; i < 3 * m; i++) around[fill[indices[i]]++] = (i / 3) | 0;
+
+  const cos = Math.cos((degrees * Math.PI) / 180);
+  const pos = new Float32Array(9 * m);
+  const nor = new Float32Array(9 * m);
+  for (let f = 0; f < m; f++) {
+    const fx = unit[3 * f], fy = unit[3 * f + 1], fz = unit[3 * f + 2];
+    for (let k = 0; k < 3; k++) {
+      const v = indices[3 * f + k];
+      let x = 0, y = 0, z = 0;
+      for (let j = start[v]; j < start[v + 1]; j++) {
+        const g = around[j];
+        if (unit[3 * g] * fx + unit[3 * g + 1] * fy + unit[3 * g + 2] * fz < cos) continue;
+        x += fn[3 * g]; y += fn[3 * g + 1]; z += fn[3 * g + 2];
+      }
+      const l = Math.hypot(x, y, z) || 1;
+      const o = 9 * f + 3 * k;
+      nor[o] = x / l; nor[o + 1] = y / l; nor[o + 2] = z / l;
+      pos[o] = positions[3 * v]; pos[o + 1] = positions[3 * v + 1]; pos[o + 2] = positions[3 * v + 2];
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+  g.setAttribute("normal", new THREE.BufferAttribute(nor, 3));
+  return g;
+}
 
 export function createStage(host, glowCanvas) {
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: "low-power" });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.setClearColor(0x000000, 0);
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.domElement.className = "ap-gl";
   host.prepend(renderer.domElement);
 
@@ -30,6 +91,16 @@ export function createStage(host, glowCanvas) {
   const flat = new THREE.MeshStandardMaterial({ color: 0xa39e96, roughness: 1, metalness: 0, flatShading: true });
   const mesh = new THREE.Mesh(new THREE.BufferGeometry(), flat);
   mesh.visible = false;
+  // The body shadows itself: at a low sun this is what makes craters and boulders read.
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  key.castShadow = true;
+  key.shadow.mapSize.set(SHADOW_MAP, SHADOW_MAP);
+  Object.assign(key.shadow.camera, { left: -1.05, right: 1.05, top: 1.05, bottom: -1.05, near: 28, far: 32 });
+  key.shadow.camera.updateProjectionMatrix();
+  key.shadow.bias = -0.0005;
+  key.shadow.normalBias = 0.006;
+  key.shadow.radius = 2;
   scene.add(mesh);
 
   const geometries = new Map(); // key -> BufferGeometry
@@ -48,10 +119,16 @@ export function createStage(host, glowCanvas) {
   function geometryFor(id, data, smooth) {
     const name = `${id}:${smooth ? "display" : "match"}`;
     if (!geometries.has(name)) {
-      const g = new THREE.BufferGeometry();
-      g.setAttribute("position", new THREE.BufferAttribute(data.positions, 3));
-      g.setIndex(new THREE.BufferAttribute(data.indices, 1));
-      if (smooth) g.computeVertexNormals();
+      let g;
+      if (smooth) {
+        const coarse = data.indices.length / 3 < COARSE_TRIS;
+        g = creasedGeometry(data.positions, data.indices, coarse ? COARSE_CREASE_DEG : CREASE_DEG);
+      }
+      else {
+        g = new THREE.BufferGeometry();
+        g.setAttribute("position", new THREE.BufferAttribute(data.positions, 3));
+        g.setIndex(new THREE.BufferAttribute(data.indices, 1));
+      }
       geometries.set(name, g);
     }
     return geometries.get(name);

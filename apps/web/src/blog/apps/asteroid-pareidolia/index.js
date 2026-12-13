@@ -311,15 +311,15 @@ export function mount(root) {
     return body.matchMesh;
   };
 
-  // Put a body on the stage at a pose. The low-poly matching mesh is already in memory; the nicer display
-  // mesh is fetched for bodies that stay on screen and swapped in when it arrives.
+  // Put a body on the stage at a pose. The low-poly matching mesh is already in memory; the full model is
+  // fetched for bodies that stay on screen and swapped in when it arrives.
   function show(entry, { nice = false } = {}) {
     shown = { entry };
     if (entry.body.displayMesh) stage.show(entry.body.id, entry.body.displayMesh, true);
     else {
       stage.show(entry.body.id, matchMesh(entry.body), false);
       if (nice) {
-        loadDisplayMesh(BASE, entry.body).then(
+        loadDisplayMesh(BASE, entry.body, catalogue.doc.quant).then(
           (mesh) => {
             entry.body.displayMesh = mesh;
             if (shown && shown.entry === entry && !disposed) stage.show(entry.body.id, mesh, true);
@@ -423,7 +423,7 @@ export function mount(root) {
         renderBoard(final.ranking.slice(0, BOARD), final.ranking[0].iou);
         show(final.winner, { nice: true });
         paint();
-        for (const e of final.ranking.slice(1, 3)) loadDisplayMesh(BASE, e.body).then((m) => (e.body.displayMesh = m), () => {});
+        for (const e of final.ranking.slice(1, 3)) loadDisplayMesh(BASE, e.body, catalogue.doc.quant).then((m) => (e.body.displayMesh = m), () => {});
         renderResult(final);
         status.textContent = "";
         return;

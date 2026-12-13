@@ -65,11 +65,17 @@ test("the catalogue loads and every mesh is sane", () => {
   }
 });
 
-test("display meshes decode", async () => {
-  const body = byId("67p");
-  const mesh = decodeMesh(await gunzip(readFileSync(here(base + body.display))));
-  assert.equal(mesh.indices.length / 3, body.display_tris);
-  assert.ok(Math.max(...mesh.indices) === mesh.positions.length / 3 - 1);
+test("display meshes decode, whole and at the matching meshes' scale", async () => {
+  for (const body of catalogue.bodies) {
+    const mesh = decodeMesh(await gunzip(readFileSync(here(base + body.display))), 0, catalogue.doc.quant);
+    assert.equal(mesh.indices.length / 3, body.display_tris, body.id);
+    let top = 0;
+    for (const i of mesh.indices) top = Math.max(top, i);
+    assert.equal(top, mesh.positions.length / 3 - 1, `${body.id} uses every vertex`);
+    let far = 0;
+    for (let i = 0; i < mesh.positions.length; i += 3) far = Math.max(far, Math.hypot(mesh.positions[i], mesh.positions[i + 1], mesh.positions[i + 2]));
+    assert.ok(far > 0.99 && far < 1.01, `${body.id} display mesh has bounding radius 1 (${far})`);
+  }
 });
 
 test("JS silhouettes match the offline GPU renderer (camera convention)", () => {

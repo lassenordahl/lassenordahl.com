@@ -9,6 +9,8 @@ export async function gunzip(bytes) {
   return new Uint8Array(await new Response(stream).arrayBuffer());
 }
 
+const ESCAPE = 0xffff;
+
 // bytes -> { positions: Float32Array (xyz, bounding sphere radius 1), indices: Uint32Array }
 export function decodeMesh(u8, offset = 0, quant = 32767) {
   const view = new DataView(u8.buffer, u8.byteOffset + offset);
@@ -16,12 +18,19 @@ export function decodeMesh(u8, offset = 0, quant = 32767) {
   const m = view.getUint32(4, true);
   const indices = new Uint32Array(3 * m);
   let hwm = 0;
+  let at = 8;
   for (let i = 0; i < 3 * m; i++) {
-    const code = view.getUint16(8 + 2 * i, true);
+    let code = view.getUint16(at, true);
+    at += 2;
+    if (code === ESCAPE) {
+      // a reference further back than 16 bits reach (only in big meshes): the distance follows in two halves
+      code = view.getUint16(at, true) + view.getUint16(at + 2, true) * 65536;
+      at += 4;
+    }
     indices[i] = code === 0 ? hwm++ : hwm - code;
   }
   const positions = new Float32Array(3 * n);
-  const base = u8.byteOffset + offset + 8 + 6 * m;
+  const base = u8.byteOffset + offset + at;
   const raw = new Uint8Array(u8.buffer, base, 6 * n);
   for (let k = 0; k < 3; k++) {
     let value = 0;
@@ -31,7 +40,7 @@ export function decodeMesh(u8, offset = 0, quant = 32767) {
       positions[3 * i + k] = value / quant;
     }
   }
-  return { positions, indices, bytes: 8 + 6 * m + 6 * n };
+  return { positions, indices, bytes: at + 6 * n };
 }
 
 // Everything the matcher needs, from the three matching-tier files.
@@ -74,9 +83,10 @@ export async function loadCatalogue(base, manifest, { signal } = {}) {
   return buildCatalogue(doc, meshBytes, indexBytes);
 }
 
-// One display mesh (the nicer one the stage shows), fetched when a body is first shown.
+// One display mesh (the body's full model), fetched when a body is first shown. `quant` is the catalogue's:
+// the display files use the same scale as the matching meshes, so the body fills the outline it matched.
 const shown = new Map();
-export function loadDisplayMesh(base, body) {
+export function loadDisplayMesh(base, body, quant) {
   if (!shown.has(body.id)) {
     const job = fetch(base + body.display)
       .then((res) => {
@@ -84,7 +94,7 @@ export function loadDisplayMesh(base, body) {
         return res.arrayBuffer();
       })
       .then(gunzip)
-      .then((bytes) => decodeMesh(bytes));
+      .then((bytes) => decodeMesh(bytes, 0, quant));
     job.catch(() => shown.delete(body.id));
     shown.set(body.id, job);
   }
