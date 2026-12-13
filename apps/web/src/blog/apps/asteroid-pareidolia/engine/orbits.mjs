@@ -1,4 +1,5 @@
-// Where things are in the solar system at a given time: two-body Kepler orbits, computed in the page.
+// Where things are in the solar system at a given time, and when a body is next closest to Earth: two-body
+// Kepler orbits, computed in the page.
 //
 // Planets: JPL's "approximate positions of the planets" elements and rates (valid 1800-2050), heliocentric,
 // J2000 ecliptic. Small bodies: osculating elements baked into the catalogue from the JPL Small-Body Database.
@@ -95,3 +96,125 @@ export function locate(body, bodies, jd) {
   if (!orbit || !(orbit.a > 0) || !(orbit.e >= 0 && orbit.e < 1)) return null;
   return { elements: orbit, at: position(orbit, jd), moonOf, planet: null, epoch: orbit.epoch, kind: orbit.class };
 }
+
+const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+
+// Heliocentric position of a body at any date, or null: follows moons to what they orbit.
+export function tracker(body, bodies) {
+  const at0 = locate(body, bodies, J2000);
+  if (!at0) return null;
+  if (at0.planet) return (jd) => planetPosition(at0.planet, jd);
+  return (jd) => position(at0.elements, jd);
+}
+
+// Golden-section search for the minimum of f on [lo, hi].
+function minimise(f, lo, hi, tol) {
+  const g = (Math.sqrt(5) - 1) / 2;
+  let a = lo;
+  let b = hi;
+  let c = b - g * (b - a);
+  let d = a + g * (b - a);
+  let fc = f(c);
+  let fd = f(d);
+  while (b - a > tol) {
+    if (fc < fd) {
+      b = d;
+      d = c;
+      fd = fc;
+      c = b - g * (b - a);
+      fc = f(c);
+    } else {
+      a = c;
+      c = d;
+      fc = fd;
+      d = a + g * (b - a);
+      fd = f(d);
+    }
+  }
+  return (a + b) / 2;
+}
+
+// The next time the body is closest to Earth: the first local minimum of the Earth distance after `fromJd`,
+// searched day by day for up to `years`. -> { jd, au } or null. For a moon this is its planet's (or parent's).
+export function nextClosest(body, bodies, fromJd, years = 80) {
+  const where = tracker(body, bodies);
+  if (!where) return null;
+  const dist = (jd) => distance(sub(where(jd), planetPosition("Earth", jd)));
+  let prev = dist(fromJd);
+  let falling = false;
+  for (let jd = fromJd + 1; jd < fromJd + years * 365.25; jd += 1) {
+    const d = dist(jd);
+    if (d < prev) falling = true;
+    else if (falling) {
+      const best = minimise(dist, jd - 2, jd, 1 / 1440);
+      return { jd: best, au: dist(best) };
+    }
+    prev = d;
+  }
+  return null;
+}
+
+// ---------------------------------------------------------------- rotation
+// A DAMIT spin state { lambda, beta (pole, ecliptic J2000, degrees), period_h (hours), t0 (JD), phi0 (degrees),
+// yorp (rad/day^2, optional) } -> rotation matrix taking ecliptic vectors into the body frame at Julian date jd:
+//   r_body = Rz(phi0 + 2 pi (t - t0) / P + yorp (t - t0)^2 / 2) Ry(90 deg - beta) Rz(lambda) r_ecliptic
+// (Durech et al. 2010, A&A 513, A46, eq. 1). t is the time the light left the body.
+const rz = (a) => [Math.cos(a), Math.sin(a), 0, -Math.sin(a), Math.cos(a), 0, 0, 0, 1];
+const ry = (a) => [Math.cos(a), 0, -Math.sin(a), 0, 1, 0, Math.sin(a), 0, Math.cos(a)];
+const mul = (a, b) => {
+  const out = new Array(9);
+  for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) out[3 * r + c] = a[3 * r] * b[c] + a[3 * r + 1] * b[3 + c] + a[3 * r + 2] * b[6 + c];
+  return out;
+};
+const apply = (m, v) => [m[0] * v[0] + m[1] * v[1] + m[2] * v[2], m[3] * v[0] + m[4] * v[1] + m[5] * v[2], m[6] * v[0] + m[7] * v[1] + m[8] * v[2]];
+
+export function eclipticToBody(spin, jd) {
+  const dt = jd - spin.t0;
+  const phase = spin.phi0 * RAD + (2 * Math.PI * dt * 24) / spin.period_h + 0.5 * (spin.yorp || 0) * dt * dt;
+  return mul(rz(phase), mul(ry((90 - spin.beta) * RAD), rz(spin.lambda * RAD)));
+}
+
+const LIGHT_DAYS_PER_AU = 499.004784 / 86400;
+const unit = (v) => {
+  const n = distance(v);
+  return [v[0] / n, v[1] / n, v[2] / n];
+};
+
+// Direction from the body to Earth, in the body frame, as seen from Earth at jd (light-time corrected).
+export function earthDirection(body, bodies, jd, where = tracker(body, bodies)) {
+  const earth = planetPosition("Earth", jd);
+  const tau = distance(sub(where(jd), earth)) * LIGHT_DAYS_PER_AU;
+  const toEarth = sub(earth, where(jd - tau));
+  return apply(eclipticToBody(body.spin, jd - tau), unit(toEarth));
+}
+
+// When, within `days` of `jd`, does Earth see the body from the matched camera's direction? The camera sits
+// along +Z of its own frame, so in the body frame it looks from q * (0, 0, 1). Roll is ignored: the sky can be
+// turned. -> { jd, degrees } or null when the body has no spin state.
+export function bestView(body, bodies, quat, jd, days = 15) {
+  if (!body.spin) return null;
+  const [x, y, z, w] = quat;
+  const cam = [2 * (x * z + w * y), 2 * (y * z - w * x), 1 - 2 * (x * x + y * y)];
+  const where = tracker(body, bodies);
+  const off = (t) => {
+    const d = earthDirection(body, bodies, t, where);
+    return Math.acos(Math.max(-1, Math.min(1, d[0] * cam[0] + d[1] * cam[1] + d[2] * cam[2])));
+  };
+  // Sample every sixtieth of a turn, then refine the dips.
+  const step = body.spin.period_h / 24 / 60;
+  const samples = [];
+  for (let t = jd - days; t <= jd + days; t += step) samples.push([t, off(t)]);
+  const dips = samples.filter((s, k) => k > 0 && k < samples.length - 1 && s[1] <= samples[k - 1][1] && s[1] <= samples[k + 1][1]);
+  // between samples the view can still turn by up to half a step (6 degrees of spin), so every dip within that
+  // of the lowest sample may hide the real minimum
+  const floor = Math.min(...dips.map((d) => d[1]));
+  let best = null;
+  for (const [t0] of dips.filter((d) => d[1] <= floor + Math.PI / 30)) {
+    const t = minimise(off, t0 - step, t0 + step, 1 / 86400);
+    const o = off(t);
+    if (!best || o < best.off) best = { t, off: o };
+  }
+  return best && { jd: best.t, degrees: best.off / RAD };
+}
+
+export const dateOf = (jd) => new Date((jd - 2440587.5) * 86400000);

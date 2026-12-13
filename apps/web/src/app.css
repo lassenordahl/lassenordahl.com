@@ -25,6 +25,31 @@ body {
   overflow-x: clip;
 }
 
+/* Layout widths. Text sits in one --column; a piece that needs more room (a map, a big canvas, a wide
+   table) can break out of it, centred on the column, without leaving the screen:
+     <div class="wide">...</div>  up to --wide across, on screens that have it
+     <div class="full">...</div>  the whole screen width, less the page gutters
+   Both are ordinary blocks inside the column, so on a phone they are just the column. */
+:root {
+  --column: 608px;
+  --wide: 960px;
+  --gutter: 24px;
+}
+
+.wide,
+.full {
+  --span: min(var(--wide), calc(100vw - 2 * var(--gutter)));
+  width: var(--span);
+  max-width: none;
+  margin-left: calc(50% - var(--span) / 2);
+  margin-right: calc(50% - var(--span) / 2);
+  box-sizing: border-box;
+}
+
+.full {
+  --span: calc(100vw - 2 * var(--gutter));
+}
+
 body {
   flex-direction: column;
 }
@@ -88,7 +113,7 @@ img[data-fade]:not([data-loaded]) {
 .glow-container {
   position: relative;
   width: 100%;
-  max-width: 608px;
+  max-width: var(--column);
   height: auto;
   aspect-ratio: 608 / 460;
 }
@@ -199,7 +224,7 @@ img[data-fade]:not([data-loaded]) {
 .blog-canvas {
   position: relative;
   width: 100%;
-  max-width: 608px;
+  max-width: var(--column);
   aspect-ratio: 608 / 460;
   margin: 32px auto;
   background: black;
@@ -222,7 +247,7 @@ img[data-fade]:not([data-loaded]) {
    label + (i) tooltip · slider · value. Black & white, Berkeley Mono. */
 .bc-presets {
   width: 100%;
-  max-width: 608px;
+  max-width: var(--column);
   margin: -20px auto 0 auto;
   box-sizing: border-box;
   display: flex;
@@ -250,7 +275,7 @@ img[data-fade]:not([data-loaded]) {
    its effect is on, and several can be on at once. */
 .bc-toggles {
   width: 100%;
-  max-width: 608px;
+  max-width: var(--column);
   margin: -20px auto 0 auto;
   box-sizing: border-box;
   display: flex;
@@ -295,7 +320,7 @@ img[data-fade]:not([data-loaded]) {
 
 .bc-panel {
   width: 100%;
-  max-width: 608px;
+  max-width: var(--column);
   margin: -20px auto 40px auto;
   box-sizing: border-box;
   display: grid;
@@ -375,7 +400,7 @@ img[data-fade]:not([data-loaded]) {
 
 .content {
   width: 100%;
-  max-width: 608px;
+  max-width: var(--column);
   z-index: 10;
   display: flex;
   flex-direction: column;
@@ -560,7 +585,7 @@ a {
 
 .blog-content {
   width: 100%;
-  max-width: 608px;
+  max-width: var(--column);
 }
 
 @media (max-width: 768px) {
@@ -790,7 +815,7 @@ html.is-post-page .post-detail {
 
 .post-detail-content {
   width: 100%;
-  max-width: 608px;
+  max-width: var(--column);
   margin: 0 auto;
 }
 

@@ -1,7 +1,7 @@
 // A very simple map of the solar system, seen from above, with the matched body's orbit and where it is now.
 // One 2D canvas. Distances are compressed (log scale) so Mercury and the Kuiper belt both fit.
 
-import { distance, julianDate, locate, orbitPath, PLANET_NAMES, planetElements, position } from "./engine/orbits.mjs";
+import { distance, julianDate, locate, orbitPath, PLANET_NAMES, planetElements, planetPosition, position, tracker } from "./engine/orbits.mjs";
 
 const OUTER = 50; // au at the edge of the map
 const squash = (r) => Math.log(1 + r / 0.3) / Math.log(1 + OUTER / 0.3);
@@ -35,9 +35,8 @@ const KUIPER = specks(300, 36, 49, 11);
 export function createLocator(host) {
   const canvas = el("canvas", "ap-map");
   canvas.setAttribute("role", "img");
-  const caption = el("div", "ap-map-caption");
-  const note = el("div", "ap-map-note", "seen from above the planets' orbits. distances not to scale (log)");
-  host.append(canvas, caption, note);
+  host.append(canvas);
+  let summary = ""; // what the map shows, in words: read out by screen readers, not printed
   const ctx = canvas.getContext("2d");
   let size = { width: 1, height: 1 };
   let current = null; // { body, bodies }
@@ -126,6 +125,30 @@ export function createLocator(host) {
       const [x, y] = dot(p.at, host ? 2.6 : 1.8);
       label(p.name, x, y, host ? "#bbb" : "#777");
     }
+    // dotted lines from where Earth will be to where the body will be: its next close approach, and the moment
+    // Earth sees it from the matched angle
+    if (found && current.marks) {
+      const where = tracker(current.body, current.bodies);
+      ctx.save();
+      ctx.setLineDash([2, 3]);
+      for (const mark of current.marks) {
+        const [ex, ey] = place(planetPosition("Earth", mark.jd));
+        const [bx, by] = place(where(mark.jd));
+        ctx.strokeStyle = "rgba(255,255,255,0.7)";
+        ctx.beginPath();
+        ctx.moveTo(ex, ey);
+        ctx.lineTo(bx, by);
+        ctx.stroke();
+        ctx.fillStyle = "#fff";
+        for (const [x, y] of [[ex, ey], [bx, by]]) {
+          ctx.beginPath();
+          ctx.arc(x, y, 1.6, 0, 2 * Math.PI);
+          ctx.fill();
+        }
+        label(mark.text, (ex + bx) / 2, (ey + by) / 2, "#aaa");
+      }
+      ctx.restore();
+    }
     if (found) {
       const [x, y] = place(found.at);
       ctx.fillStyle = "#fff";
@@ -139,12 +162,12 @@ export function createLocator(host) {
       label(current.body.name, x, y, "#fff", 11, 12, true);
     }
 
-    // caption
+    // the canvas's label
     const day = now.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
     if (!current) {
-      caption.textContent = `the planets on ${day}. a match will show up here`;
+      summary = `the planets on ${day}`;
     } else if (!found) {
-      caption.textContent = `${current.body.name}: no orbit on file, so no dot`;
+      summary = `${current.body.name}: no orbit on file`;
     } else {
       const au = distance(found.at);
       const far = `${au < 10 ? au.toFixed(2) : au.toFixed(1)} AU from the Sun`;
@@ -152,9 +175,9 @@ export function createLocator(host) {
       let text = `${current.body.name} · ${far} · ${what} · position for ${day}`;
       // A fixed ellipse drifts away from the real orbit over the years.
       if (found.epoch && Math.abs(jd - found.epoch) > 5 * 365.25) text += " · approximate: the orbit data is old";
-      caption.textContent = text;
+      summary = text;
     }
-    canvas.setAttribute("aria-label", caption.textContent);
+    canvas.setAttribute("aria-label", `solar system seen from above, distances log scaled: ${summary}`);
   }
 
   function layout() {
@@ -174,11 +197,12 @@ export function createLocator(host) {
 
   return {
     // Show a body (or null for the planets alone).
-    show(body, bodies) {
-      current = body ? { body, bodies } : null;
+    // marks: [{ jd, text }], dotted Earth-to-body lines at those dates
+    show(body, bodies, marks = []) {
+      current = body ? { body, bodies, marks } : null;
       draw();
     },
-    caption: () => caption.textContent,
+    caption: () => summary,
     dispose() {
       observer.disconnect();
     },

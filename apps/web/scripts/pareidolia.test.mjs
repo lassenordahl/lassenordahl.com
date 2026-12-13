@@ -12,8 +12,8 @@ import { coarseCpu, createCpuBackend } from "../src/blog/apps/asteroid-pareidoli
 import { FLIP, quatMul, quatNormalize, rollQuat } from "../src/blog/apps/asteroid-pareidolia/engine/math.mjs";
 import { searchAll, seedPose } from "../src/blog/apps/asteroid-pareidolia/engine/search.mjs";
 import { canonicalise, ellipseBaseline, fromRuns, iou, queryBits, resample } from "../src/blog/apps/asteroid-pareidolia/engine/shape2d.mjs";
-import { distance, julianDate, locate, longitude, planetPosition, solveKepler } from "../src/blog/apps/asteroid-pareidolia/engine/orbits.mjs";
 import { standout, studentSf, verdict } from "../src/blog/apps/asteroid-pareidolia/engine/stats.mjs";
+import { bestView, dateOf, distance, earthDirection, eclipticToBody, julianDate, locate, longitude, nextClosest, planetPosition, solveKepler } from "../src/blog/apps/asteroid-pareidolia/engine/orbits.mjs";
 
 const here = (p) => fileURLToPath(new URL(p, import.meta.url));
 const fixtures = JSON.parse(readFileSync(here("./fixtures/pareidolia.json"), "utf8"));
@@ -220,4 +220,57 @@ test("locator: every body has an orbit or a parent, and moons sit at what they o
   assert.equal(locate({ name: "x", orbit: { a: -3, e: 1.2 } }, catalogue.bodies, HORIZONS_JD), null);
   const far = distance(at("arrokoth").at);
   assert.ok(far > 40 && far < 48, `Arrokoth at ${far} au`);
+});
+
+// ---------------------------------------------------------------- nearest Earth, and when Earth sees the match
+// Reference: JPL Horizons geocentric distance (QUANTITIES=20), daily from 2026-12-13: the first local minimum.
+test("next closest approach lands on the day JPL Horizons gives", () => {
+  const from = julianDate(new Date(Date.UTC(2026, 11, 13)));
+  const want = { eros: ["2028-05-26", 0.6267], bennu: ["2027-05-26", 1.9037], phobos: ["2027-02-20", 0.6779], halley: ["2027-01-27", 34.0439] };
+  for (const [id, [date, au]] of Object.entries(want)) {
+    const got = nextClosest(byId(id), catalogue.bodies, from);
+    const days = Math.abs(got.jd - julianDate(new Date(`${date}T00:00:00Z`)));
+    assert.ok(days < 1.5, `${id}: ${dateOf(got.jd).toISOString()} vs ${date}`);
+    assert.ok(Math.abs(got.au - au) < 0.003, `${id}: ${got.au} au vs ${au}`);
+  }
+});
+
+test("spin state: the pole points at (lambda, beta) and the matrix is a rotation", () => {
+  const spin = { lambda: 103, beta: 55, period_h: 6.421418, t0: 2461000, phi0: 0 };
+  const m = eclipticToBody(spin, 2461123.4);
+  const rad = Math.PI / 180;
+  const pole = [Math.cos(103 * rad) * Math.cos(55 * rad), Math.sin(103 * rad) * Math.cos(55 * rad), Math.sin(55 * rad)];
+  const z = m[6] * pole[0] + m[7] * pole[1] + m[8] * pole[2];
+  assert.ok(Math.abs(z - 1) < 1e-12);
+  for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) {
+    const dot = m[3 * r] * m[3 * c] + m[3 * r + 1] * m[3 * c + 1] + m[3 * r + 2] * m[3 * c + 2];
+    assert.ok(Math.abs(dot - (r === c ? 1 : 0)) < 1e-12);
+  }
+});
+
+test("best view finds the moment Earth looks along the matched camera", () => {
+  // Juno with its DAMIT spin state (model 4395 era values are not needed: any spin will do for this check)
+  const body = { ...byId("3-juno"), spin: { lambda: 105, beta: 21, period_h: 7.209531, t0: 2443000, phi0: 0 } };
+  const near = nextClosest(body, catalogue.bodies, julianDate(new Date(Date.UTC(2026, 11, 13))));
+  const planted = near.jd + 3.2171;
+  const d = earthDirection(body, catalogue.bodies, planted);
+  // the rotation taking +Z to d, as a quaternion [x, y, z, w]
+  const half = Math.acos(Math.max(-1, Math.min(1, d[2]))) / 2;
+  const axis = [-d[1], d[0], 0];
+  const n = Math.hypot(...axis) || 1;
+  const quat = [(axis[0] / n) * Math.sin(half), (axis[1] / n) * Math.sin(half), 0, Math.cos(half)];
+  const got = bestView(body, catalogue.bodies, quat, near.jd);
+  assert.ok(got.degrees < 0.05, `${got.degrees} degrees off, ${((got.jd - planted) * 1440).toFixed(2)} min`);
+  assert.ok(Math.abs(got.jd - planted) * 1440 < 1, `${((got.jd - planted) * 1440).toFixed(2)} minutes from the planted time`);
+  assert.equal(bestView(byId("eros"), catalogue.bodies, quat, near.jd), null);
+});
+
+test("baked spin states are complete, and a real one gives a best view", () => {
+  const spun = catalogue.bodies.filter((b) => b.spin);
+  assert.ok(spun.length >= 60, `${spun.length} bodies with a spin state`);
+  for (const b of spun) for (const k of ["lambda", "beta", "period_h", "t0", "phi0"]) assert.ok(Number.isFinite(b.spin[k]), `${b.id}.spin.${k}`);
+  const urania = byId("30-urania");
+  const near = nextClosest(urania, catalogue.bodies, julianDate(new Date(Date.UTC(2026, 11, 13))));
+  const view = bestView(urania, catalogue.bodies, [0.4632, -0.0102, -0.5696, 0.6789], near.jd);
+  assert.ok(view && view.degrees >= 0 && view.degrees <= 180 && Math.abs(view.jd - near.jd) <= 15.01);
 });

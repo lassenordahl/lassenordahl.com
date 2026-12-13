@@ -75,6 +75,13 @@ Watch/verify the deploy under the repo's GitHub → Actions tab (workflow
 be triggered manually via "Run workflow". Running `wrangler pages deploy`
 directly is only for a maintainer on a machine with Cloudflare auth.
 
+### Layout widths
+
+Text sits in one column (`--column`, 608px, in `src/app.css`). Anything that needs more room breaks out of it,
+centred on the column, with a class: `.wide` (up to `--wide`, 960px) or `.full` (the screen width less the
+`--gutter`). On a phone both are just the column. Works in post markdown too: `<div class="wide">...</div>`.
+Use `var(--column)` instead of a hard-coded 608px for new column-width pieces.
+
 ### Blog posts and /admin
 
 A post is one file, `apps/web/content/blog/<slug>.md`. Its frontmatter

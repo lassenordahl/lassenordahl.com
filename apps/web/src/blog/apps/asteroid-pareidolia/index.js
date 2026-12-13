@@ -9,6 +9,7 @@ import { loadCatalogue, loadDisplayMesh } from "./engine/assets.mjs";
 import { projector } from "./engine/camera.mjs";
 import { createCpuBackend, silhouetteWith } from "./engine/cpu.mjs";
 import { formatEval, runEval } from "./engine/evaluate.mjs";
+import { bestView, dateOf, julianDate, nextClosest } from "./engine/orbits.mjs";
 import { createGpuBackend } from "./engine/gpu.mjs";
 import { search } from "./engine/search.mjs";
 import { canonicalise, iou, resample } from "./engine/shape2d.mjs";
@@ -31,6 +32,25 @@ const el = (tag, className, text) => {
 const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const pct = (x) => `${(100 * x).toFixed(x > 0.999 ? 2 : 1)}%`;
+// The baked url is the raw model file (an .obj, or a 20 MB SPICE kernel). Link people to the page that documents it.
+const landingPage = (url) => {
+  const damit = url.match(/^(https:\/\/damit\.cuni\.cz\/projects\/damit)\/generated_files\/open\/AsteroidModel\/(\d+)\//);
+  if (damit) return `${damit[1]}/asteroid_models/view/${damit[2]}`;
+  if (url.startsWith("https://sbn.psi.edu/pds/shape-models/")) return "https://sbn.psi.edu/pds/shape-models/";
+  const archive = url.match(/^(https:\/\/sbnarchive\.psi\.edu\/pds[34]\/[^/]+\/[^/]+\/)/);
+  if (archive) return archive[1];
+  return url.slice(0, url.lastIndexOf("/") + 1);
+};
+const day = (d) => d.toISOString().slice(0, 10);
+const minute = (d) => `${d.toISOString().slice(0, 16).replace("T", " ")} utc`;
+
+const KINDS = [["asteroid", "asteroid", "asteroids"], ["moon", "moon", "moons"], ["comet", "comet", "comets"], ["kbo", "Kuiper belt object", "Kuiper belt objects"]];
+// "99 asteroids, 19 moons, 5 comets, 1 Kuiper belt object"
+const describeKinds = (bodies) =>
+  KINDS.map(([kind, one, many]) => [bodies.filter((b) => b.kind === kind).length, one, many])
+    .filter(([n]) => n > 0)
+    .map(([n, one, many]) => `${n} ${n === 1 ? one : many}`)
+    .join(", ");
 
 // Example drawings, in units of the stage's shorter side, centred. Each is a list of closed outlines.
 const circle = (x, y, r, n = 40) => Array.from({ length: n }, (_, i) => [x + r * Math.cos((2 * Math.PI * i) / n), y + r * Math.sin((2 * Math.PI * i) / n)]);
@@ -88,7 +108,7 @@ export function mount(root) {
   const status = el("div", "ap-status", "");
   const result = el("div", "ap-result");
   const board = el("ol", "ap-board");
-  const mapEl = el("div", "ap-locator");
+  const mapEl = el("div", "ap-locator wide"); // breaks out of the text column on wide screens
   const sources = el("div", "ap-sources");
   const cite = (text, href) => {
     const a = el("a", null, text);
@@ -97,14 +117,21 @@ export function mount(root) {
     a.rel = "noopener";
     return a;
   };
+  // filled in from the catalogue once it loads, so the count follows whatever the bake published
+  const count = el("span", null, "");
   sources.append(
+    count,
     "shape models: ",
     cite("NASA PDS Small Bodies Node", "https://sbn.psi.edu/pds/shape-models/"),
-    ", ESA/Rosetta/MPS for OSIRIS Team, JAXA, NASA/JPL-Caltech, NASA/JHUAPL/SwRI, NASA/Goddard/University of Arizona, ",
+    " and ",
+    cite("NAIF SPICE", "https://naif.jpl.nasa.gov/naif/data.html"),
+    "; ESA/Rosetta/MPS for OSIRIS Team; JAXA (Hayabusa, Hayabusa2); NASA/JHUAPL (NEAR Shoemaker, DART); ",
+    "NASA/JHUAPL/SwRI (New Horizons); NASA/Goddard/University of Arizona (OSIRIS-REx); NASA/JPL-Caltech/SSI (Cassini); ",
+    "NASA/JPL-Caltech/UMD (Stardust, Deep Impact, EPOXI); Galileo, Voyager, Giotto, Vega, Viking and Mars Express images ",
+    "(Thomas, Stooke, Gaskell); ",
+    "Arecibo and Goldstone radar models (Ostro, Hudson, Benner, Busch, Brozović, Shepard, Taylor, Magri, Becker and colleagues); ",
     cite("DAMIT", "https://damit.cuni.cz/"),
-    " (Ďurech et al. 2010, CC BY 4.0). orbits: ",
-    cite("JPL Small-Body Database", "https://ssd.jpl.nasa.gov/tools/sbdb_lookup.html"),
-    " and Horizons. meshes are simplified copies."
+    " (Ďurech et al. 2010, CC BY 4.0). meshes are simplified copies."
   );
   root.append(wrap, bar, status, result, board, mapEl, sources);
   const locator = createLocator(mapEl);
@@ -261,6 +288,7 @@ export function mount(root) {
     if (!loading) {
       loading = (async () => {
         catalogue = await loadCatalogue(BASE, manifest);
+        count.textContent = `${catalogue.bodies.length} objects (${describeKinds(catalogue.bodies)}). `;
         if (!forceCpu) {
           try {
             backend = await createGpuBackend(catalogue);
@@ -436,15 +464,6 @@ export function mount(root) {
     );
   }
 
-  const fidelityNote = (body) => {
-    const notes = [];
-    if (body.fidelity === "coarse") notes.push("coarse model: a radius map, no overhangs");
-    if (body.source === "damit") notes.push("shape from telescope data: smooth, large features only");
-    if (body.flags.includes("partly-unseen")) notes.push("part of the surface was never seen");
-    if (body.flags.includes("one-hemisphere")) notes.push("only one side was imaged");
-    return notes.join("; ");
-  };
-
   function renderResult(r, picked) {
     const entry = picked || r.winner;
     const isWinner = entry === r.winner;
@@ -457,24 +476,32 @@ export function mount(root) {
     const span = 2 * entry.body.radius_km;
     const sizeText = span >= 10 ? `${span.toFixed(0)} km` : span >= 1 ? `${span.toFixed(1)} km` : `${(1000 * span).toFixed(0)} m`;
     lines.append(
-      el("div", null, `${entry.body.kind}, about ${sizeText} across. ${entry.body.method} model${fidelityNote(entry.body) ? ` (${fidelityNote(entry.body)})` : ""}.`),
+      el("div", null, `${entry.body.kind}, about ${sizeText} across. ${entry.body.method} model.`),
       el("div", "ap-mono", `quaternion [${q}]`),
       el("div", "ap-mono", `overlap ${entry.iou.toFixed(3)}  ellipse ${r.ellipseIou.toFixed(3)}  ${r.bodies} bodies  ${(r.ms / 1000).toFixed(2)} s  ${r.backend === "gpu" ? "webgpu" : "cpu"}`)
     );
-    if (isWinner) lines.append(el("div", "ap-verdict", r.verdict.text));
-    else lines.append(el("div", "ap-verdict", `Not the best match: ${r.winner.body.name} fits better (${r.winner.iou.toFixed(3)}).`));
-    if (r.backend !== "gpu") {
-      lines.append(el("div", "ap-note", "This browser has no WebGPU, so the search ran on the CPU with a smaller budget. Scores are a little lower and noisier."));
+    // Next time it is closest to Earth (a moon: its planet's), and, when its rotation is known, the moment in
+    // that pass when Earth looks at it from the matched direction.
+    const near = nextClosest(entry.body, catalogue.bodies, julianDate(new Date()));
+    const view = near && bestView(entry.body, catalogue.bodies, entry.pose.slice(0, 4), near.jd);
+    const marks = []; // dotted Earth-to-body lines on the map
+    if (near) {
+      lines.append(el("div", "ap-mono", `nearest earth  ${day(dateOf(near.jd))}  ${near.au.toFixed(3)} au`));
+      marks.push({ jd: near.jd, text: `nearest ${day(dateOf(near.jd))}` });
+    }
+    if (view) {
+      lines.append(el("div", "ap-mono", `this view  ${minute(dateOf(view.jd))}  ${view.degrees.toFixed(0)}° off`));
+      marks.push({ jd: view.jd, text: `view ${minute(dateOf(view.jd)).slice(5)}` });
     }
     const credit = el("div", "ap-credit");
     const link = el("a", null, "source");
-    link.href = entry.body.url;
+    link.href = landingPage(entry.body.url);
     link.target = "_blank";
     link.rel = "noopener";
     credit.append(document.createTextNode(`${entry.body.credit} `), link);
     lines.append(credit);
     result.replaceChildren(head, lines);
-    locator.show(entry.body, catalogue.bodies);
+    locator.show(entry.body, catalogue.bodies, marks);
 
     // The certainty lands last.
     if (isWinner && r.certainty != null) {
@@ -587,7 +614,7 @@ export function mount(root) {
     example,
     setMode,
     result: () => final,
-    // the locator's caption; with an id, point the locator at that body first
+    // what the locator shows (its canvas label); with an id, point the locator at that body first
     where: (id) => {
       if (id && catalogue) locator.show(catalogue.bodies.find((b) => b.id === id), catalogue.bodies);
       return locator.caption();
