@@ -85,6 +85,10 @@ keeps the thumbnail in the feed but leaves the header picture off the post page
 generated from it at build time and gitignored. The format rules live in
 `apps/web/scripts/post-format.mjs` (`pnpm --filter @lassenordahl/web test`).
 
+The Derailed post's thumbnail, `static/images/blog/derailed/cover-pinned.jpg`, is the
+user's pick (the trebuchet flatcar under the granite walls). A new Derailed gallery replaces the
+post's images and clips but never this file or the `thumbnail:` line.
+
 `lassenordahl.com/admin` is a browser editor for posts. It calls the API
 worker's `/admin/*` routes (`apps/api/src/blog-admin.ts`) with a bearer
 `ADMIN_TOKEN`. Drafts autosave to KV (`blog-draft:<slug>` in `DISPLAY_STATE`)

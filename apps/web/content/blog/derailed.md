@@ -2,7 +2,7 @@
 title: "Derailed"
 date: "2026-11-09"
 icon: "train-front"
-thumbnail: "/images/blog/derailed/preview.jpg"
+thumbnail: "/images/blog/derailed/cover-pinned.jpg"
 ---
 
 <div class="photo-stack">
