@@ -2,7 +2,7 @@
 // It runs in the page (armfilm.js hands it over as text), so it uses nothing from outside itself.
 //
 // A product-film move round the hero picture, in four beats:
-//   1. close in, gliding slowly across the picture
+//   1. close in, gliding slowly across the picture: about half the film, the picture is what it is about
 //   2. swing out and up to a wide shot from the right
 //   3. swoop across the front, low and near, to a wide shot from the left
 //   4. swing back in to where it began, so the film loops
@@ -15,16 +15,17 @@
 // that is more than a millimetre or two, the path left the arm's reach. A smooth curve is drawn through the keys (each one is passed at a
 // speed set by its neighbours, so nothing stops dead), and the last key leads back into the first.
 module.exports = {
-  seconds: 10,
+  seconds: 12,
   path(t, T, centre) {
     const KEYS = [
       [0.0, -0.3, 0.05, 0.27, 0.04, -0.1, 0.0],
-      [3.0, 0.3, 0.02, 0.3, -0.04, 0.1, 0.01],
-      [4.3, 0.66, 0.16, 0.74, -0.1, 0.0, -0.03],
-      [5.7, 0.58, 0.12, 0.78, -0.03, 0.0, -0.03],
-      [6.45, 0.0, 0.04, 0.48, 0.05, 0.0, -0.02],
-      [7.2, -0.66, 0.0, 0.74, 0.1, 0.0, -0.03],
-      [8.6, -0.58, 0.04, 0.78, 0.03, 0.0, -0.03],
+      [2.8, 0.0, 0.07, 0.25, 0.0, 0.0, 0.02],
+      [5.6, 0.3, 0.02, 0.3, -0.04, 0.1, 0.01],
+      [6.9, 0.66, 0.16, 0.74, -0.1, 0.0, -0.03],
+      [7.9, 0.58, 0.12, 0.78, -0.03, 0.0, -0.03],
+      [8.65, 0.0, 0.04, 0.48, 0.05, 0.0, -0.02],
+      [9.4, -0.66, 0.0, 0.74, 0.1, 0.0, -0.03],
+      [10.4, -0.58, 0.04, 0.78, 0.03, 0.0, -0.03],
     ];
     const n = KEYS.length;
     const key = (i) => KEYS[((i % n) + n) % n];
