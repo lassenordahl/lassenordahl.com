@@ -82,6 +82,27 @@ centred on the column, with a class: `.wide` (up to `--wide`, 960px) or `.full` 
 `--gutter`). On a phone both are just the column. Works in post markdown too: `<div class="wide">...</div>`.
 Use `var(--column)` instead of a hard-coded 608px for new column-width pieces.
 
+### Tools (/tools/<tool>/)
+
+Small interactive pages at `lassenordahl.com/tools/<tool>/` live in
+`apps/web/static/tools/`, styled by `/tools/_ld/ld.css` (the design language;
+fonts come from `/fonts/`). Their saved settings go through the worker's
+`/tools/*` routes (`apps/api/src/tools.ts`, KV `tool:<tool>:col:*`): reads are
+public, writes need the `TOOLS_TOKEN` worker secret. Each tool saves its
+current settings (`state`) and a capped log of how Lasse moved them (`moves`). Pages talk to it with
+`/tools/_sdk/tool-state.js`. Pages from other repos (skigame) are copied in by
+`apps/web/scripts/sync-tool.mjs`; edit them in their own repo. The agent-facing
+doc is `apps/web/static/tools/AGENTS.md`, served at `/tools/AGENTS.md`.
+
+```bash
+cd apps/api && npx wrangler secret put TOOLS_TOKEN   # once, long random string
+node apps/web/scripts/sync-tool.mjs skigame          # re-copy the skigame page
+```
+
+The API worker deploys like the site: a push to `master` touching `apps/api/**`
+runs `.github/workflows/deploy-api.yml` (`wrangler deploy` with the repo's
+Cloudflare secrets). Worker secrets such as `TOOLS_TOKEN` stay on the worker.
+
 ### Blog posts and /admin
 
 A post is one file, `apps/web/content/blog/<slug>.md`. Its frontmatter

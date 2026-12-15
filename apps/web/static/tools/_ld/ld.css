@@ -1,0 +1,229 @@
+/* Synced from github.com/lassenordahl/design-language dist/ld.css by apps/web/scripts/sync-tool.mjs. Edit there. */
+/* Berkeley Mono, as served on lassenordahl.com. Paths are relative to this
+   file; keep fonts/ next to css/ when copying. */
+@font-face {
+  font-family: "Berkeley Mono";
+  src: url(/fonts/BerkeleyMono-Regular.woff2) format("woff2"),
+    url(/fonts/BerkeleyMono-Regular.woff) format("woff");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Berkeley Mono";
+  src: url(/fonts/BerkeleyMono-Bold.woff2) format("woff2"),
+    url(/fonts/BerkeleyMono-Bold.woff) format("woff");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* Design tokens, taken from lassenordahl.com.
+   Black ground, white type, one monospace face, small sizes, 1px rules.
+   Colour comes from pictures (photos, canvases), never from the chrome. */
+:root {
+  /* colour */
+  --ld-bg: #000;
+  --ld-ink: #fff;
+  --ld-ink-2: #aaa;       /* secondary links, authors */
+  --ld-ink-3: #888;       /* dates, meta */
+  --ld-ink-4: #666;       /* captions, faint meta */
+  --ld-rule: #fff;        /* dividers, borders */
+  --ld-rule-soft: #cdcdcd;
+  --ld-panel: #1a1a1a;    /* code blocks */
+  --ld-hover: #222;       /* hover fill on a dark chip */
+  --ld-mark: rgba(100, 150, 255, 0.3);
+  --ld-mark-ink: #e0e8ff;
+
+  /* type */
+  --ld-font: "Berkeley Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --ld-h1: 1rem;
+  --ld-h2: 0.8rem;
+  --ld-body: 0.7rem;      /* home page body; line-height 1rem */
+  --ld-prose: 0.8rem;     /* long-form posts; line-height 1.6 */
+  --ld-meta: 0.65rem;
+  --ld-ui: 11px;          /* chips, panels, labels */
+  --ld-tiny: 10px;        /* tooltips */
+
+  /* layout */
+  --ld-column: 608px;
+  --ld-wide: 960px;
+  --ld-gutter: 24px;
+  --ld-gap: 12px;
+  --ld-gap-lg: 24px;
+  --ld-section: 64px;     /* 48px under 768px */
+
+  /* motion */
+  --ld-fade: 0.6s ease;
+  --ld-fade-slow: 0.9s ease;
+  --ld-hover-t: 0.2s ease;
+
+  /* effects */
+  --ld-glow-blur: 60px;
+  --ld-glow-sat: 1.5;
+  --ld-glow-opacity: 0.4;
+  --ld-grain-opacity: 0.07;
+  --ld-line-glow: 0 0 20px 2px rgba(255, 255, 255, 0.12),
+    0 0 40px 4px rgba(255, 255, 255, 0.08), 0 0 60px 6px rgba(255, 255, 255, 0.04);
+}
+
+@media (max-width: 768px) {
+  :root {
+    --ld-h1: 0.9rem;
+    --ld-h2: 0.75rem;
+    --ld-body: 0.65rem;
+    --ld-section: 48px;
+  }
+}
+
+/* Element defaults. Needs tokens.css (and fonts.css for Berkeley Mono). */
+html {
+  background: var(--ld-bg);
+  color: var(--ld-ink);
+  font-family: var(--ld-font);
+  -webkit-text-size-adjust: 100%;
+  overflow-x: clip;
+}
+
+body {
+  margin: 0;
+  overflow-x: clip;
+}
+
+h1, h2, h3, h4, h5, h6, p {
+  color: var(--ld-ink);
+  margin: 0;
+  font-weight: 400;
+}
+
+h1 { font-size: var(--ld-h1); font-weight: 700; }
+h2, h3 { font-size: var(--ld-h2); }
+p { font-size: var(--ld-body); line-height: 1rem; }
+
+a { color: var(--ld-ink); text-decoration: underline; }
+
+small, time { font-size: var(--ld-meta); color: var(--ld-ink-3); }
+
+code, pre, kbd { font-family: var(--ld-font); }
+pre {
+  background: var(--ld-panel);
+  padding: 16px;
+  overflow-x: auto;
+  font-size: 0.75rem;
+}
+
+blockquote {
+  border-left: 2px solid var(--ld-rule);
+  padding-left: 16px;
+  margin: 16px 0;
+  opacity: 0.8;
+}
+
+mark {
+  background: var(--ld-mark);
+  color: var(--ld-mark-ink);
+  padding: 2px 4px;
+  border-radius: 2px;
+}
+
+img { max-width: 100%; height: auto; border: 0; }
+
+:focus-visible { outline: 1px solid var(--ld-ink); outline-offset: 2px; }
+
+/* hide scrollbars; the page still scrolls */
+html { scrollbar-width: none; }
+html::-webkit-scrollbar { display: none; }
+
+/* Reusable pieces from lassenordahl.com. Prefix: ld-. */
+
+/* Layout: one text column; .ld-wide / .ld-full break out of it, centred. */
+.ld-column { width: 100%; max-width: var(--ld-column); margin-inline: auto; }
+.ld-section { padding: var(--ld-section) var(--ld-gutter); box-sizing: border-box; }
+.ld-stack { display: flex; flex-direction: column; gap: var(--ld-gap); }
+.ld-wide, .ld-full {
+  --span: min(var(--ld-wide), calc(100vw - 2 * var(--ld-gutter)));
+  width: var(--span);
+  max-width: none;
+  margin-left: calc(50% - var(--span) / 2);
+  margin-right: calc(50% - var(--span) / 2);
+  box-sizing: border-box;
+}
+.ld-full { --span: calc(100vw - 2 * var(--ld-gutter)); }
+
+/* Divider: a 1px white rule that reaches 24px past the column on desktop. */
+.ld-divider { height: 1px; background: var(--ld-rule); position: relative; }
+.ld-divider::before, .ld-divider::after {
+  content: ""; position: absolute; top: 0; width: var(--ld-gutter); height: 1px; background: var(--ld-rule);
+}
+.ld-divider::before { left: calc(-1 * var(--ld-gutter)); }
+.ld-divider::after { right: calc(-1 * var(--ld-gutter)); }
+@media (max-width: 768px) { .ld-divider::before, .ld-divider::after { display: none; } }
+
+/* Timeline: a glowing 1px vertical line in the left gutter. */
+.ld-timeline { position: relative; }
+.ld-timeline::before {
+  content: ""; position: absolute; left: calc(-1 * var(--ld-gutter)); top: 0; bottom: 0;
+  width: 1px; background: var(--ld-rule); box-shadow: var(--ld-line-glow);
+}
+@media (max-width: 768px) { .ld-timeline::before { display: none; } }
+
+/* Glow: a picture with a blurred, saturated copy of itself bleeding onto the black.
+   <div class="ld-glow"><img class="ld-glow-bg" src=x><img src=x></div> */
+.ld-glow { position: relative; isolation: isolate; }
+.ld-glow > :not(.ld-glow-bg) { position: relative; z-index: 1; display: block; width: 100%; }
+.ld-glow-bg {
+  position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover;
+  transform: scale(1.1);
+  filter: blur(var(--ld-glow-blur)) saturate(var(--ld-glow-sat));
+  opacity: var(--ld-glow-opacity);
+  pointer-events: none; z-index: 0;
+}
+/* Grain over the glow breaks up banding on 8-bit screens; fades to nothing at the edge. */
+.ld-glow::after {
+  content: ""; position: absolute; inset: -140px; z-index: 0; pointer-events: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 width=%27240%27 height=%27240%27%3E%3Cfilter id=%27n%27%3E%3CfeTurbulence type=%27fractalNoise%27 baseFrequency=%270.85%27 numOctaves=%272%27 stitchTiles=%27stitch%27/%3E%3CfeColorMatrix type=%27saturate%27 values=%270%27/%3E%3C/filter%3E%3Crect width=%27100%25%27 height=%27100%25%27 filter=%27url%28%23n%29%27/%3E%3C/svg%3E");
+  opacity: var(--ld-grain-opacity);
+  -webkit-mask-image: radial-gradient(closest-side, #000 35%, transparent 100%);
+  mask-image: radial-gradient(closest-side, #000 35%, transparent 100%);
+}
+
+/* Chip: square, 1px white border, inverts on hover. .is-on keeps it lit. */
+.ld-chip {
+  padding: 6px 12px; background: var(--ld-bg); border: 1px solid var(--ld-rule); color: var(--ld-ink);
+  font: var(--ld-ui) var(--ld-font); letter-spacing: 0.02em; cursor: pointer; border-radius: 0;
+}
+.ld-chip:hover { background: var(--ld-ink); color: var(--ld-bg); }
+.ld-chip.is-on { background: var(--ld-ink); color: var(--ld-bg); }
+.ld-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* Panel: bordered grid of label · control · value, for live-tuning a canvas. */
+.ld-panel {
+  display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 8px 12px;
+  padding: 14px 16px; border: 1px solid var(--ld-rule); background: var(--ld-bg);
+  font: var(--ld-ui) var(--ld-font); color: var(--ld-ink);
+}
+.ld-label { text-transform: uppercase; letter-spacing: 0.02em; white-space: nowrap; }
+.ld-panel input[type="range"] { width: 100%; accent-color: var(--ld-ink); }
+.ld-val { font-variant-numeric: tabular-nums; text-align: right; }
+
+/* Canvas frame: the 608×460 hero proportion; 4:3 on phones. */
+.ld-canvas { position: relative; width: 100%; max-width: var(--ld-column); aspect-ratio: 608 / 460; background: #000; }
+.ld-canvas > canvas { display: block; width: 100% !important; height: 100% !important; outline: none; }
+@media (max-width: 768px) { .ld-canvas { aspect-ratio: 4 / 3; } }
+
+/* Card: thumbnail + title/date, used for post lists. */
+.ld-card { display: flex; gap: 16px; text-decoration: none; }
+.ld-card:hover .ld-card-title { text-decoration: underline; }
+.ld-card img { width: 120px; height: 80px; object-fit: cover; flex: none; }
+.ld-card-title { font-size: 0.85rem; }
+.ld-meta { font-size: var(--ld-meta); color: var(--ld-ink-3); }
+.ld-caption { font-size: var(--ld-meta); color: var(--ld-ink-4); margin-top: 8px; }
+
+/* Fade-in for images that arrive late: add data-loaded when ready. */
+img[data-fade] { transition: opacity var(--ld-fade); }
+img[data-fade]:not([data-loaded]) { opacity: 0; }
+
+@media (prefers-reduced-motion: reduce) {
+  img[data-fade] { transition: none; }
+}

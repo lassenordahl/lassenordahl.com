@@ -8,6 +8,7 @@ import {
   handleDelete,
 } from "./assets";
 import { blogAdmin } from "./blog-admin";
+import { tools } from "./tools";
 
 export { PixelCanvas } from "./pixel-canvas";
 
@@ -21,6 +22,8 @@ type Bindings = {
   // Blog admin (see blog-admin.ts). Secrets, set with `wrangler secret put`.
   ADMIN_TOKEN?: string;
   GITHUB_TOKEN?: string;
+  // Tool state (see tools.ts). Secret: guards writes; reads are public.
+  TOOLS_TOKEN?: string;
 };
 
 const app = new Hono<{ Bindings: Bindings }>();
@@ -173,5 +176,10 @@ app.delete("/assets/img/:name", (c) => handleDelete(c.req.raw, c.req.param("name
 // ── Blog admin ──────────────────────────────────────────────────────────────
 // Backs lassenordahl.com/admin: drafts in KV, publish = commit to GitHub.
 app.route("/admin", blogAdmin);
+
+// ── Tools ───────────────────────────────────────────────────────────────────
+// Saved settings for lassenordahl.com/tools/<tool>/ pages; doc at /tools/AGENTS.md.
+app.route("/tools", tools);
+app.route("/api/tools", tools);
 
 export default app;
