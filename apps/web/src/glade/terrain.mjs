@@ -29,10 +29,32 @@ export function glade(samples) {
     colors.setXYZ(i, color.r, color.g, color.b);
   }
   geometry.setAttribute("color", colors);
-  return new THREE.Mesh(
-    geometry,
-    new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }),
+  geometry.setAttribute(
+    "shade",
+    new THREE.BufferAttribute(new Float32Array(positions.count), 1),
   );
+  const material = new THREE.ShaderMaterial({
+    side: THREE.DoubleSide,
+    vertexColors: true,
+    uniforms: { shadowBlue: { value: new THREE.Color("#4b76ad") } },
+    vertexShader: `
+      attribute float shade;
+      varying vec4 snow;
+      void main() {
+        snow = vec4(color, shade);
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.);
+      }`,
+    fragmentShader: `
+      uniform vec3 shadowBlue;
+      varying vec4 snow;
+      void main() {
+        float grain = fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.00584))));
+        float amount = snow.a * (.8 + .4 * grain);
+        gl_FragColor = vec4(mix(snow.rgb, shadowBlue, amount),1.);
+        #include <colorspace_fragment>
+      }`,
+  });
+  return new THREE.Mesh(geometry, material);
 }
 
 // Keep the orbit pivot on the actual triangle, even at maximum zoom.

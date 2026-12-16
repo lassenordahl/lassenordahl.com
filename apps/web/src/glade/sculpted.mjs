@@ -192,8 +192,12 @@ export function spruceMaterial() {
   return new THREE.ShaderMaterial({
     vertexShader: `
       attribute vec3 paint;
-      varying vec3 wash, n, p;
+      varying vec3 wash, n, p, localLight;
       void main(){
+        localLight=vec3(1.);
+        #ifdef USE_INSTANCING_COLOR
+          localLight=instanceColor;
+        #endif
         wash=paint;
         #ifndef USE_INSTANCING
           mat4 instanceMatrix=mat4(1.);
@@ -204,7 +208,7 @@ export function spruceMaterial() {
       }
     `,
     fragmentShader: `
-      varying vec3 wash, n, p;
+      varying vec3 wash, n, p, localLight;
       void main(){
         vec3 sun=normalize(vec3(-1.,.7,.18));
         float diffuse=dot(normalize(n),sun);
@@ -216,7 +220,7 @@ export function spruceMaterial() {
         vec3 fir=mix(vec3(.027,.09,.17),vec3(.055,.54,.54),light);
         vec3 snow=mix(vec3(.125,.31,.56),vec3(1.03,1.02,.97),light);
         vec3 color=mix(fir,snow,wash.x)*(wash.y+.021*stroke)+fleck*.045;
-        gl_FragColor=vec4(color,1.);
+        gl_FragColor=vec4(color*localLight,1.);
       }
     `,
   });

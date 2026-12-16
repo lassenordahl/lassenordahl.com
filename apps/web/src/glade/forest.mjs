@@ -53,7 +53,9 @@ function silhouettes(renderer, geometry, material, capacity) {
     uniforms: { atlas: { value: target.texture } },
     vertexShader: `
       varying vec2 coord;
+      varying vec3 light;
       void main() {
+        light = instanceColor;
         vec3 forward = vec3(viewMatrix[0].z, viewMatrix[1].z, viewMatrix[2].z);
         float yaw = atan(forward.x, forward.z);
         float col = mod(floor(yaw * 4. / 3.14159265 + .5), 8.);
@@ -70,10 +72,11 @@ function silhouettes(renderer, geometry, material, capacity) {
     fragmentShader: `
       uniform sampler2D atlas;
       varying vec2 coord;
+      varying vec3 light;
       void main() {
         vec4 c = texture2D(atlas,coord);
         if (c.a < .35) discard;
-        gl_FragColor = vec4(c.rgb / c.a,1.);
+        gl_FragColor = vec4(light * c.rgb / c.a,1.);
       }`,
   });
   return {
@@ -114,10 +117,15 @@ export function forest(ground, renderer) {
   trees.add(mesh, cards);
   const matrix = new THREE.Matrix4();
   const scale = new THREE.Vector3();
-  const { color, position } = geometry.attributes;
-  const daylight = color.array.slice();
-  const blue = new THREE.Color("#4b76ad"),
-    tint = new THREE.Color();
+  const { color, position, shade: shadow } = geometry.attributes;
+  const tint = new THREE.Color();
+  const white = new THREE.Color(1, 1, 1);
+  for (const [i, site] of sites.entries()) {
+    const col = Math.round((site.x + width / 2) / step);
+    const row = Math.round((site.z + width / 2) / step);
+    tint.fromBufferAttribute(color, row * (n + 1) + col).lerp(white, 0.66);
+    cards.setColorAt(i, tint);
+  }
 
   // The study's directional cast shadow, sampled only inside its footprint.
   function shade(site, h) {
@@ -125,35 +133,37 @@ export function forest(ground, renderer) {
       row = (site.z + width / 2) / step;
     const r = h / step;
     for (
-      let j = Math.max(0, Math.ceil(row - 0.8 * r));
-      j <= Math.min(n, row + 0.8 * r);
+      let j = Math.max(0, Math.ceil(row - 0.3 * r));
+      j <= Math.min(n, row + 0.3 * r);
       j++
     ) {
       for (
         let i = Math.max(0, Math.ceil(col - 0.22 * r));
-        i <= Math.min(n, col + 2.5 * r);
+        i <= Math.min(n, col + 0.5 * r);
         i++
       ) {
         const k = j * (n + 1) + i;
         const dx = (position.getX(k) - site.x) / h,
           dz = (position.getZ(k) - site.z) / h;
-        const t = (position.getY(k) - site.y) / h + 0.7 * dx;
+        const t =
+          THREE.MathUtils.clamp((position.getY(k) - site.y) / h, -0.08, 0.12) +
+          2.2 * dx;
         if (t > 1.1) continue;
         const d = Math.abs(dz + 0.18 * dx);
         const { smoothstep } = THREE.MathUtils;
         const cast =
-          0.68 *
+          (0.35 + 0.33 * color.getX(k)) *
+          (1 - smoothstep(dx, 0.36, 0.5)) *
           (1 - smoothstep(d, 0.01, 0.2 - 0.11 * t)) *
           (1 - smoothstep(t, 0.7, 1.1)) *
           smoothstep(dx, -0.14, 0.06);
-        const contact = 0.85 * (1 - smoothstep(Math.hypot(dx, dz), 0, 0.24));
-        tint.fromBufferAttribute(color, k).lerp(blue, Math.max(cast, contact));
-        color.setXYZ(k, tint.r, tint.g, tint.b);
+        const contact = 0.85 * (1 - smoothstep(Math.hypot(dx, dz), 0, 0.21));
+        shadow.setX(k, Math.max(shadow.getX(k), cast, contact));
       }
     }
   }
   function resize(size) {
-    color.array.set(daylight);
+    shadow.array.fill(0);
     cards.count = 0;
     const h = 0.2 * size;
     scale.setScalar(h);
@@ -162,12 +172,12 @@ export function forest(ground, renderer) {
       matrix
         .makeRotationY(site.yaw)
         .scale(scale)
-        .setPosition(site.x, site.y, site.z);
+        .setPosition(site.x, site.y - 0.055 * h, site.z);
       cards.setMatrixAt(cards.count++, matrix);
       shade(site, h);
     }
     cards.instanceMatrix.needsUpdate = true;
-    color.needsUpdate = true;
+    shadow.needsUpdate = true;
     return cards.count;
   }
 
@@ -191,9 +201,13 @@ export function forest(ground, renderer) {
     for (let i = 0; i < cards.count; i++) {
       cards.getMatrixAt(i, matrix);
       sphere.center.setFromMatrixPosition(matrix).y += 0.5 * scale.y;
-      if (frustum.intersectsSphere(sphere))
+      if (frustum.intersectsSphere(sphere)) {
+        cards.getColorAt(i, tint);
+        mesh.setColorAt(mesh.count, tint);
         mesh.setMatrixAt(mesh.count++, matrix);
+      }
     }
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     mesh.instanceMatrix.needsUpdate = true;
   }
   return { trees, resize, update, bake };
