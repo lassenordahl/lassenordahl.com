@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
+    />
+    <title>Glade · Skigame</title>
+    <link rel="stylesheet" href="/tools/_ld/ld.css" />
+    <style>
+      body {
+        margin: 0;
+        padding: 0;
+        height: 100vh;
+        height: 100dvh;
+        background: black;
+        color: white;
+        display: grid;
+        grid-template-rows: auto minmax(0, 1fr) auto;
+        font: 12px var(--ld-font);
+      }
+      header,
+      footer {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        padding: 10px max(16px, env(safe-area-inset-right)) 10px
+          max(16px, env(safe-area-inset-left));
+      }
+      header {
+        padding-top: max(14px, env(safe-area-inset-top));
+        border-bottom: 1px solid;
+      }
+      footer {
+        padding-bottom: max(10px, env(safe-area-inset-bottom));
+        border-top: 1px solid;
+      }
+      span {
+        color: #aaa;
+        font-size: 11px;
+        line-height: 1.5;
+      }
+      button {
+        background: black;
+        color: white;
+        border: 1px solid;
+        font: inherit;
+        padding: 0 16px;
+        height: 44px;
+      }
+      button:active {
+        background: white;
+        color: black;
+      }
+      main {
+        position: relative;
+        min-height: 0;
+      }
+      canvas {
+        display: block;
+        width: 100%;
+        height: 100%;
+        touch-action: none;
+      }
+      output {
+        position: absolute;
+        inset: 45% 0 auto;
+        text-align: center;
+        pointer-events: none;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <a href="/tools/">tools</a> Glade / 12 <span>Seed 178</span>
+    </header>
+    <main>
+      <canvas
+        aria-label="Empty glade terrain. Drag to rotate, pinch to zoom, two fingers to pan."
+      ></canvas>
+      <output>Loading terrain…</output>
+    </main>
+    <footer>
+      <span>Drag to rotate · Pinch to zoom<br />Two fingers to pan</span
+      ><button>Reset view</button>
+    </footer>
+    <script defer src="./bundle.js"></script>
+  </body>
+</html>
