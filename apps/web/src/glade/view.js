@@ -1,6 +1,8 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { glade, constrainTarget } from "./terrain.mjs";
+import { forest } from "./forest.mjs";
+import { readView, shareURL } from "./link.mjs";
+import { glade, constrainTarget, heightAt } from "./terrain.mjs";
 
 const status = document.querySelector("output");
 function message(text) {
@@ -41,7 +43,32 @@ async function start() {
   controls.update();
   controls.saveState();
 
-  const render = () => renderer.render(scene, camera);
+  const slider = document.querySelector("#size");
+  const toggle = document.querySelector("#toggle");
+  const copy = document.querySelector("#copy");
+  const grove = forest(ground, renderer);
+  scene.add(grove.trees);
+  const view = readView(location.search);
+  let visible = view?.visible ?? true;
+  if (view) {
+    slider.value = view.size;
+    const [x, z] = view.focus;
+    const { width, widthSegments } = ground.geometry.parameters;
+    if (
+      Math.max(Math.abs(x), Math.abs(z)) <=
+      width / 2 - width / widthSegments
+    ) {
+      controls.target.set(x, heightAt(ground.geometry, x, z), z);
+      camera.position.fromArray(view.eye);
+      camera.zoom = view.zoom;
+      controls.update();
+    }
+  }
+
+  const render = () => {
+    grove.update(camera);
+    renderer.render(scene, camera);
+  };
   controls.addEventListener("change", () => {
     constrainTarget(ground.geometry, controls.target, camera.position);
     render();
@@ -51,10 +78,56 @@ async function start() {
     message("Graphics interrupted. Waiting for recovery…");
   });
   canvas.addEventListener("webglcontextrestored", () => {
+    grove.bake();
     render();
     message("");
   });
-  document.querySelector("button").onclick = () => {
+  function updateTrees() {
+    const count = grove.resize(visible ? slider.valueAsNumber : 0);
+    document.querySelector("#value").textContent = slider.value + "×";
+    slider.setAttribute(
+      "aria-valuetext",
+      slider.value + " times the reference height",
+    );
+    document.querySelector("#count").textContent = count + " trees";
+    toggle.textContent = visible ? "Hide trees" : "Show trees";
+    canvas.setAttribute(
+      "aria-label",
+      visible ? "Snow-covered spruce glade" : "Empty glade terrain",
+    );
+  }
+  updateTrees();
+  slider.oninput = () => {
+    visible = true;
+    updateTrees();
+    render();
+  };
+  toggle.onclick = () => {
+    visible = !visible;
+    updateTrees();
+    render();
+  };
+  let feedback;
+  copy.onclick = async () => {
+    const link = shareURL(
+      location.href,
+      slider.valueAsNumber,
+      visible,
+      camera,
+      controls.target,
+    );
+    try {
+      await navigator.clipboard.writeText(link);
+      copy.textContent = "Copied";
+      clearTimeout(feedback);
+      feedback = setTimeout(() => {
+        copy.textContent = "Copy link";
+      }, 1600);
+    } catch {
+      window.prompt("Copy this Glade link", link);
+    }
+  };
+  document.querySelector("#reset").onclick = () => {
     controls.reset();
     controls.update();
     render();
@@ -66,7 +139,7 @@ async function start() {
   const positions = ground.geometry.attributes.position;
   for (let i = 0; i < positions.count; i++) {
     vertex.fromBufferAttribute(positions, i);
-    radius = Math.max(radius, vertex.distanceTo(controls.target));
+    radius = Math.max(radius, vertex.distanceTo(controls.target0));
   }
   function resize() {
     const { clientWidth: w, clientHeight: h } = canvas;
@@ -81,6 +154,9 @@ async function start() {
     render();
   }
   resize();
+  document
+    .querySelectorAll("button, input")
+    .forEach((el) => (el.disabled = false));
   new ResizeObserver(resize).observe(canvas.parentElement);
   message("");
 }
