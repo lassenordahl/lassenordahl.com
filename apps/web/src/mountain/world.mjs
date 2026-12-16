@@ -1,0 +1,111 @@
+import {incise} from './chute.mjs'
+import {shapeWindLip} from './wind-lip.mjs'
+import {settle,outcrops} from './benches.mjs'
+import * as T from 'three'
+import {lifts} from './lifts.mjs'
+import {cabin} from './pigment.mjs'
+import {snowGuard} from './guard.mjs'
+
+export function sampler(g){
+ const p=g.attributes.position.array, idx=g.index.array
+ const xs=[...new Set(Array.from({length:idx.length/12},(_,i)=>p[3*idx[12*i]]))].sort((a,b)=>a-b)
+ const cells=new Uint32Array(xs.length**2),keys=new Map(xs.map((x,i)=>[x,i]))
+ for(let i=0;i<idx.length;i+=12)cells[keys.get(p[3*idx[i]])+xs.length*keys.get(p[3*idx[i]+2])]=i
+ function lower(x){
+  let a=0,b=xs.length
+  while(a+1<b){const m=(a+b)>>1;if(xs[m]<=x)a=m;else b=m}
+  return a
+ }
+ return (x,z)=>{
+  const i=cells[lower(x)+xs.length*lower(z)]
+  const a=3*idx[i],b=3*idx[i+1],c=3*idx[i+4],d=3*idx[i+7],m=3*idx[i+2]
+  const u=(x-p[a])/(p[d]-p[a]),v=(z-p[a+2])/(p[b+2]-p[a+2])
+  const base=u+v<1?p[a+1]*(1-u-v):p[c+1]*(u+v-1)
+  return base+Math.max(v-u,0)*p[b+1]+Math.max(u-v,0)*p[d+1]+2*Math.min(u,v,1-u,1-v)*p[m+1]
+ }
+}
+function bake(r,scene,size,width,slope){
+ const cam=new T.OrthographicCamera(-width,width,width,-width,.1,150)
+ cam.position.set(.9,slope,-.44).normalize().multiplyScalar(74)
+ cam.lookAt(0,0,0)
+ const rt=new T.WebGLRenderTarget(size,size)
+ rt.depthTexture=new T.DepthTexture(size,size)
+ scene.overrideMaterial=new T.MeshBasicMaterial({side:T.DoubleSide})
+ r.setRenderTarget(rt);r.render(scene,cam);r.setRenderTarget(null)
+ scene.overrideMaterial.dispose();scene.overrideMaterial=null
+ return [rt.depthTexture,cam.projectionMatrix.clone().multiply(cam.matrixWorldInverse)]
+}
+export async function build(r,scene,g){
+ const h=sampler(g)
+ const routes=await fetch('routes.json').then(r=>r.json())
+ shapeWindLip(g,h)
+ settle(g,h,routes)
+ for(const route of routes)for(const p of route)p.y=h(p.x,p.z)
+ const {group}=lifts(h,178,routes)
+ const cabins=await fetch('huts.json').then(r=>r.json())
+ const assets=new T.Scene()
+ assets.add(group)
+ assets.add(snowGuard(h,-1.34,-2.7,199))
+ assets.add(snowGuard(h,-4.34,-.12,232,3,179,'steel'))
+ for(const [x,z,yaw,seed] of cabins)assets.add(cabin(h,x,z,yaw,seed))
+ const size=Math.min(r.capabilities.maxTextureSize,2048)
+ const [occ,light]=bake(r,assets,size,13,2.2)
+ const {mesh,surface}=incise(g,h)
+ const ground=new T.Mesh(mesh,new T.MeshBasicMaterial())
+ const stone=new T.Mesh(outcrops(h,routes),ground.material)
+ scene.add(ground,stone)
+ const [relief,sun]=bake(r,scene,size,28,.81)
+ const roots=await new T.TextureLoader().loadAsync('cleared.png')
+ roots.flipY=false
+ ground.material=new T.ShaderMaterial({
+ uniforms:Object.fromEntries(Object.entries({occ,light,relief,sun,roots}).map(([k,value])=>[k,{value}])),
+ vertexShader:`attribute float snow,glacier,shelter; varying float hollow; varying float frost;varying float cover;varying vec3 n,p;
+ void main(){hollow=shelter;frost=glacier;cover=snow;n=normal;p=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);}`,
+ fragmentShader:`varying float hollow;varying float frost;varying float cover;varying vec3 n,p;
+ uniform sampler2D occ,relief,roots; uniform mat4 light,sun;
+ float hash(vec2 a){return fract(sin(dot(a,vec2(37.51,71.17)))*4567.89);}
+ float noise2(vec2 v){vec2 i=floor(v),u=smoothstep(0.,1.,fract(v));return mix(mix(hash(i),hash(i+vec2(1,0)),u.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),u.x),u.y);}
+ void main(){
+ vec3 a=(light*vec4(p,1.)).xyz*.5+.5;
+ vec3 b=(sun*vec4(p,1.)).xyz*.5+.5;
+ float contact=0.,terrainShade=0.;
+ for(int i=-1;i<=1;i++)for(int j=-1;j<=1;j++){
+  vec2 d=vec2(i,j)/${size}.;
+  float dy=150.*(a.z-texture2D(occ,a.xy+d).r);
+  contact+=smoothstep(.001,.012,dy)*(1.-smoothstep(.49,.68,dy))/9.;
+  terrainShade+=smoothstep(.025,.085,150.*(b.z-texture2D(relief,b.xy+d).r))/9.;
+ }
+ if(max(abs(a.x-.5),abs(a.y-.5))>.5)contact=0.;
+ terrainShade*=1.-smoothstep(22.,29.,max(abs(p.x),abs(p.z)));
+ float root=texture2D(roots,p.xz/64.+.5).r*(1.-smoothstep(29.,32.,max(abs(p.x),abs(p.z))));
+ vec3 N=normalize(mix(normalize(n),normalize(cross(dFdx(p),dFdy(p))),.44));
+ float key=dot(N,normalize(vec3(.90,.81,-.44)));
+ float bright=smoothstep(-.36,.83,key)*(1.-.86*terrainShade);
+ vec3 shade=mix(vec3(.24,.36,.56),vec3(.61,.73,.88),.31+.69*N.y);
+ vec3 base=mix(shade,vec3(1.022,.993,.931),bright);
+ vec3 rock=mix(vec3(.22,.28,.36),vec3(.58,.58,.57),bright);
+ float amount=smoothstep(1.0819,2.6819,length(p.xz));
+ base=mix(base,rock,amount*(1.-smoothstep(0.,.025,cover))*.86);
+ if(frost>0.){
+ float layer=p.y-.36*p.x+.016*sin(9.*p.z)+.009*sin(p.y*24.+p.x*6.);
+ float along=p.z*.42-p.x*.91;
+ float grain=noise2(vec2(along*282.,layer*62.));
+ float sheets=noise2(vec2(along*7.,layer*115.+1.6*grain));
+ float strata=.058*(sheets-.5)+.036*(grain-.5)-.092*smoothstep(.74,.98,noise2(vec2(along*4.,layer*29.+.22*grain)));
+ N=normalize(mix(N,n,.83));
+ vec3 ice=mix(vec3(.30,.43,.60),vec3(.85,.91,.96),.47+.20*N.y+.33*key+.16*bright);
+ base=mix(base,ice+strata,frost*(1.-smoothstep(.15,.67,N.y)));
+ base+=frost*vec3(.92,1.,1.1)*(.187-.435*hollow);
+ root*=1.-smoothstep(.01,.25,frost);
+ }
+ float fleck=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.00584))))-.5;
+ float sh=max(root,contact*.82);
+ gl_FragColor=vec4(mix(base,vec3(.235,.38,.605),sh*(.55+.38*bright)*(1.+.44*fleck))+fleck*.031,1.);
+ }`
+ })
+ stone.material=ground.material
+ const key=new T.DirectionalLight(0xfff3de,2.16)
+ key.position.set(.9,.81,-.44)
+ scene.add(new T.HemisphereLight(0xe0efff,0x9bb7d7,1.65),key,...assets.children.slice())
+ return {surface,ground}
+}

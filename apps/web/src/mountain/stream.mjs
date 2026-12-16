@@ -1,0 +1,56 @@
+import {stands} from './trees.mjs'
+import * as T from 'three'
+import {axisStrip,tilesNear} from './tiles.mjs'
+
+export function stream(axis,core,scene,material,groves,redraw,fail){
+  const worker=new Worker(new URL('./worker.mjs',import.meta.url),{type:'module'})
+  const live=new Map()
+  let wanted=[],busy=false
+  function pump(){
+    if(busy)return
+    const tile=wanted.find(t=>!live.has(t.key))
+    if(!tile)return
+    busy=true
+    worker.postMessage({key:tile.key,xs:axisStrip(axis,tile.i),zs:axisStrip(axis,tile.j)})
+  }
+  worker.onerror=fail
+  worker.onmessage=({data:{key,positions,snow,indices}})=>{
+    busy=false
+    if(wanted.some(t=>t.key===key)){
+      // Copy the frozen border verbatim, including its Float32 rounding.
+      for(let v=0;v<snow.length;v++){
+        const x=positions[v*3],z=positions[v*3+2]
+        if(x<axis[0]||z<axis[0]||x>axis.at(-1)||z>axis.at(-1))continue
+        const index=axis.indexOf(x)+axis.length*axis.indexOf(z)
+        positions[v*3+1]=core.position.getY(index)
+        snow[v]=core.snow.getX(index)
+      }
+      const g=new T.BufferGeometry()
+      g.setAttribute('position',new T.BufferAttribute(positions,3))
+      g.setAttribute('snow',new T.BufferAttribute(snow,1))
+      const zero=new T.BufferAttribute(new Float32Array(snow.length),1)
+      g.setAttribute('glacier',zero)
+      g.setAttribute('shelter',zero)
+      g.setIndex(new T.BufferAttribute(indices,1))
+      g.computeVertexNormals()
+      const mesh=new T.Mesh(g,material)
+      groves.set(key,stands(g))
+      live.set(key,mesh)
+      scene.add(mesh)
+      redraw()
+    }
+    pump()
+  }
+  return (x,z,radius)=>{
+    wanted=tilesNear(axis,x,z,radius+6)
+    const keys=new Set(wanted.map(t=>t.key))
+    for(const [key,mesh] of live)if(!keys.has(key)){
+      mesh.geometry.dispose()
+      scene.remove(mesh)
+      groves.delete(key)
+      live.delete(key)
+    }
+    pump()
+    return wanted.every(t=>t.distance>=radius||live.has(t.key))
+  }
+}

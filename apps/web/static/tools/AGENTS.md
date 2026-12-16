@@ -9,6 +9,7 @@ plain HTTP. This file is served at `https://lassenordahl.com/tools/AGENTS.md`.
 | Tool | Page | Source of truth |
 |------|------|-----------------|
 | `skigame` | https://lassenordahl.com/tools/skigame/ | github.com/lassenordahl/skigame `lookbook/` |
+| `mountain` | https://lassenordahl.com/tools/mountain/ | This repo: `apps/web/static/tools/mountain/` and `apps/web/src/mountain/` (share links only) |
 | `glade` | https://lassenordahl.com/tools/glade/ | This repo: `apps/web/static/tools/glade/` and `apps/web/src/glade/` (share links only, no saved state) |
 
 ## Read saved settings (no secret needed)

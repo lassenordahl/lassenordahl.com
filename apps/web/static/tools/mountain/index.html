@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>Snow mountain · Tools</title>
+  <link rel="stylesheet" href="/tools/_ld/ld.css">
+  <style>
+    body { margin:0; height:100vh; height:100dvh; display:grid; grid-template-rows:auto minmax(0,1fr) auto; font:var(--ld-ui) var(--ld-font); }
+    header, footer { padding:10px max(14px,env(safe-area-inset-left)); }
+    header, .distance { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+    header { padding-top:max(10px,env(safe-area-inset-top)); }
+    main { position:relative; background:#1c2b42; }
+    canvas { position:absolute; width:100%; height:100%; touch-action:none; cursor:grab; }
+    canvas:active { cursor:grabbing; }
+    output { position:absolute; top:50%; left:50%; transform:translate(-50%,-50%); background:#000; color:#fff; padding:10px 14px; pointer-events:none; text-align:center; }
+    footer { padding-bottom:max(12px,env(safe-area-inset-bottom)); }
+    nav { display:flex; gap:6px; overflow-x:auto; }
+    .ld-chip { min-height:38px; flex:1; padding:6px 10px; white-space:nowrap; }
+    .distance { margin:10px 0 6px; }
+    input { flex:1; min-width:60px; height:32px; accent-color:white; }
+    p { margin:0; line-height:1.6; }
+    @media (max-width:480px) { .ld-chip { padding:5px 7px; } }
+  </style>
+</head>
+<body>
+  <header><a href="/tools/">← Tools</a><span>Snow mountain</span><button id="copy" class="ld-chip" style="flex:none">Copy link</button></header>
+  <main>
+    <canvas tabindex="0" aria-label="Mountain explorer. Use arrow keys to move along and around the mountain."></canvas>
+    <output>Loading mountain…</output>
+  </main>
+  <footer>
+    <nav aria-label="Landmarks"></nav>
+    <div class="distance">
+      <label for="distance">Distance</label>
+      <input type="range" id="distance" min="3" max="14" value="6.1" step=".1">
+      <span id="value"></span>
+      <button class="ld-chip" style="flex:none" id="reset">Reset</button>
+    </div>
+    <p class="ld-meta">Swipe up or scroll down to descend. Drag sideways to circle the summit. Pinch to set distance.</p>
+  </footer>
+  <script defer src="./bundle.js"></script>
+</body>
+</html>
