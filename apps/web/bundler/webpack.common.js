@@ -10,6 +10,10 @@ module.exports = {
     text: path.resolve(__dirname, "../src/text.js"),
     trains: path.resolve(__dirname, "../src/trains.js"),
     admin: path.resolve(__dirname, "../src/admin.js"),
+    glade: {
+      import: path.resolve(__dirname, "../src/glade/view.js"),
+      filename: "tools/glade/bundle.js",
+    },
   },
   output: {
     hashFunction: "xxhash64",
