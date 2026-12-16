@@ -34,3 +34,27 @@ export function glade(samples) {
     new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }),
   );
 }
+
+// Keep the orbit pivot on the actual triangle, even at maximum zoom.
+export function constrainTarget(geometry, target, cameraPosition) {
+  const { width, widthSegments: n } = geometry.parameters;
+  const step = width / n;
+  const limit = width / 2 - step;
+  const x = THREE.MathUtils.clamp(target.x, -limit, limit);
+  const z = THREE.MathUtils.clamp(target.z, -limit, limit);
+  const col = (x + width / 2) / step,
+    row = (z + width / 2) / step;
+  const i = Math.floor(row) * (n + 1) + Math.floor(col);
+  const u = col % 1,
+    v = row % 1;
+  const height = (index) => geometry.attributes.position.getY(index);
+  const b = height(i + 1),
+    c = height(i + n + 1);
+  const y =
+    u + v <= 1
+      ? (1 - u - v) * height(i) + u * b + v * c
+      : (u + v - 1) * height(i + n + 2) + (1 - v) * b + (1 - u) * c;
+  cameraPosition.sub(target);
+  target.set(x, y, z);
+  cameraPosition.add(target);
+}
