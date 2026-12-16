@@ -1,56 +1,78 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { glade } from "./terrain.mjs";
+import { glade, constrainTarget } from "./terrain.mjs";
+
+const status = document.querySelector("output");
+function message(text) {
+  status.textContent = text;
+  status.hidden = !text;
+}
 
 async function start() {
-  const response = await fetch("./heights.bin");
-  if (!response.ok) throw Error("Could not load terrain");
-  const data = await response.arrayBuffer();
   const scene = new THREE.Scene();
-  const ground = glade(new Float32Array(data));
+  let ground;
+  try {
+    const response = await fetch("./heights.bin");
+    if (!response.ok) throw Error("Terrain HTTP " + response.status);
+    ground = glade(new Float32Array(await response.arrayBuffer()));
+  } catch (error) {
+    message("Terrain unavailable. Check your connection and reload.");
+    console.error(error);
+    return;
+  }
   scene.add(ground);
 
   const canvas = document.querySelector("canvas");
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+  const context = canvas.getContext("webgl2", { antialias: true });
+  if (!context) {
+    message("WebGL 2 is required. Try a compatible browser or device.");
+    return;
+  }
+  const renderer = new THREE.WebGLRenderer({ canvas, context });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.01, 50);
   camera.position.set(2.5, 7, 9);
   const controls = new OrbitControls(camera, canvas);
   controls.minZoom = 0.65;
   controls.maxZoom = 15;
-  controls.maxTargetRadius = 3;
+  constrainTarget(ground.geometry, controls.target, camera.position);
   controls.maxPolarAngle = Math.PI * 0.48;
   controls.rotateSpeed = 0.65;
   controls.update();
   controls.saveState();
 
   const render = () => renderer.render(scene, camera);
-  controls.addEventListener("change", render);
+  controls.addEventListener("change", () => {
+    constrainTarget(ground.geometry, controls.target, camera.position);
+    render();
+  });
+  canvas.addEventListener("webglcontextlost", (event) => {
+    event.preventDefault();
+    message("Graphics interrupted. Waiting for recovery…");
+  });
+  canvas.addEventListener("webglcontextrestored", () => {
+    render();
+    message("");
+  });
   document.querySelector("button").onclick = () => {
     controls.reset();
     controls.update();
     render();
   };
 
-  // Frame the projected surface, not its much larger axis-aligned bounding box.
-  camera.updateMatrixWorld();
-  const bounds = new THREE.Box3();
-  const p = new THREE.Vector3();
+  // A sphere around the initial pivot fits every orbit, including portrait.
+  let radius = 0;
+  const vertex = new THREE.Vector3();
   const positions = ground.geometry.attributes.position;
   for (let i = 0; i < positions.count; i++) {
-    bounds.expandByPoint(
-      p
-        .fromBufferAttribute(positions, i)
-        .applyMatrix4(camera.matrixWorldInverse),
-    );
+    vertex.fromBufferAttribute(positions, i);
+    radius = Math.max(radius, vertex.distanceTo(controls.target));
   }
-  const width = 2.22 * Math.max(-bounds.min.x, bounds.max.x);
-  const height = 2.22 * Math.max(-bounds.min.y, bounds.max.y);
   function resize() {
     const { clientWidth: w, clientHeight: h } = canvas;
     if (!w || !h) return;
     renderer.setSize(w, h, false);
-    const unit = Math.max(width / w, height / h) / 2;
+    const unit = (radius * 1.06) / Math.min(w, h);
     camera.left = -unit * w;
     camera.right = unit * w;
     camera.top = unit * h;
@@ -60,11 +82,10 @@ async function start() {
   }
   resize();
   new ResizeObserver(resize).observe(canvas.parentElement);
-  document.querySelector("output").hidden = true;
+  message("");
 }
 
 start().catch((error) => {
-  document.querySelector("output").textContent =
-    "Could not load the tile. Reload with WebGL enabled.";
+  message("Could not start the terrain viewer. Reload to try again.");
   console.error(error);
 });

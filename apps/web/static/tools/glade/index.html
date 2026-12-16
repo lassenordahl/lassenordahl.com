@@ -39,15 +39,27 @@
       }
       span {
         color: #aaa;
-        font-size: 11px;
+        font-size: 12px;
         line-height: 1.5;
+      }
+      .mouse {
+        display: none;
+      }
+      @media (pointer: fine) {
+        .touch {
+          display: none;
+        }
+        .mouse {
+          display: inline;
+        }
       }
       button {
         background: black;
         color: white;
         border: 1px solid;
         font: inherit;
-        padding: 0 16px;
+        padding: 0 12px;
+        white-space: nowrap;
         height: 44px;
       }
       button:active {
@@ -66,7 +78,10 @@
       }
       output {
         position: absolute;
-        inset: 45% 0 auto;
+        inset: 0;
+        background: black;
+        padding: 1rem;
+        align-content: center;
         text-align: center;
         pointer-events: none;
       }
@@ -78,13 +93,17 @@
     </header>
     <main>
       <canvas
-        aria-label="Empty glade terrain. Drag to rotate, pinch to zoom, two fingers to pan."
+        aria-label="Empty glade terrain"
+        aria-describedby="gestures"
       ></canvas>
       <output>Loading terrain…</output>
     </main>
     <footer>
-      <span>Drag to rotate · Pinch to zoom<br />Two fingers to pan</span
-      ><button>Reset view</button>
+      <span id="gestures">
+        <span class="touch">Drag: turn · Pinch: zoom<br />Two fingers: pan</span>
+        <span class="mouse">Drag: turn · Wheel: zoom<br />Right-drag: pan</span>
+      </span>
+      <button>Reset view</button>
     </footer>
     <script defer src="./bundle.js"></script>
   </body>
