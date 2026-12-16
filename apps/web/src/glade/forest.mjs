@@ -1,110 +1,200 @@
 import * as THREE from "three";
 import { heightAt } from "./terrain.mjs";
-import { paintedSpruces, crownRatio, randomStream } from "./painted-spruce.mjs";
+import { planting } from "./stands.mjs";
+import { spruceGeometry, spruceMaterial } from "./sculpted.mjs";
 
-// Height is a percentage of tile width. Reserve space for the largest
-// crowns first, then fill gaps at smaller sizes so survivors never move.
-export function planting(geometry) {
-  const rand = randomStream(178);
-  const span = geometry.parameters.width;
-  const candidates = [];
-  for (let i = 0; i < 4500; i++) {
-    const u = rand() - 0.5,
-      v = rand() - 0.5;
-    const lane = 0.08 * Math.sin(v * 10) + 0.04 * Math.sin(v * 19);
-    const patch = Math.sin(18 * u + 7 * v) + Math.cos(24 * v - 5 * u);
-    if (
-      Math.abs(u - lane) < 0.055 + 0.026 * patch ||
-      rand() > 0.6 + 0.33 * patch
-    )
-      continue;
-    const x = span * u,
-      z = span * v;
-    const scale = ((0.68 + 0.54 * rand()) * span) / 100;
-    const width = 0.79 + 0.32 * rand();
-    const radius = (scale * width * crownRatio) / 2;
-    const edge = span * (0.5 - Math.max(Math.abs(u), Math.abs(v)));
-    candidates.push({
-      x,
-      z,
-      scale,
-      width,
-      radius,
-      edge,
-      form: rand(),
-      tint: 0.8 + rand() * 0.35,
-    });
-  }
-
-  const sites = [];
-  for (let size = 24; size >= 2; size -= 0.5) {
-    for (const site of candidates) {
-      if (site.maxSize || site.edge < size * site.radius) continue;
-      if (
-        sites.some((other) => {
-          const gap = size * 1.35 * (site.radius + other.radius);
-          return (site.x - other.x) ** 2 + (site.z - other.z) ** 2 < gap * gap;
-        })
-      )
-        continue;
-      site.maxSize = size;
-      site.y = heightAt(geometry, site.x, site.z);
-      sites.push(site);
+// Capture the actual snow and needles at eight bearings and four elevations.
+// The target is shared across slider changes and repainted after WebGL loss.
+function silhouettes(renderer, geometry, material, capacity) {
+  const pixels = 192;
+  const target = new THREE.WebGLRenderTarget(8 * pixels, 4 * pixels, {
+    minFilter: THREE.LinearMipmapLinearFilter,
+    generateMipmaps: true,
+  });
+  const prototype = new THREE.Mesh(geometry, material);
+  const camera = new THREE.OrthographicCamera(-0.6, 0.6, 0.6, -0.6, 0.01, 5);
+  const center = new THREE.Vector3(0, 0.5, 0);
+  function bake() {
+    const alpha = renderer.getClearAlpha();
+    renderer.setClearAlpha(0);
+    renderer.setRenderTarget(target);
+    renderer.clear();
+    renderer.autoClear = false;
+    for (let row = 0; row < 4; row++) {
+      const pitch = (row * Math.PI) / 6;
+      for (let col = 0; col < 8; col++) {
+        const yaw = (col * Math.PI) / 4;
+        camera.position
+          .set(
+            Math.sin(yaw) * Math.cos(pitch),
+            Math.sin(pitch),
+            Math.cos(yaw) * Math.cos(pitch),
+          )
+          .multiplyScalar(2)
+          .add(center);
+        camera.up.set(
+          -Math.sin(yaw) * Math.sin(pitch),
+          Math.cos(pitch),
+          -Math.cos(yaw) * Math.sin(pitch),
+        );
+        camera.lookAt(center);
+        target.viewport.set(col * pixels, row * pixels, pixels, pixels);
+        renderer.setRenderTarget(target);
+        target.texture.generateMipmaps = row === 3 && col === 7;
+        renderer.render(prototype, camera);
+      }
     }
+    renderer.setRenderTarget(null);
+    renderer.autoClear = true;
+    renderer.setClearAlpha(alpha);
   }
-  return sites;
+  bake();
+  const shader = new THREE.ShaderMaterial({
+    uniforms: { atlas: { value: target.texture } },
+    vertexShader: `
+      varying vec2 coord;
+      void main() {
+        vec3 forward = vec3(viewMatrix[0].z, viewMatrix[1].z, viewMatrix[2].z);
+        float yaw = atan(forward.x, forward.z);
+        float col = mod(floor(yaw * 4. / 3.14159265 + .5), 8.);
+        float row = floor(asin(clamp(forward.y, 0., 1.)) * 6. / 3.14159265 + .5);
+        coord = (uv + vec2(col,row)) / vec2(8.,4.);
+        float h = length(instanceMatrix[1].xyz);
+        vec4 p = viewMatrix * (instanceMatrix[3] + vec4(0., .5*h, 0., 0.));
+        // Anchor the projected stem to the root as the camera tilts.
+        float ratio = row < 3. ? length(forward.xz) / cos(row * .5235988) : 1.;
+        p.xy += position.xy * h * vec2(1., ratio);
+        p.z += position.y * h * forward.y;
+        gl_Position = projectionMatrix * p;
+      }`,
+    fragmentShader: `
+      uniform sampler2D atlas;
+      varying vec2 coord;
+      void main() {
+        vec4 c = texture2D(atlas,coord);
+        if (c.a < .35) discard;
+        gl_FragColor = vec4(c.rgb / c.a,1.);
+      }`,
+  });
+  return {
+    cards: new THREE.InstancedMesh(
+      new THREE.PlaneGeometry(1.2, 1.2),
+      shader,
+      capacity,
+    ),
+    bake,
+  };
 }
 
-export function forest(ground) {
+export function standSites(geometry) {
+  const { width } = geometry.parameters;
+  const bound = (value) =>
+    THREE.MathUtils.clamp(value, -width / 2 + 0.01, width / 2 - 0.01);
+  return planting((x, z) => heightAt(geometry, bound(x), bound(z)), width);
+}
+
+export function forest(ground, renderer) {
   const { geometry } = ground;
-  const sites = planting(geometry);
-  const trees = paintedSpruces(sites);
-  const matrix = new THREE.Matrix4();
-  const color = geometry.attributes.color;
-  const daylight = color.array.slice();
   const { width, widthSegments: n } = geometry.parameters;
   const step = width / n;
+  const sites = standSites(geometry);
+  const mesh = new THREE.InstancedMesh(
+    spruceGeometry(),
+    spruceMaterial(),
+    sites.length,
+  );
+  const { cards, bake } = silhouettes(
+    renderer,
+    mesh.geometry,
+    mesh.material,
+    sites.length,
+  );
+  mesh.frustumCulled = cards.frustumCulled = false;
+  const trees = new THREE.Group();
+  trees.add(mesh, cards);
+  const matrix = new THREE.Matrix4();
+  const scale = new THREE.Vector3();
+  const { color, position } = geometry.attributes;
+  const daylight = color.array.slice();
+  const blue = new THREE.Color("#4b76ad"),
+    tint = new THREE.Color();
 
-  // A cool wash under each crown, on the existing terrain vertices.
-  function shade(x, z, radius) {
-    const col = (x + width / 2) / step,
-      row = (z + width / 2) / step;
-    const r = Math.max(1, radius / step);
+  // The study's directional cast shadow, sampled only inside its footprint.
+  function shade(site, h) {
+    const col = (site.x + width / 2) / step,
+      row = (site.z + width / 2) / step;
+    const r = h / step;
     for (
-      let j = Math.max(0, Math.ceil(row - r));
-      j <= Math.min(n, row + r);
+      let j = Math.max(0, Math.ceil(row - 0.8 * r));
+      j <= Math.min(n, row + 0.8 * r);
       j++
     ) {
       for (
-        let i = Math.max(0, Math.ceil(col - r));
-        i <= Math.min(n, col + r);
+        let i = Math.max(0, Math.ceil(col - 0.22 * r));
+        i <= Math.min(n, col + 2.5 * r);
         i++
       ) {
-        const index = j * (n + 1) + i;
-        const a = Math.max(0, 1 - ((i - col) ** 2 + (j - row) ** 2) / (r * r));
-        color.setXYZ(
-          index,
-          color.getX(index) * (1 - 0.64 * a),
-          color.getY(index) * (1 - 0.46 * a),
-          color.getZ(index) * (1 - 0.18 * a),
-        );
+        const k = j * (n + 1) + i;
+        const dx = (position.getX(k) - site.x) / h,
+          dz = (position.getZ(k) - site.z) / h;
+        const t = (position.getY(k) - site.y) / h + 0.7 * dx;
+        if (t > 1.1) continue;
+        const d = Math.abs(dz + 0.18 * dx);
+        const { smoothstep } = THREE.MathUtils;
+        const cast =
+          0.68 *
+          (1 - smoothstep(d, 0.01, 0.2 - 0.11 * t)) *
+          (1 - smoothstep(t, 0.7, 1.1)) *
+          smoothstep(dx, -0.14, 0.06);
+        const contact = 0.85 * (1 - smoothstep(Math.hypot(dx, dz), 0, 0.24));
+        tint.fromBufferAttribute(color, k).lerp(blue, Math.max(cast, contact));
+        color.setXYZ(k, tint.r, tint.g, tint.b);
       }
     }
   }
-
   function resize(size) {
     color.array.set(daylight);
-    trees.count = 0;
+    cards.count = 0;
+    const h = 0.2 * size;
+    scale.setScalar(h);
     for (const site of sites) {
       if (!size || site.maxSize < size) break;
-      const h = size * site.scale;
-      matrix.makeScale(h, h, h).setPosition(site.x, site.y - 0.02 * h, site.z);
-      trees.setMatrixAt(trees.count++, matrix);
-      shade(site.x + 0.09 * h, site.z, size * site.radius * 1.6);
+      matrix
+        .makeRotationY(site.yaw)
+        .scale(scale)
+        .setPosition(site.x, site.y, site.z);
+      cards.setMatrixAt(cards.count++, matrix);
+      shade(site, h);
     }
-    trees.instanceMatrix.needsUpdate = true;
+    cards.instanceMatrix.needsUpdate = true;
     color.needsUpdate = true;
-    return trees.count;
+    return cards.count;
   }
-  return { trees, resize };
+
+  const frustum = new THREE.Frustum();
+  const sphere = new THREE.Sphere();
+  function update(camera) {
+    // Only submit full branch geometry when inspecting individual trees.
+    const span = (2 * Math.min(camera.right, camera.top)) / camera.zoom;
+    mesh.visible = scale.y > 0.18 * span;
+    cards.visible = !mesh.visible;
+    if (!mesh.visible) return;
+    camera.updateMatrixWorld();
+    frustum.setFromProjectionMatrix(
+      matrix.multiplyMatrices(
+        camera.projectionMatrix,
+        camera.matrixWorldInverse,
+      ),
+    );
+    sphere.radius = 0.65 * scale.y;
+    mesh.count = 0;
+    for (let i = 0; i < cards.count; i++) {
+      cards.getMatrixAt(i, matrix);
+      sphere.center.setFromMatrixPosition(matrix).y += 0.5 * scale.y;
+      if (frustum.intersectsSphere(sphere))
+        mesh.setMatrixAt(mesh.count++, matrix);
+    }
+    mesh.instanceMatrix.needsUpdate = true;
+  }
+  return { trees, resize, update, bake };
 }

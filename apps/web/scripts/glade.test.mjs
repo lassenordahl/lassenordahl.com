@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import * as THREE from "three";
-import { glade, constrainTarget } from "../src/glade/terrain.mjs";
+import { standSites } from "../src/glade/forest.mjs";
+import { readView, shareURL } from "../src/glade/link.mjs";
+import { glade, constrainTarget, heightAt } from "../src/glade/terrain.mjs";
 
 test("the glade contains only the checkpoint surface, sloping downhill along +z", () => {
   const data = readFileSync(
@@ -45,25 +47,28 @@ test("extreme pans keep the pivot on a triangle without changing the camera offs
   }
 });
 
-import { planting } from "../src/glade/forest.mjs";
-import { readView, shareURL } from "../src/glade/link.mjs";
-
 test("larger crowns thin the same seeded glade without moving surviving trees", () => {
-  const geometry = glade(new Float32Array(145 ** 2)).geometry;
-  const sites = planting(geometry);
-  assert.deepEqual(planting(geometry), sites);
-  assert.ok(sites.length > 500);
-  assert.equal(sites[0].maxSize, 24);
-  assert.equal(sites.at(-1).maxSize, 2);
+  const data = readFileSync(
+    new URL("../static/tools/glade/heights.bin", import.meta.url),
+  );
+  const geometry = glade(
+    new Float32Array(data.buffer, data.byteOffset, data.length / 4),
+  ).geometry;
+  const sites = standSites(geometry);
+  assert.deepEqual(standSites(geometry), sites);
+  assert.equal(sites.filter((s) => s.maxSize >= 1).length, 215);
+  assert.equal(sites.filter((s) => s.maxSize >= 2).length, 84);
+  assert.equal(sites[0].maxSize, 4);
+  assert.equal(sites.at(-1).maxSize, 0.5);
   for (const [i, site] of sites.entries()) {
-    assert.equal(site.y, 0);
-    assert.ok(site.edge >= site.maxSize * site.radius);
+    assert.equal(site.y, heightAt(geometry, site.x, site.z));
+    assert.ok(site.edge >= site.maxSize * 0.2 * 0.21);
     for (let j = 0; j < i; j++) {
       const other = sites[j];
       assert.ok(other.maxSize >= site.maxSize);
       assert.ok(
         Math.hypot(site.x - other.x, site.z - other.z) >=
-          site.maxSize * (site.radius + other.radius),
+          site.maxSize * 0.2 * (site.spacing + other.spacing),
       );
     }
   }
@@ -78,7 +83,7 @@ test("share links preserve full camera precision and hidden tree size", () => {
     const url = new URL(
       shareURL(
         "https://example.org/tools/glade/?extra=test#old",
-        7.5,
+        2.5,
         visible,
         camera,
         target,
@@ -87,7 +92,7 @@ test("share links preserve full camera precision and hidden tree size", () => {
     assert.equal(url.hash, "");
     assert.ok(!url.searchParams.has("extra"));
     assert.deepEqual(readView(url.search), {
-      size: 7.5,
+      size: 2.5,
       visible,
       eye: camera.position.toArray(),
       focus: [target.x, target.z],
@@ -96,7 +101,7 @@ test("share links preserve full camera precision and hidden tree size", () => {
     for (const [field, value] of [
       ["eye", "NaN,2,3"],
       ["zoom", "Infinity"],
-      ["size", "1"],
+      ["size", "0"],
       ["focus", "1"],
     ]) {
       const params = new URLSearchParams(url.search);

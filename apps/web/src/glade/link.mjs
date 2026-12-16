@@ -22,7 +22,7 @@ export function readView(search) {
   const eye = params.get("eye")?.split(",").map(Number);
   const focus = params.get("focus")?.split(",").map(Number);
   if (
-    !(size >= 2 && size <= 24 && Number.isInteger(size * 2)) ||
+    !(size >= 0.5 && size <= 4 && Number.isInteger(size * 10)) ||
     !(zoom >= 0.65 && zoom <= 15) ||
     !["0", "1"].includes(trees) ||
     eye?.length !== 3 ||

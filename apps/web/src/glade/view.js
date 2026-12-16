@@ -46,7 +46,7 @@ async function start() {
   const slider = document.querySelector("#size");
   const toggle = document.querySelector("#toggle");
   const copy = document.querySelector("#copy");
-  const grove = forest(ground);
+  const grove = forest(ground, renderer);
   scene.add(grove.trees);
   const view = readView(location.search);
   let visible = view?.visible ?? true;
@@ -65,7 +65,10 @@ async function start() {
     }
   }
 
-  const render = () => renderer.render(scene, camera);
+  const render = () => {
+    grove.update(camera);
+    renderer.render(scene, camera);
+  };
   controls.addEventListener("change", () => {
     constrainTarget(ground.geometry, controls.target, camera.position);
     render();
@@ -75,13 +78,17 @@ async function start() {
     message("Graphics interrupted. Waiting for recovery…");
   });
   canvas.addEventListener("webglcontextrestored", () => {
+    grove.bake();
     render();
     message("");
   });
   function updateTrees() {
     const count = grove.resize(visible ? slider.valueAsNumber : 0);
-    document.querySelector("#value").textContent = slider.value + "%";
-    slider.setAttribute("aria-valuetext", slider.value + "% of tile width");
+    document.querySelector("#value").textContent = slider.value + "×";
+    slider.setAttribute(
+      "aria-valuetext",
+      slider.value + " times the reference height",
+    );
     document.querySelector("#count").textContent = count + " trees";
     toggle.textContent = visible ? "Hide trees" : "Show trees";
     canvas.setAttribute(
