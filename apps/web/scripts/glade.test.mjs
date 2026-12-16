@@ -44,3 +44,64 @@ test("extreme pans keep the pivot on a triangle without changing the camera offs
     }
   }
 });
+
+import { planting } from "../src/glade/forest.mjs";
+import { readView, shareURL } from "../src/glade/link.mjs";
+
+test("larger crowns thin the same seeded glade without moving surviving trees", () => {
+  const geometry = glade(new Float32Array(145 ** 2)).geometry;
+  const sites = planting(geometry);
+  assert.deepEqual(planting(geometry), sites);
+  assert.ok(sites.length > 500);
+  assert.equal(sites[0].maxSize, 24);
+  assert.equal(sites.at(-1).maxSize, 2);
+  for (const [i, site] of sites.entries()) {
+    assert.equal(site.y, 0);
+    assert.ok(site.edge >= site.maxSize * site.radius);
+    for (let j = 0; j < i; j++) {
+      const other = sites[j];
+      assert.ok(other.maxSize >= site.maxSize);
+      assert.ok(
+        Math.hypot(site.x - other.x, site.z - other.z) >=
+          site.maxSize * (site.radius + other.radius),
+      );
+    }
+  }
+});
+
+test("share links preserve full camera precision and hidden tree size", () => {
+  const camera = new THREE.OrthographicCamera();
+  camera.position.set(-1.141519283, 7.94, 4.1518274);
+  camera.zoom = 3.552017;
+  const target = new THREE.Vector3(0.1234, 0, -0.8923);
+  for (const visible of [false, true]) {
+    const url = new URL(
+      shareURL(
+        "https://example.org/tools/glade/?extra=test#old",
+        7.5,
+        visible,
+        camera,
+        target,
+      ),
+    );
+    assert.equal(url.hash, "");
+    assert.ok(!url.searchParams.has("extra"));
+    assert.deepEqual(readView(url.search), {
+      size: 7.5,
+      visible,
+      eye: camera.position.toArray(),
+      focus: [target.x, target.z],
+      zoom: camera.zoom,
+    });
+    for (const [field, value] of [
+      ["eye", "NaN,2,3"],
+      ["zoom", "Infinity"],
+      ["size", "1"],
+      ["focus", "1"],
+    ]) {
+      const params = new URLSearchParams(url.search);
+      params.set(field, value);
+      assert.equal(readView(params), null);
+    }
+  }
+});
