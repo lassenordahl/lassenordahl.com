@@ -90,6 +90,7 @@ export function ledge(g){
  const mesh=new T.BufferGeometry()
  mesh.setIndex(new T.BufferAttribute(idx,1))
  mesh.setAttribute('position',new T.BufferAttribute(pos,3))
+ mesh.setAttribute('groom',new T.BufferAttribute(new Float32Array(pos.length/3*4),4))
  mesh.setAttribute('snow',new T.BufferAttribute(depth,1))
  mesh.setAttribute('glacier',new T.BufferAttribute(new Float32Array(w*h),1))
  mesh.setAttribute('shelter',new T.BufferAttribute(shade,1))

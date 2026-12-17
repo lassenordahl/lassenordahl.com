@@ -65,11 +65,11 @@ function profile(run,h){
  return smooth
 }
 
-export function gradeRuns(g,h,runs=planRuns(h)){
+function shape(g,profiles){
  const {position:p,snow}=g.attributes
  const groom=new BufferAttribute(new Float32Array(p.count*4),4)
  g.setAttribute('groom',groom)
- for(const {id,line} of runs.map(run=>({id:run.id,line:profile(run,h)}))){
+ for(const {id,line} of profiles){
   const xs=line.map(a=>a.x),zs=line.map(a=>a.z)
   const x0=Math.min(...xs)-1.2,x1=Math.max(...xs)+1.2
   const z0=Math.min(...zs)-1.2,z1=Math.max(...zs)+1.2
@@ -79,6 +79,7 @@ export function gradeRuns(g,h,runs=planRuns(h)){
    let best=1.44,segment=0,t=0
    for(let j=1;j<line.length;j++){
     const a=line[j-1],b=line[j]
+    if(Math.abs(x-a.x)>1.3||Math.abs(z-a.z)>1.3)continue
     const dx=b.x-a.x,dz=b.z-a.z
     const u=clamp(((x-a.x)*dx+(z-a.z)*dz)/(dx*dx+dz*dz))
     const d=(x-a.x-u*dx)**2+(z-a.z-u*dz)**2
@@ -98,6 +99,50 @@ export function gradeRuns(g,h,runs=planRuns(h)){
    snow.setX(i,Math.max(snow.getX(i),.052*cut))
   }
  }
+}
+
+export function gradeRuns(g,h,runs=planRuns(h)){
+ shape(g,runs.map(run=>({id:run.id,line:profile(run,h)})))
  g.computeVertexNormals()
  return runs
+}
+
+// One district spans multiple streamed tiles. Sample the whole fall line from
+// the procedural source, never from the partial mesh or its loading order.
+function district(h,i,j){
+ const x=i*22,z=j*22,r=Math.hypot(x,z)
+ if(Math.max(Math.abs(i),Math.abs(j))<2||(i===0&&j===-2))return []
+ const seed=Math.imul(i,73856093)^Math.imul(j,19349663)
+ if((seed>>>0)%5>2)return []
+ const profiles=[]
+ for(const side of [-1,1]){
+  const points=Array.from({length:7},(_,k)=>{
+   const along=(k-3)*2.15
+   const cross=side*1.7+.64*Math.sin(1.48*k+(seed%37)+side*.35)
+   return [x+(x*along+z*cross)/r,z+(z*along-x*cross)/r]
+  })
+  const run=makeRun(side<0?4:5,points,.51)
+  const probe=points.map(([x,z])=>h(x,z))
+  if(probe.some((y,k)=>k&&(probe[k-1]-y<.2||probe[k-1]-y>2.55)))continue
+  const line=profile(run,h)
+  if(line.some(({x,z,y,dx,dz},k)=>k%4===0&&
+   [-.48,0,.48].some(u=>Math.abs(h(x+u*dz,z-u*dx)-y)>.65)))continue
+  profiles.push({id:run.id,line})
+ }
+ return profiles
+}
+
+export function gradeTile(g,h,cache=new Map()){
+ const p=g.attributes.position,profiles=[]
+ for(let i=Math.ceil((p.getX(0)-9)/22);i<=(p.getX(p.count-1)+9)/22;i++){
+  for(let j=Math.ceil((p.getZ(0)-9)/22);j<=(p.getZ(p.count-1)+9)/22;j++){
+   const key=i+':'+j
+   if(!cache.has(key)){
+    if(cache.size>=32)cache.delete(cache.keys().next().value)
+    cache.set(key,district(h,i,j))
+   }
+   profiles.push(...cache.get(key))
+  }
+ }
+ shape(g,profiles)
 }
