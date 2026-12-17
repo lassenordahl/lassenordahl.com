@@ -1,3 +1,4 @@
+import {coreRamps,rampMesh} from './ramps.mjs'
 import {incise} from './chute.mjs'
 import {gradeRuns} from './groom.mjs'
 import {shapeWindLip} from './wind-lip.mjs'
@@ -49,6 +50,8 @@ export async function build(r,scene,g){
  assets.add(group)
  assets.add(...guardGroups(h))
  for(const [x,z,yaw,seed] of cabins)assets.add(cabin(h,x,z,yaw,seed))
+ const trees=await fetch('clear.json').then(r=>r.json())
+ const ramps=coreRamps(g,trees,routes,cabins)
  const size=Math.min(r.capabilities.maxTextureSize,2048)
  // Only fixed structures belong in the baked shadow map.
  chairs.forEach(seat=>seat.visible=false)
@@ -59,6 +62,7 @@ export async function build(r,scene,g){
  const stone=new T.Mesh(outcrops(h,routes),ground.material)
  stone.geometry.setAttribute('groom',new T.BufferAttribute(new Float32Array(stone.geometry.attributes.position.count*4),4))
  scene.add(ground,stone)
+ if(ramps.length)scene.add(rampMesh(g,ramps,true))
  const [relief,sun]=bake(r,scene,size,28,.81)
  const roots=await new T.TextureLoader().loadAsync('cleared.png')
  roots.flipY=false
