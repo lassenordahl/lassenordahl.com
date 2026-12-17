@@ -86,6 +86,26 @@ export async function build(r,scene,g){
  vec3 rock=mix(vec3(.22,.28,.36),vec3(.58,.58,.57),bright);
  float amount=smoothstep(1.0819,2.6819,length(p.xz));
  base=mix(base,rock,amount*(1.-smoothstep(0.,.025,cover))*.86);
+ if(p.z < -30.56 && frost==0.){
+ float patchWeight=smoothstep(30.58,31.23,-p.z)*smoothstep(-37.8,-36.85,p.z)*(1.-smoothstep(2.50,3.35,abs(p.x-4.5)));
+ float exposed=1.-smoothstep(.001,.036,cover);
+ float along=p.x+.64*p.z;
+ float layer=p.y+.24*p.x-.22*p.z+.024*sin(8.*along)+.009*sin(21.*along);
+ float joint=along+.27*layer+.025*sin(17.*layer+along);
+ float grain=noise2(vec2(along*159.,layer*84.));
+ float plates=noise2(vec2(joint*5.,layer*10.+.24*grain));
+ float sheets=noise2(vec2(along*9.,layer*61.+1.3*grain));
+ float split=noise2(vec2(joint*12.+.19*sheets,layer*2.));
+ float fault=smoothstep(.67,.88,split+.09*(plates-.5));
+ float vein=smoothstep(.74,.92,noise2(vec2(4.*along,layer*24.+.25*grain)));
+ float face=dot(normalize(cross(dFdx(p),dFdy(p))),normalize(vec3(.90,.81,-.44)));
+ float sunlit=clamp(.12+.72*face-.63*hollow+.34*(plates-.5),0.,1.);
+ vec3 cliff=mix(vec3(.145,.21,.32),vec3(.62,.579,.528),sunlit);
+ cliff+=.12*(plates-.5)+.105*(sheets-.5)+.067*(grain-.5)-.125*fault-.086*vein;
+ float snowLight=smoothstep(-.52,.94,dot(normalize(n),normalize(vec3(.90,.81,-.44))));
+ vec3 powder=mix(vec3(.38,.56,.79),vec3(.994,.981,.945),snowLight*(1.-.38*hollow));
+ base=mix(base,mix(powder,cliff,exposed),patchWeight);
+ }
  if(frost>0.){
  float layer=p.y-.36*p.x+.016*sin(9.*p.z)+.009*sin(p.y*24.+p.x*6.);
  float along=p.z*.42-p.x*.91;

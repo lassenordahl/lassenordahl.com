@@ -1,3 +1,4 @@
+import {ledge} from './ledge.mjs'
 import {stands} from './trees.mjs'
 import * as T from 'three'
 import {axisStrip,tilesNear} from './tiles.mjs'
@@ -33,7 +34,7 @@ export function stream(axis,core,scene,material,groves,redraw,fail){
       g.setAttribute('shelter',zero)
       g.setIndex(new T.BufferAttribute(indices,1))
       g.computeVertexNormals()
-      const mesh=new T.Mesh(g,material)
+      const mesh=new T.Mesh(ledge(g),material)
       groves.set(key,stands(g))
       live.set(key,mesh)
       scene.add(mesh)
