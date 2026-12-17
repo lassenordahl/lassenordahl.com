@@ -89,6 +89,12 @@ export function incise(g,height){
   snow[i]=Math.max(snow[i],w*.05)
  }
  const mesh=new T.BufferGeometry()
+ // The chute is outside the pistes; its additional vertices remain ungraded.
+ if(g.attributes.groom){
+  const groom=new Float32Array(snow.length*4)
+  groom.set(g.attributes.groom.array)
+  mesh.setAttribute('groom',new T.BufferAttribute(groom,4))
+ }
  mesh.setAttribute('position',new T.Float32BufferAttribute(pos,3))
  mesh.setAttribute('snow',new T.Float32BufferAttribute(snow,1))
  mesh.setAttribute('glacier',new T.BufferAttribute(mask,1))

@@ -1,4 +1,5 @@
 import {incise} from './chute.mjs'
+import {gradeRuns} from './groom.mjs'
 import {shapeWindLip} from './wind-lip.mjs'
 import {settle,outcrops} from './benches.mjs'
 import * as T from 'three'
@@ -40,6 +41,7 @@ export async function build(r,scene,g){
  const routes=await fetch('routes.json').then(r=>r.json())
  shapeWindLip(g,h)
  settle(g,h,routes)
+ const runs=gradeRuns(g,h)
  for(const route of routes)for(const p of route)p.y=h(p.x,p.z)
  const {group,animate,chairs}=lifts(h,178,routes)
  const cabins=await fetch('huts.json').then(r=>r.json())
@@ -55,15 +57,18 @@ export async function build(r,scene,g){
  const {mesh,surface}=incise(g,h)
  const ground=new T.Mesh(mesh,new T.MeshBasicMaterial())
  const stone=new T.Mesh(outcrops(h,routes),ground.material)
+ stone.geometry.setAttribute('groom',new T.BufferAttribute(new Float32Array(stone.geometry.attributes.position.count*4),4))
  scene.add(ground,stone)
  const [relief,sun]=bake(r,scene,size,28,.81)
  const roots=await new T.TextureLoader().loadAsync('cleared.png')
  roots.flipY=false
  ground.material=new T.ShaderMaterial({
  uniforms:Object.fromEntries(Object.entries({occ,light,relief,sun,roots}).map(([k,value])=>[k,{value}])),
- vertexShader:`attribute float snow,glacier,shelter; varying float hollow; varying float frost;varying float cover;varying vec3 n,p;
- void main(){hollow=shelter;frost=glacier;cover=snow;n=normal;p=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);}`,
- fragmentShader:`varying float hollow;varying float frost;varying float cover;varying vec3 n,p;
+ vertexShader:`attribute vec4 groom; varying vec4 piste;
+ attribute float snow,glacier,shelter; varying float hollow; varying float frost;varying float cover;varying vec3 n,p;
+ void main(){piste=groom;hollow=shelter;frost=glacier;cover=snow;n=normal;p=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);}`,
+ fragmentShader:`varying vec4 piste;
+ varying float hollow;varying float frost;varying float cover;varying vec3 n,p;
  uniform sampler2D occ,relief,roots; uniform mat4 light,sun;
  float hash(vec2 a){return fract(sin(dot(a,vec2(37.51,71.17)))*4567.89);}
  float noise2(vec2 v){vec2 i=floor(v),u=smoothstep(0.,1.,fract(v));return mix(mix(hash(i),hash(i+vec2(1,0)),u.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),u.x),u.y);}
@@ -121,6 +126,21 @@ export async function build(r,scene,g){
  root*=1.-smoothstep(.01,.25,frost);
  }
  float fleck=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.00584))))-.5;
+ // Resolve individual ribs only up close; broader overlapping tiller passes
+ // survive at map scale. Neither is a second surface above the snow.
+ float footprint=fwidth(piste.x);
+ float managed=smoothstep(.02,.96,piste.z);
+ root*=1.-smoothstep(.0,.23,piste.z);
+ if(managed>0. && abs(piste.w-2.)>.25){
+  float pass=piste.x/.162+.023*sin(4.*piste.y);
+  float seam=1.-smoothstep(.012,.048+footprint*4.,abs(fract(pass+.5)-.5));
+  float lane=(hash(vec2(floor(pass),floor(piste.w+.5)))-.5)*.032;
+  float rib=cos(6.2831853*piste.x/.008)*(1.-smoothstep(.0015,.004,footprint));
+  float marks=(lane-.064*seam)*(1.-smoothstep(.015,.078,footprint))+.065*rib;
+  vec3 compact=mix(shade,vec3(.955,.976,.988),bright)+marks;
+  base=mix(base,compact,managed);
+  fleck*=1.-.7*managed;
+ }
  float sh=max(root,contact*.82);
  gl_FragColor=vec4(mix(base,vec3(.235,.38,.605),sh*(.55+.38*bright)*(1.+.44*fleck))+fleck*.031,1.);
  }`
@@ -129,5 +149,5 @@ export async function build(r,scene,g){
  const key=new T.DirectionalLight(0xfff3de,2.16)
  key.position.set(.9,.81,-.44)
  scene.add(new T.HemisphereLight(0xe0efff,0x9bb7d7,1.65),key,...assets.children.slice())
- return {surface,ground,animate}
+ return {surface,ground,runs,animate}
 }

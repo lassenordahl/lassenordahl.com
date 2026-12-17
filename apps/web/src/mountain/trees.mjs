@@ -1,10 +1,11 @@
 import {inIce} from './chute.mjs'
+import {onRun} from './groom.mjs'
 import * as T from 'three'
 import {spruceGeometry,spruceMaterial} from '../glade/sculpted.mjs'
-export async function forest(r,scene,height,stands){
+export async function forest(r,scene,height,stands,runs=[]){
  const sites=await fetch('clear.json').then(r=>r.json())
  for(const site of sites)site[1]=height(site[0],site[2])
- stands.set("core",sites.filter(([x,,z])=>!inIce(x,z)))
+ stands.set("core",sites.filter(([x,,z])=>!inIce(x,z)&&!onRun(runs,x,z,.13)))
  const mat=spruceMaterial()
  mat.fragmentShader=mat.fragmentShader.replace('vec3(-1.,.7,.18)','vec3(.90,.81,-.44)')
  const tree=new T.InstancedMesh(spruceGeometry(),mat,sites.length)
@@ -67,6 +68,7 @@ export function stands(g) {
  const bounds=new T.Box3().setFromBufferAttribute(p)
  for(let i=0;i<p.count;i++){
   const x=p.getX(i),z=p.getZ(i)
+  if(g.attributes.groom?.getZ(i)>0)continue
   if(x===bounds.max.x||z===bounds.max.z||n.getY(i)<.67||snow.getX(i)<.06)continue
   const patch=Math.sin(1.3*x+.5*z)+Math.cos(.95*z-.4*x)
   if(patch<.2)continue

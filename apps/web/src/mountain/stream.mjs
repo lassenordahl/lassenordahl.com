@@ -15,7 +15,7 @@ export function stream(axis,core,scene,material,groves,redraw,fail){
     worker.postMessage({key:tile.key,xs:axisStrip(axis,tile.i),zs:axisStrip(axis,tile.j)})
   }
   worker.onerror=fail
-  worker.onmessage=({data:{key,positions,snow,indices}})=>{
+  worker.onmessage=({data:{key,positions,snow,indices,groom}})=>{
     busy=false
     if(wanted.some(t=>t.key===key)){
       // Copy the frozen border verbatim, including its Float32 rounding.
@@ -29,6 +29,7 @@ export function stream(axis,core,scene,material,groves,redraw,fail){
       const g=new T.BufferGeometry()
       g.setAttribute('position',new T.BufferAttribute(positions,3))
       g.setAttribute('snow',new T.BufferAttribute(snow,1))
+      g.setAttribute('groom',new T.BufferAttribute(groom,4))
       const zero=new T.BufferAttribute(new Float32Array(snow.length),1)
       g.setAttribute('glacier',zero)
       g.setAttribute('shelter',zero)

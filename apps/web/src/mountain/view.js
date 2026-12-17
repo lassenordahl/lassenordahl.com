@@ -20,9 +20,9 @@ async function start(){
   const response=await fetch('./winter.bin')
   if(!response.ok)throw Error(response.status)
   const {geometry,axis}=unpack(await response.arrayBuffer())
-  const {surface,ground,animate}=await build(renderer,scene,geometry)
+  const {surface,ground,runs,animate}=await build(renderer,scene,geometry)
   const groves=new Map()
-  const trees=await forest(renderer,scene,surface,groves)
+  const trees=await forest(renderer,scene,surface,groves,runs)
   const height=railHeight(axis,surface)
 
   let frame=0,last=0,failed=false,idleTimer,idleFrame
