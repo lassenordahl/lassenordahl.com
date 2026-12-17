@@ -13,8 +13,8 @@ export const presets={
   Powder:[-13.17,-7.1,7],
 }
 
-export function landmark(name){
-  const [x,z,distance]=presets[name]
+export function landmark(name,views=presets){
+  const [x,z,distance]=views[name]
   return {radius:Math.hypot(x,z),angle:name==='Summit'?247*Math.PI/180:Math.atan2(x,z),distance}
 }
 
@@ -24,15 +24,15 @@ export function coordinates({radius,angle}){
 
 // Average a moving patch instead of chasing a single rock or a tile's origin.
 // Cubic B-spline weights give continuous velocity across sample boundaries.
-export function railHeight(axis,surface){
+export function railHeight(axis,surface,seed=178){
   const cache=new Map(),step=.45
-  let outer=winter()
+  let outer=winter(seed)
   function sample(i,j){
     const key=i+':'+j
     if(cache.has(key))return cache.get(key)
     if(cache.size>=1024){
       cache.clear()
-      outer=winter()
+      outer=winter(seed)
     }
     const x=i*step,z=j*step
     const inside=Math.min(x,z)>=axis[0]&&Math.max(x,z)<axis.at(-1)

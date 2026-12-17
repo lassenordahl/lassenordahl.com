@@ -120,6 +120,7 @@ export function shapeMoguls(mesh,runs,surface){
   if(!run)return surface
   const start=chooseStart(run,surface)
   if(start===undefined)return surface
+  mesh.userData.moguls=run.at(start+length/2)
   const {groom,normal}=mesh.attributes
   const inside=new Uint8Array(groom.count)
   for(let i=0;i<inside.length;i++){

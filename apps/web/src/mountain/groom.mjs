@@ -112,7 +112,7 @@ export function gradeRuns(g,h,runs=planRuns(h)){
 function district(h,i,j){
  const x=i*22,z=j*22,r=Math.hypot(x,z)
  if(Math.max(Math.abs(i),Math.abs(j))<2||(i===0&&j===-2))return []
- const seed=Math.imul(i,73856093)^Math.imul(j,19349663)
+ const seed=Math.imul(i,73856093)^Math.imul(j,19349663)^((h.seed??178)-178)
  if((seed>>>0)%5>2)return []
  const profiles=[]
  for(const side of [-1,1]){

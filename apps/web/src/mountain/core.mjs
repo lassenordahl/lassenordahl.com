@@ -1,10 +1,11 @@
 import * as T from 'three'
 
+export const gridSize=512
 // Seed 178: one shared X/Z axis, then heights and snow in row-major order.
 // Every cell has a fifth vertex at its center; keep the original four faces.
 export function unpack(buffer) {
   const data = new Float32Array(buffer)
-  const n = 512, cells = (n - 1) ** 2, vertices = n*n + cells
+  const n = gridSize, cells = (n - 1) ** 2, vertices = n*n + cells
   if (data.length !== n + 2*vertices) throw Error('Incomplete mountain')
   const axis = data.slice(0,n)
   const positions = new Float32Array(vertices*3)

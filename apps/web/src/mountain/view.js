@@ -1,7 +1,8 @@
 import * as T from 'three'
 import {unpack} from './core.mjs'
 import {build} from './world.mjs'
-import {forest} from './trees.mjs'
+import {parseSeed} from "./terrain.mjs"
+import {plantBatches} from './trees.mjs'
 import {stream} from './stream.mjs'
 import {aim,coordinates,landmark,presets,railHeight} from './rail.mjs'
 
@@ -17,14 +18,26 @@ async function start(){
   const renderer=new T.WebGLRenderer({canvas,antialias:true,alpha:true,premultipliedAlpha:false})
   const scene=new T.Scene(),camera=new T.PerspectiveCamera(32,1,.05,150)
   scene.background=new T.Color(0xceddef)
+  const seed=parseSeed(new URLSearchParams(location.search).get('seed'))
   const response=await fetch('./winter.bin')
   if(!response.ok)throw Error(response.status)
-  const {geometry,axis}=unpack(await response.arrayBuffer())
-  const {surface,ground,excluded,trees:sites,animate}=await build(renderer,scene,geometry)
-  const groves=new Map()
-  const trees=forest(ground.material,scene,surface,groves,excluded,sites)
-  const height=railHeight(axis,surface)
-
+  const core=await response.arrayBuffer()
+  const buffer=seed===178?core:await new Promise((resolve,reject)=>{
+    const worker=new Worker(new URL('./worker.mjs',import.meta.url),{type:'module'})
+    worker.onmessage=({data})=>{worker.terminate();resolve(data)}
+    worker.onerror=error=>{worker.terminate();reject(error)}
+    worker.postMessage({core,seed},[core])
+  })
+  const {geometry,axis}=unpack(buffer)
+  const {surface,ground,trees:sites,animate,landmarks}=await build(renderer,scene,geometry,seed)
+  const groves=new Map([['core',sites]])
+  const trees=plantBatches(scene,groves,sites.length)
+  const height=railHeight(axis,surface,seed)
+  const views={...presets}
+  if(seed!==178)for(const [name,p] of Object.entries(landmarks)){
+    if(p)views[name]=[p.x,p.z,presets[name][2]]
+    else delete views[name]
+  }
   let frame=0,last=0,failed=false,idleTimer,idleFrame
   function request(){
     clearTimeout(idleTimer)
@@ -34,7 +47,7 @@ async function start(){
   const ready=stream(axis,ground.geometry.attributes,scene,ground.material,groves,request,error=>{
     failed=true
     fail(error)
-  })
+  },seed)
   let current,goal
   const slider=$('#distance')
   function distance(d){
@@ -109,19 +122,19 @@ async function start(){
   }
   new ResizeObserver(resize).observe(canvas)
   resize()
-  for(const name of Object.keys(presets)){
+  for(const name of Object.keys(views)){
     const button=document.createElement('button')
     button.className='ld-chip'
     button.textContent=name
-    button.onclick=()=>select({...landmark(name),distance:goal.distance})
+    button.onclick=()=>select({...landmark(name,views),distance:goal.distance})
     $('nav').append(button)
   }
-  $('#reset').onclick=()=>select(landmark('Chute'))
+  $('#reset').onclick=()=>select(landmark('Chute',views))
   slider.oninput=()=>distance(slider.valueAsNumber)
   const params=new URLSearchParams(location.hash.slice(1))
   const radius=parseFloat(params.get('r')),angle=parseFloat(params.get('a')),d=parseFloat(params.get('d'))
   select(radius>=0&&radius<=100000&&Number.isFinite(angle)&&d>=3&&d<=14?
-    {radius,angle:angle%(2*Math.PI),distance:d}:landmark('Chute'))
+    {radius,angle:angle%(2*Math.PI),distance:d}:landmark('Chute',views))
 
   $('#copy').onclick=async()=>{
     const url=new URL(location.href)

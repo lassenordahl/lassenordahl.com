@@ -3,9 +3,10 @@ import {brush, ember, ink} from './pigment.mjs'
 
 // Clear release faces in the packed winter core. One fall line per group;
 // the wider middle row overlaps both outside rows by half a bay per end.
-export function guardGroups(heightAt,onRun=()=>false){
+export const originalGuards=[[-1.64,-2.85,'timber',178],[-4.24,-.12,'steel',181]]
+export function guardGroups(heightAt,onRun=()=>false,sites=originalGuards){
   const groups=[]
-  for(const [x,z,material,seed] of [[-1.64,-2.85,'timber',178],[-4.24,-.12,'steel',181]]){
+  for(const [x,z,material,seed] of sites){
     if(onRun(x,z,.65))continue
     const dx=heightAt(x-.25,z)-heightAt(x+.25,z)
     const dz=heightAt(x,z-.25)-heightAt(x,z+.25)

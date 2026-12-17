@@ -86,9 +86,9 @@ export function rampSites(g,trees,blocked=()=>false,core=false){
  return sites
 }
 
-export function coreRamps(g,trees,routes,cabins,blocked=()=>false){
- const obstacles=[...routes.flat(),...cabins.map(([x,z])=>({x,z})),winterLip,{x:-1.64,z:-2.85},{x:-4.24,z:-.12}]
- return rampSites(g,trees,(x,z)=>inIce(x,z)||blocked(x,z)||obstacles.some(p=>(x-p.x)**2+(z-p.z)**2<.64),true)
+export function coreRamps(g,trees,routes,cabins,blocked=()=>false,{lip=winterLip,chute,guards=[[-1.64,-2.85],[-4.24,-.12]]}={}){
+ const obstacles=[...routes.flat(),...cabins.map(([x,z])=>({x,z})),lip,...guards.map(([x,z])=>({x,z}))]
+ return rampSites(g,trees,(x,z)=>inIce(x,z,chute)||blocked(x,z)||obstacles.some(p=>(x-p.x)**2+(z-p.z)**2<.64),true)
 }
 
 // Paint directly into the deck UVs, not a separate decal above the snow.

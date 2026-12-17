@@ -153,23 +153,16 @@ export function treeSite(x,y,z,original,yaw,light,dx,dz){
  return {x,y,z,h,yaw,light,dx,dz,form,width,sink}
 }
 
-export function plantCore(sites,height,excluded){
+export function plantCore(sites,height,excluded,chute){
  const result=[]
  for(const [x,,z,h,yaw,light] of sites){
-  if(inIce(x,z)||excluded?.(x,z,.14))continue
+  if(inIce(x,z,chute)||excluded?.(x,z,.14))continue
   const d=.12*h
   const dx=(height(x+d,z)-height(x-d,z))/(2*d)
   const dz=(height(x,z+d)-height(x,z-d))/(2*d)
   result.push(treeSite(x,height(x,z),z,h,yaw,light,dx,dz))
  }
  return result
-}
-
-export function forest(material,scene,height,groves,excluded,sites){
- const core=plantCore(sites,height,excluded)
- groves.set('core',core)
- material.uniforms.roots.value=contacts(core)
- return plantBatches(scene,groves,sites.length)
 }
 
 export function plantBatches(scene,groves,capacity){

@@ -198,6 +198,7 @@ function extendSurface(g, original, fbm) {
     const site=siteAt(b,i*(b+1));
     if(!landmarks.has(site.id))landmarks.set(site.id,site);
   }
+  surface.seed=g.seed;
   surface.sites=types.map(([id])=>landmarks.get(id));
   return surface;
 }
@@ -488,11 +489,11 @@ function snowSurface(grade, noise, fbm, mode) {
     return {bed,depth,tone};
   }
   const surface=(x,z)=>{const {bed,depth}=layers(x,z);return bed+depth};
-  return Object.assign(surface,grade,{grade,layers,rock,powderWeight});
+  return Object.assign(surface,grade,{grade,layers,rawLayers,rock,powderWeight});
 }
 
-export function winter() {
-  const g = {"persp": 1, "flat": 1, "wire": 0, "base": 1, "shadows": 1, "yaw": 67, "pitch": 55.7, "zoom": 22, "fov": 32, "targetY": 0.6, "height": 4.81, "radius": 3.49, "sharp": 1.34, "rough": 0.46, "scale": 0.6, "octaves": 5, "seed": 178, "terraces": 0, "size": 9, "baseDepth": 1.25, "res": 105, "az": 116, "el": 3, "sun": 3, "amb": 0.61, "soft": 1.5, "bg": 0.31, "pixel": 1}
+export function winter(worldSeed = 178) {
+  const g = {"persp": 1, "flat": 1, "wire": 0, "base": 1, "shadows": 1, "yaw": 67, "pitch": 55.7, "zoom": 22, "fov": 32, "targetY": 0.6, "height": 4.81, "radius": 3.49, "sharp": 1.34, "rough": 0.46, "scale": 0.6, "octaves": 5, "seed": worldSeed, "terraces": 0, "size": 9, "baseDepth": 1.25, "res": 105, "az": 116, "el": 3, "sun": 3, "amb": 0.61, "soft": 1.5, "bg": 0.31, "pixel": 1}
   const seed = g.seed | 0;
   const h32 = (i, j, o) => { let h = Math.imul(i, 374761393) + Math.imul(j, 668265263) + Math.imul(seed * 31 + o, 2246822519) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
   const noise = (x, y, o) => { const i = Math.floor(x), j = Math.floor(y), fx = x - i, fy = y - j, u = fx * fx * (3 - 2 * fx), v = fy * fy * (3 - 2 * fy);

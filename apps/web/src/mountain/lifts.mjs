@@ -2,13 +2,13 @@ import { brush, paintRoof, ink, ember } from "./pigment.mjs";
 import * as T from "three";
 
 const gauge = 0.088; // half spacing; one metre is about .03 scene units
-const top = (route, i) => route[i].y + (i === 0 || i === route.length - 1 ? 0.215 : 0.47);
+const top = (route, i) => route[i].y + (route[i].extension ?? 0) + (i === 0 || i === route.length - 1 ? 0.215 : 0.47);
 function cable(route, i, t) {
   return top(route, i) * (1 - t) + top(route, i + 1) * t - 0.028 * 4 * t * (1 - t);
 }
 
 // Search only two separated sectors of the visible face, not every spine.
-export function planRoutes(heightAt, seed = 178) {
+export function planRoutes(heightAt, seed = 178, blocked = () => false) {
   const random = () => (seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 4294967296;
   const routes = [];
   for (const side of [-1, 1]) {
@@ -52,17 +52,10 @@ export function planRoutes(heightAt, seed = 178) {
         }
       }
       if (!(score > best)) continue;
-      let clear = true;
-      for (let i = 0; i < spans && clear; i++)
-        for (let k = 0; k <= 48; k++) {
-          const t = k / 48,
-            s = step * (i + t);
-          if (!(cable(route, i, t) - Math.max(h(s, -gauge), h(s, gauge)) > 0.109)) {
-            clear = false;
-            break;
-          }
-        }
-      if (clear) {
+      if (route.some(({ x, z }) => blocked(x, z, step / 2 + 0.3))) continue;
+      const extension = requiredExtension(route, heightAt);
+      score -= 3 * extension;
+      if (extension < 0.15 && score > best) {
         best = score;
         winner = route;
       }
@@ -109,6 +102,38 @@ function circuit(route, length) {
 }
 
 // Bake the repeated parts in route-local coordinates into a single draw call.
+// The rope stays level through the station, unlike the chord between
+// supports. Survey the swept seat width on the actual cable after settling.
+function requiredExtension(route, heightAt) {
+  const first = route[0], last = route.at(-1);
+  const length = Math.hypot(last.x - first.x, last.z - first.z);
+  const u = (last.x - first.x) / length, v = (last.z - first.z) / length;
+  const path = circuit(route, length);
+  let extension = 0;
+  for (let i = 1; i < path.length; i++) {
+    const a = path[i - 1], b = path[i];
+    const count = Math.ceil((b.d - a.d) / 0.02);
+    for (let j = 0; j < count; j++) {
+      const t = j / count;
+      const y = a.y + t * (b.y - a.y);
+      for (const offset of [-0.055, 0, 0.055]) {
+        const x = a.x + t * (b.x - a.x) + offset;
+        const z = a.z + t * (b.z - a.z);
+        const ground = heightAt(first.x + z * u + x * v, first.z + z * v - x * u);
+        extension = Math.max(extension, ground + 0.15 - y);
+      }
+    }
+  }
+  return extension;
+}
+
+export function fitSupports(routes, heightAt) {
+  for (const route of routes) {
+    const extension = requiredExtension(route, heightAt);
+    for (const p of route) p.extension = extension;
+  }
+}
+
 function lineMesh(route, heightAt, accent) {
   const positions = [],
     colors = [],
@@ -258,9 +283,9 @@ function lineMesh(route, heightAt, accent) {
     paintRoof(roof, wash, 0.79, 1.06, 1, 0.655, 0.52, 0.9 * v + 0.44 * u);
   }
 
-  function tower(z, y) {
+  function tower(z, y, extension = 0) {
     y += 0.094;
-    mark([0, y - 0.6, z], [0, y + 0.083, z], X, 0.021, 0.019, iron);
+    mark([0, y - 0.6 - extension, z], [0, y + 0.083, z], X, 0.021, 0.019, iron);
     mark([-0.009, y - 0.425, z + 0.012], [0.001, y + 0.04, z + 0.012], X, 0.01, 0.008, 0x587398);
     for (const side of [-1, 1]) {
       mark(
@@ -291,7 +316,7 @@ function lineMesh(route, heightAt, accent) {
         0.46,
       );
     }
-    mark([0, y - 0.55, z], [0, y - 0.448, z], X, 0.034, 0.031, 0x53678a);
+    mark([0, y - 0.55 - extension, z], [0, y - 0.448, z], X, 0.034, 0.031, 0x53678a);
     mark([0, y - 0.468, z], [0, y - 0.38, z], X, 0.025, 0.024, accent);
     mark([-0.135, y + 0.04, z], [0.135, y + 0.04, z], Y, 0.016, 0.018, iron);
     mark([-0.129, y + 0.054, z], [0.129, y + 0.058, z], Y, 0.009, 0.018, 0xe6ecf2);
@@ -313,7 +338,7 @@ function lineMesh(route, heightAt, accent) {
     v = (last.z - first.z) / length;
   terminal(0, top(route, 0), -1);
   terminal(length, top(route, route.length - 1), 1);
-  for (let i = 1; i < route.length - 1; i++) tower(i * step, top(route, i));
+  for (let i = 1; i < route.length - 1; i++) tower(i * step, top(route, i), route[i].extension);
 
   const path = circuit(route, length);
   footings(0, top(route, 0), -1);

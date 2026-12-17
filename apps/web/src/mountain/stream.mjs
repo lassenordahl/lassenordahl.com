@@ -4,7 +4,7 @@ import {stands,contacts} from './trees.mjs'
 import * as T from 'three'
 import {axisStrip,tilesNear} from './tiles.mjs'
 
-export function stream(axis,core,scene,material,groves,redraw,fail){
+export function stream(axis,core,scene,material,groves,redraw,fail,seed=178){
   const worker=new Worker(new URL('./worker.mjs',import.meta.url),{type:'module'})
   const live=new Map()
   let wanted=[],busy=false
@@ -29,7 +29,7 @@ export function stream(axis,core,scene,material,groves,redraw,fail){
     const tile=wanted.find(t=>!live.has(t.key))
     if(!tile)return
     busy=true
-    worker.postMessage({key:tile.key,xs:axisStrip(axis,tile.i),zs:axisStrip(axis,tile.j)})
+    worker.postMessage({key:tile.key,seed,xs:axisStrip(axis,tile.i),zs:axisStrip(axis,tile.j)})
   }
   worker.onerror=fail
   worker.onmessage=({data:{key,positions,snow,indices,groom}})=>{
