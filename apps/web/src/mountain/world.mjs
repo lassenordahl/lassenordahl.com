@@ -64,8 +64,7 @@ export async function build(r,scene,g){
  scene.add(ground,stone)
  if(ramps.length)scene.add(rampMesh(g,ramps,true))
  const [relief,sun]=bake(r,scene,size,28,.81)
- const roots=await new T.TextureLoader().loadAsync('cleared.png')
- roots.flipY=false
+ const roots=null // Filled from the final forest after route exclusions.
  ground.material=new T.ShaderMaterial({
  uniforms:Object.fromEntries(Object.entries({occ,light,relief,sun,roots}).map(([k,value])=>[k,{value}])),
  vertexShader:`attribute vec4 groom; varying vec4 piste;
