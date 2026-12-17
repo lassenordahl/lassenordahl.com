@@ -1,6 +1,10 @@
 import {coreRamps,rampMesh} from './ramps.mjs'
 import {incise} from './chute.mjs'
-import {gradeRuns} from './groom.mjs'
+import {gradeCatwalks} from './catwalks.mjs'
+import {shapeMoguls} from './moguls.mjs'
+import {raceCourse,racePaint} from './race.mjs'
+import {snowcat} from './snowcat.mjs'
+import {gradeRuns,onRun} from './groom.mjs'
 import {shapeWindLip} from './wind-lip.mjs'
 import {settle,outcrops} from './benches.mjs'
 import * as T from 'three'
@@ -43,21 +47,25 @@ export async function build(r,scene,g){
  shapeWindLip(g,h)
  settle(g,h,routes)
  const runs=gradeRuns(g,h)
- for(const route of routes)for(const p of route)p.y=h(p.x,p.z)
- const {group,animate,chairs}=lifts(h,178,routes)
+ const managed=runs.concat(gradeCatwalks(g,h,runs))
+ const excluded=(x,z,pad)=>onRun(managed,x,z,pad)
+ const {mesh,surface:carved}=incise(g,h)
+ const surface=shapeMoguls(mesh,runs,carved)
+ for(const route of routes)for(const p of route)p.y=surface(p.x,p.z)
+ const {group,animate,chairs}=lifts(surface,178,routes)
  const cabins=await fetch('huts.json').then(r=>r.json())
  const assets=new T.Scene()
  assets.add(group)
- assets.add(...guardGroups(h))
- for(const [x,z,yaw,seed] of cabins)assets.add(cabin(h,x,z,yaw,seed))
+ assets.add(...guardGroups(surface,excluded),snowcat(surface,runs))
+ for(const run of runs.slice(0,2))assets.add(raceCourse(surface,run))
+ for(const [x,z,yaw,seed] of cabins)assets.add(cabin(surface,x,z,yaw,seed))
  const trees=await fetch('clear.json').then(r=>r.json())
- const ramps=coreRamps(g,trees,routes,cabins)
+ const ramps=coreRamps(g,trees,routes,cabins,(x,z)=>excluded(x,z,.22))
  const size=Math.min(r.capabilities.maxTextureSize,2048)
  // Only fixed structures belong in the baked shadow map.
  chairs.forEach(seat=>seat.visible=false)
  const [occ,light]=bake(r,assets,size,13,2.2)
  chairs.forEach(seat=>seat.visible=true)
- const {mesh,surface}=incise(g,h)
  const ground=new T.Mesh(mesh,new T.MeshBasicMaterial())
  const stone=new T.Mesh(outcrops(h,routes),ground.material)
  stone.geometry.setAttribute('groom',new T.BufferAttribute(new Float32Array(stone.geometry.attributes.position.count*4),4))
@@ -75,6 +83,7 @@ export async function build(r,scene,g){
  uniform sampler2D occ,relief,roots; uniform mat4 light,sun;
  float hash(vec2 a){return fract(sin(dot(a,vec2(37.51,71.17)))*4567.89);}
  float noise2(vec2 v){vec2 i=floor(v),u=smoothstep(0.,1.,fract(v));return mix(mix(hash(i),hash(i+vec2(1,0)),u.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),u.x),u.y);}
+ ${racePaint(runs,surface)}
  void main(){
  vec3 a=(light*vec4(p,1.)).xyz*.5+.5;
  vec3 b=(sun*vec4(p,1.)).xyz*.5+.5;
@@ -144,6 +153,7 @@ export async function build(r,scene,g){
   base=mix(base,compact,managed);
   fleck*=1.-.7*managed;
  }
+ base=raceDye(base,piste);
  float sh=max(root,contact*.82);
  gl_FragColor=vec4(mix(base,vec3(.235,.38,.605),sh*(.55+.38*bright)*(1.+.44*fleck))+fleck*.031,1.);
  }`
@@ -152,5 +162,5 @@ export async function build(r,scene,g){
  const key=new T.DirectionalLight(0xfff3de,2.16)
  key.position.set(.9,.81,-.44)
  scene.add(new T.HemisphereLight(0xe0efff,0x9bb7d7,1.65),key,...assets.children.slice())
- return {surface,ground,runs,animate}
+ return {surface,ground,excluded,trees,animate}
 }

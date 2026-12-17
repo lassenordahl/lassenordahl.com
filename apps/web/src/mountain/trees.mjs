@@ -1,5 +1,4 @@
 import {inIce} from './chute.mjs'
-import {onRun} from './groom.mjs'
 import * as T from 'three'
 import {larchGeometry} from './larch.mjs'
 import {stonePineGeometry} from './stone-pine.mjs'
@@ -166,8 +165,7 @@ export function plantCore(sites,height,excluded){
  return result
 }
 
-export async function forest(material,scene,height,groves,excluded){
- const sites=await fetch('clear.json').then(r=>r.json())
+export function forest(material,scene,height,groves,excluded,sites){
  const core=plantCore(sites,height,excluded)
  groves.set('core',core)
  material.uniforms.roots.value=contacts(core)

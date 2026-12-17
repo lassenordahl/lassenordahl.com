@@ -39,7 +39,10 @@ export function stream(axis,core,scene,material,groves,redraw,fail){
       const mesh=new T.Mesh(ledge(g),material)
       const trees=stands(g)
       groves.set(key,trees)
-      const ramps=rampSites(g,trees,(x,z)=>z<-30&&z>-39&&Math.abs(x-4.5)<4)
+      const packed=[]
+      for(let i=0;i<snow.length;i++)if(groom[4*i+2]>0)packed.push([positions[i*3],positions[i*3+2]])
+      const ramps=rampSites(g,trees.map(({x,y,z,h})=>[x,y,z,h]),(x,z)=>
+        (z<-30&&z>-39&&Math.abs(x-4.5)<4)||packed.some(([u,v])=>(u-x)**2+(v-z)**2<.09))
       if(ramps.length)mesh.add(rampMesh(g,ramps))
       live.set(key,mesh)
       scene.add(mesh)
