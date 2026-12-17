@@ -2,7 +2,7 @@ import { brush, paintRoof, ink, ember } from "./pigment.mjs";
 import * as T from "three";
 
 const gauge = 0.088; // half spacing; one metre is about .03 scene units
-const top = (route, i) => route[i].y + (i === 0 || i === route.length - 1 ? 0.165 : 0.44);
+const top = (route, i) => route[i].y + (i === 0 || i === route.length - 1 ? 0.215 : 0.47);
 function cable(route, i, t) {
   return top(route, i) * (1 - t) + top(route, i + 1) * t - 0.028 * 4 * t * (1 - t);
 }
@@ -75,6 +75,39 @@ export function planRoutes(heightAt, seed = 178) {
 const iron = 0x273454;
 const up = new T.Vector3(0, 1, 0);
 
+// Arc length, not horizontal distance, sets the speed of the haul rope.
+// The last point is the first grip again, with one complete turn of yaw.
+function circuit(route, length) {
+  const points = [];
+  function add(x, y, z, yaw) {
+    const last = points.at(-1);
+    const d = last ? last.d + Math.hypot(x - last.x, y - last.y, z - last.z) : 0;
+    points.push({ x, y, z, yaw, d });
+  }
+  const step = length / (route.length - 1);
+  const line = [{ z: 0, y: top(route, 0) }];
+  for (let i = 0; i < route.length - 1; i++) {
+    // Hold the rope level through the opening, then climb outside the eave.
+    const a = i * step + (i === 0 ? 0.215 : 0);
+    const b = (i + 1) * step - (i === route.length - 2 ? 0.215 : 0);
+    if (i === 0) line.push({ z: a, y: top(route, 0) });
+    for (let j = 1; j <= 8; j++) line.push({ z: a + ((b - a) * j) / 8, y: cable(route, i, j / 8) });
+  }
+  line.push({ z: length, y: top(route, route.length - 1) });
+  for (const sign of [1, -1]) {
+    const yaw = sign === 1 ? 0 : -Math.PI;
+    for (const { y, z } of line) add(sign * gauge, y, z, yaw);
+    const end = line.at(-1);
+    for (let j = 1; j < 24; j++) {
+      const turn = (Math.PI * j) / 24;
+      add(sign * gauge * Math.cos(turn), end.y, end.z + sign * gauge * Math.sin(turn), yaw - turn);
+    }
+    line.reverse();
+  }
+  add(gauge, line[0].y, 0, -2 * Math.PI);
+  return points;
+}
+
 // Bake the repeated parts in route-local coordinates into a single draw call.
 function lineMesh(route, heightAt, accent) {
   const positions = [],
@@ -119,13 +152,13 @@ function lineMesh(route, heightAt, accent) {
   function footings(z, y, out) {
     for (const side of [-1, 1])
       for (const offset of [-0.115, 0.115]) {
-        const x = 0.142 * side,
-          s = z + 0.04 * out + offset;
+        const x = 0.179 * side,
+          s = z + 0.035 * out + offset;
         const base = heightAt(first.x + s * u + x * v, first.z + s * v - x * u);
-        mark([x, base - 0.036, s], [x, y + 0.046, s], X, 0.019, 0.019, choose(ink));
+        mark([x, base - 0.036, s], [x, y + 0.084, s], X, 0.019, 0.019, choose(ink));
         mark(
           [x + 0.015 * side, base - 0.006, s],
-          [x + 0.015 * side, y + 0.01, s],
+          [x + 0.015 * side, y + 0.063, s],
           Z,
           0.013,
           0.005,
@@ -133,19 +166,20 @@ function lineMesh(route, heightAt, accent) {
           0.56,
         );
         mark([x, base - 0.025, s], [x, base + 0.023, s], Z, 0.023, 0.022, 0x516b94);
-        mark([x, y - 0.067, s], [x, y + 0.034, s - 0.08 * Math.sign(offset)], X, 0.01, 0.01, 0x60282b);
+        mark([x, y - 0.067, s], [x, y + 0.077, s - 0.08 * Math.sign(offset)], X, 0.01, 0.01, 0x60282b);
       }
   }
   function terminal(z, y, out) {
-    mark([0, y - 0.24, z], [0, y + 0.041, z], X, 0.035, 0.032, iron);
-    mark([-0.023, y - 0.168, z], [0, y - 0.01, z], Z, 0.016, 0.011, 0x576b91);
-    rod(iron, gauge, [0, y - 0.012, z], [0, y + 0.012, z]);
+    // Suspend the bullwheel from above. No central shaft or crossbar in the return.
+    rod(iron, gauge - 0.012, [0, y + 0.017, z], [0, y + 0.047, z]);
+    rod(iron, 0.024, [0, y + 0.04, z], [0, y + 0.085, z]);
+    y += 0.062;
     const mid = z + 0.04 * out;
     for (const side of [-1, 1])
       for (const end of [false, true]) {
         const at = (a, b, c = 0) =>
-          end ? [a, y + b, mid + side * (0.148 + c)] : [side * (0.13 + c), y + b, mid + a];
-        const span = end ? 0.145 : 0.16;
+          end ? [a, y + b, mid + side * (0.148 + c)] : [side * (0.155 + c), y + b, mid + a];
+        const span = end ? 0.168 : 0.16;
         const across = end ? X : Z;
         for (let i = 0; i < 5; i++) {
           const t = 0.019 + i * 0.023;
@@ -194,14 +228,7 @@ function lineMesh(route, heightAt, accent) {
             0.009,
             choose(ink),
           );
-          mark(
-            at(center - 0.029, 0.083, 0.03),
-            at(center + 0.03, 0.084, 0.03),
-            Y,
-            0.014,
-            0.004,
-            0x405474,
-          );
+          mark(at(center - 0.029, 0.083, 0.03), at(center + 0.03, 0.084, 0.03), Y, 0.014, 0.004, 0x405474);
           mark(
             at(center - 0.024, 0.09, 0.034),
             at(center + 0.014, 0.088, 0.034),
@@ -222,24 +249,18 @@ function lineMesh(route, heightAt, accent) {
             choose(ink),
           );
         }
-        mark(
-          at(-span - 0.02, 0.008, 0.011),
-          at(span + 0.018, 0.009, 0.012),
-          Y,
-          0.014,
-          0.018,
-          choose(ink),
-        );
+        mark(at(-span - 0.02, 0.008, 0.011), at(span + 0.018, 0.009, 0.012), Y, 0.014, 0.018, choose(ink));
         mark(at(-span - 0.01, 0.109, 0.018), at(span + 0.01, 0.112, 0.016), Y, 0.015, 0.016, 0x79352a);
       }
     const roof = brush(jitter, positions, colors, indices, (p) =>
-      positions.push(0.224 * p.x, y + 0.183 + 0.186 * (p.y - 1), mid + 0.19 * p.z),
+      positions.push(0.255 * p.x, y + 0.183 + 0.186 * (p.y - 1), mid + 0.19 * p.z),
     );
     paintRoof(roof, wash, 0.79, 1.06, 1, 0.655, 0.52, 0.9 * v + 0.44 * u);
   }
 
   function tower(z, y) {
-    mark([0, y - 0.506, z], [0, y + 0.083, z], X, 0.021, 0.019, iron);
+    y += 0.094;
+    mark([0, y - 0.6, z], [0, y + 0.083, z], X, 0.021, 0.019, iron);
     mark([-0.009, y - 0.425, z + 0.012], [0.001, y + 0.04, z + 0.012], X, 0.01, 0.008, 0x587398);
     for (const side of [-1, 1]) {
       mark(
@@ -270,33 +291,19 @@ function lineMesh(route, heightAt, accent) {
         0.46,
       );
     }
-    mark([0, y - 0.47, z], [0, y - 0.378, z], X, 0.034, 0.031, 0x53678a);
-    mark([0, y - 0.398, z], [0, y - 0.31, z], X, 0.025, 0.024, accent);
+    mark([0, y - 0.55, z], [0, y - 0.448, z], X, 0.034, 0.031, 0x53678a);
+    mark([0, y - 0.468, z], [0, y - 0.38, z], X, 0.025, 0.024, accent);
     mark([-0.135, y + 0.04, z], [0.135, y + 0.04, z], Y, 0.016, 0.018, iron);
     mark([-0.129, y + 0.054, z], [0.129, y + 0.058, z], Y, 0.009, 0.018, 0xe6ecf2);
     for (const x of [-gauge, gauge]) {
-      mark([0, y - 0.067, z], [x, y + 0.055, z], Z, 0.008, 0.007, iron);
-      mark([x, y - 0.008, z], [x, y + 0.053, z], X, 0.011, 0.013, 0x526b90);
-      mark([x, y + 0.01, z - 0.061], [x, y + 0.008, z + 0.061], X, 0.017, 0.014, iron);
-      mark([x, y + 0.018, z - 0.055], [x, y + 0.023, z + 0.046], X, 0.012, 0.008, 0x91aedc);
+      mark([0, y - 0.025, z], [x, y + 0.055, z], Z, 0.008, 0.007, iron);
+      const side = Math.sign(x);
+      const arm = x - side * 0.026;
+      mark([arm, y - 0.097, z], [arm, y + 0.053, z], X, 0.008, 0.009, 0x526b90);
+      // Inboard guide wheels leave the underside of the haul rope open.
+      rod(iron, 0.012, [arm, y - 0.087, z], [x - side * 0.012, y - 0.087, z]);
+      rod(0x91aedc, 0.009, [arm - side * 0.004, y - 0.087, z], [arm, y - 0.087, z]);
     }
-  }
-  function chair(x, y, z, dir) {
-    const bar = (dy, dz, width, depth, color) =>
-      mark([x - 0.051, y + dy, z + dir * dz], [x + 0.051, y + dy, z + dir * dz], Y, width, depth, color);
-    mark([x, y, z - 0.02], [x, y, z + 0.02], X, 0.008, 0.007, iron);
-    mark([x, y + 0.006, z], [x, y - 0.056, z], X, 0.005, 0.005, iron);
-    bar(-0.047, 0, 0.004, 0.004, iron);
-    for (const edge of [x - 0.042, x + 0.042]) {
-      mark([edge, y - 0.043, z], [edge, y - 0.099, z], X, 0.004, 0.004, iron);
-      mark([edge, y - 0.076, z - 0.022], [edge, y - 0.078, z + 0.023], X, 0.004, 0.004, iron);
-    }
-    bar(-0.093, 0, 0.006, 0.022, choose(ink));
-    bar(-0.087, 0, 0.004, 0.018, choose(ember));
-    bar(-0.079, -0.016, 0.018, 0.007, choose(ink));
-    bar(-0.078, -0.021, 0.011, 0.006, choose(ember));
-    bar(-0.078, -0.012, 0.01, 0.005, 0xb85933);
-    bar(-0.068, -0.02, 0.003, 0.006, 0xffedc1);
   }
   const first = route[0],
     last = route.at(-1);
@@ -304,44 +311,24 @@ function lineMesh(route, heightAt, accent) {
   const step = length / (route.length - 1);
   const u = (last.x - first.x) / length,
     v = (last.z - first.z) / length;
-  function seatFits(x, y, z) {
-    for (const w of [x - 0.048, x, x + 0.048])
-      for (const s of [z - 0.02, z, z + 0.02]) {
-        const ground = heightAt(first.x + s * u + w * v, first.z + s * v - w * u);
-        if (!(y - ground > 0.15)) return false;
-      }
-    return true;
-  }
   terminal(0, top(route, 0), -1);
   terminal(length, top(route, route.length - 1), 1);
   for (let i = 1; i < route.length - 1; i++) tower(i * step, top(route, i));
 
-  // Evaluate the hangers on the actual piecewise linear rope, not the parabola.
-  const divisions = 8;
-  for (const dir of [-1, 1]) {
-    const x = dir * gauge;
-    let next = dir === 1 ? 0.39 : 0.65;
-    for (let i = 0; i < route.length - 1; i++)
-      for (let j = 0; j < divisions; j++) {
-        const a = (i + j / divisions) * step,
-          b = (i + (j + 1) / divisions) * step;
-        const low = cable(route, i, j / divisions),
-          high = cable(route, i, (j + 1) / divisions);
-        // Keep the continuous rope core underneath the tapered ink strokes.
-        rod(iron, 0.004, [x, low, a], [x, high, b]);
-        mark([x, low, a], [x, high, b], X, 0.005, 0.005, 0x303955, 0.32);
-        mark([x, low + 0.003, a], [x, high + 0.003, b], X, 0.002, 0.002, 0x546687, 0.79);
-        if (next >= a && next < b && next < length - 0.3) {
-          const y = low + ((high - low) * (next - a)) / (b - a);
-          if (seatFits(x, y, next)) chair(x, y, next, dir);
-          next += 0.67;
-        }
-      }
-  }
-  const geometry = new T.BufferGeometry();
-  geometry.userData.platformStart = positions.length / 3;
+  const path = circuit(route, length);
   footings(0, top(route, 0), -1);
   footings(length, top(route, route.length - 1), 1);
+  const solidCount = indices.length;
+  for (let i = 1; i < path.length; i++) {
+    const a = path[i - 1],
+      b = path[i];
+    const start = [a.x, a.y, a.z],
+      end = [b.x, b.y, b.z];
+    rod(iron, 0.004, start, end);
+    mark(start, end, Y, 0.005, 0.005, 0x303955, 0.32);
+  }
+  const geometry = new T.BufferGeometry();
+  geometry.userData.solidCount = solidCount;
   geometry.setAttribute("position", new T.Float32BufferAttribute(positions, 3));
   geometry.setAttribute("color", new T.Float32BufferAttribute(colors, 3));
   geometry.setIndex(indices);
@@ -353,17 +340,88 @@ function lineMesh(route, heightAt, accent) {
   mesh.castShadow = mesh.receiveShadow = true;
   mesh.position.set(first.x, 0, first.z);
   mesh.rotation.y = Math.atan2(last.x - first.x, last.z - first.z);
-  return mesh;
+  return { mesh, path, chair: chairGeometry(jitter, choose) };
+}
+
+function chairGeometry(jitter, choose) {
+  const positions = [],
+    colors = [],
+    indices = [];
+  const mark = brush(jitter, positions, colors, indices);
+  const X = [1, 0, 0],
+    Y = [0, 1, 0];
+
+  const bar = (dy, dz, width, depth, color) =>
+    mark([-0.051, dy, dz], [0.051, dy, dz], Y, width, depth, color);
+  mark([0, 0, -0.009], [0, 0, 0.009], X, 0.008, 0.007, iron);
+  mark([0, 0.006, 0], [0, -0.056, 0], X, 0.005, 0.005, iron);
+  bar(-0.047, 0, 0.004, 0.004, iron);
+  for (const edge of [-0.042, 0.042]) {
+    mark([edge, -0.043, 0], [edge, -0.099, 0], X, 0.004, 0.004, iron);
+    mark([edge, -0.076, -0.022], [edge, -0.078, 0.023], X, 0.004, 0.004, iron);
+  }
+  bar(-0.093, 0, 0.006, 0.022, choose(ink));
+  bar(-0.087, 0, 0.004, 0.018, choose(ember));
+  bar(-0.079, -0.016, 0.018, 0.007, choose(ink));
+  bar(-0.078, -0.021, 0.011, 0.006, choose(ember));
+  bar(-0.078, -0.012, 0.01, 0.005, 0xb85933);
+  bar(-0.068, -0.02, 0.003, 0.006, 0xffedc1);
+  const g = new T.BufferGeometry();
+  g.setAttribute("position", new T.Float32BufferAttribute(positions, 3));
+  g.setAttribute("color", new T.Float32BufferAttribute(colors, 3));
+  g.setIndex(indices);
+  return g;
+}
+
+function carriers({ mesh, path, chair }) {
+  const length = path.at(-1).d;
+  const speed = 0.133;
+  const count = Math.round(length / 0.72);
+  const seats = new T.InstancedMesh(chair, mesh.material, count);
+  seats.name = "Chairs";
+  seats.userData.period = length / speed;
+  seats.instanceMatrix.setUsage(T.DynamicDrawUsage);
+  mesh.geometry.computeBoundingSphere();
+  seats.boundingSphere = mesh.geometry.boundingSphere.clone();
+  seats.boundingSphere.radius += 0.15;
+  mesh.add(seats);
+  const pose = new T.Matrix4();
+  return (seconds) => {
+    for (let i = 0; i < count; i++) {
+      const d = (seconds * speed + (i * length) / count) % length;
+      let lo = 0,
+        hi = path.length - 1;
+      while (hi - lo > 1) {
+        const mid = (lo + hi) >> 1;
+        if (path[mid].d <= d) lo = mid;
+        else hi = mid;
+      }
+      const a = path[lo],
+        b = path[hi],
+        t = (d - a.d) / (b.d - a.d);
+      pose.makeRotationY(a.yaw + t * (b.yaw - a.yaw));
+      pose.setPosition(a.x + t * (b.x - a.x), a.y + t * (b.y - a.y), a.z + t * (b.z - a.z));
+      seats.setMatrixAt(i, pose);
+    }
+    seats.instanceMatrix.needsUpdate = true;
+  };
 }
 
 export function lifts(heightAt, seed = 178, fixed) {
   const routes = fixed ?? planRoutes(heightAt, seed);
   const group = new T.Group();
-  routes.forEach((route, i) => group.add(lineMesh(route, heightAt, i === 0 ? 0xc6442c : 0xd4792d)));
-  return { group, routes };
+  const lines = routes.map((route, i) => {
+    const line = lineMesh(route, heightAt, i === 0 ? 0xc6442c : 0xd4792d);
+    group.add(line.mesh);
+    return carriers(line);
+  });
+  function animate(seconds) {
+    for (const update of lines) update(seconds);
+  }
+  animate(0);
+  const chairs = group.children.map((line) => line.getObjectByName("Chairs"));
+  return { group, routes, animate, chairs };
 }
-
-// Retain the seeded ridge corridors, but choose both ends together on broad benches.
 export function fitRoutes(h, corridors, cabins, trees) {
   function benches(center) {
     const options = [];
