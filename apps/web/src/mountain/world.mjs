@@ -4,7 +4,7 @@ import {settle,outcrops} from './benches.mjs'
 import * as T from 'three'
 import {lifts} from './lifts.mjs'
 import {cabin} from './pigment.mjs'
-import {snowGuard} from './guard.mjs'
+import {guardGroups} from './guard.mjs'
 
 export function sampler(g){
  const p=g.attributes.position.array, idx=g.index.array
@@ -45,8 +45,7 @@ export async function build(r,scene,g){
  const cabins=await fetch('huts.json').then(r=>r.json())
  const assets=new T.Scene()
  assets.add(group)
- assets.add(snowGuard(h,-1.34,-2.7,199))
- assets.add(snowGuard(h,-4.34,-.12,232,3,179,'steel'))
+ assets.add(...guardGroups(h))
  for(const [x,z,yaw,seed] of cabins)assets.add(cabin(h,x,z,yaw,seed))
  const size=Math.min(r.capabilities.maxTextureSize,2048)
  const [occ,light]=bake(r,assets,size,13,2.2)
