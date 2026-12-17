@@ -55,8 +55,7 @@ export async function build(r,scene,g){
  const stone=new T.Mesh(outcrops(h,routes),ground.material)
  scene.add(ground,stone)
  const [relief,sun]=bake(r,scene,size,28,.81)
- const roots=await new T.TextureLoader().loadAsync('cleared.png')
- roots.flipY=false
+ const roots=null // Filled from the final forest after route exclusions.
  ground.material=new T.ShaderMaterial({
  uniforms:Object.fromEntries(Object.entries({occ,light,relief,sun,roots}).map(([k,value])=>[k,{value}])),
  vertexShader:`attribute float snow,glacier,shelter; varying float hollow; varying float frost;varying float cover;varying vec3 n,p;

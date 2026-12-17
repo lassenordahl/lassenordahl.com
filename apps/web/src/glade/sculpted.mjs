@@ -2,7 +2,7 @@ import * as THREE from "three";
 
 // Local y is normalized height. Each closed sweep follows a drooping shoot;
 // paint.xyz stores snow mask, pigment value and a future wind bend weight.
-export function spruceGeometry(seed = 178, snow = 0.8) {
+export function spruceGeometry(seed = 178, snow = 0.8, form = "mature") {
   snow = THREE.MathUtils.clamp(snow, 0, 1);
   const random = () =>
     (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
@@ -120,16 +120,19 @@ export function spruceGeometry(seed = 178, snow = 0.8) {
     shade: 0.42,
   });
   let angle = random() * 6;
-  for (let i = 0; i < 46; i++) {
+  const tiers = form === "young" ? 28 : form === "wind" ? 39 : 46;
+  for (let i = 0; i < tiers; i++) {
     angle += 2.4 + (random() - 0.5) * 0.65;
-    const y = 0.106 + i * 0.0187 + 0.022 * random();
+    const y = 0.106 + i * 0.0187 * (45 / (tiers - 1)) + 0.022 * random();
     const scale =
       (1.09 - y ** 1.39) *
       (0.65 + 0.58 * random()) *
       (1 + 0.08 * Math.sin(y * 31));
-    const length = (i % 9 === 4 ? 0.149 : 0.081) * scale,
+    const reachScale =
+      form === "wind" ? 1 + 0.35 * Math.cos(angle) : form === "young" ? 0.87 : 1;
+    const length = reachScale * (i % 9 === 4 ? 0.149 : 0.081) * scale,
       drop = 0.144 * scale * (0.6 + 0.54 * random());
-    const radius = 0.007 + 0.037 * scale;
+    const radius = (0.007 + 0.037 * scale) * (form === "young" ? 0.79 : 1);
     const x = spine(y),
       bend = (random() - 0.5) * radius;
     const shade = 0.81 + 0.19 * random() + 0.19 * y;
@@ -175,6 +178,13 @@ export function spruceGeometry(seed = 178, snow = 0.8) {
     drift.ball(spine(0.95) + 0.006, 0.982, 0, 0.018 * Math.sqrt(snow));
     drift.ball(spine(0.95), 0.952, 0, 0.021 * Math.sqrt(snow));
     drift.mesh();
+  }
+  if (form === "wind") {
+    for (let i = 0; i < positions.length; i += 3) {
+      const y = Math.max(0, positions[i + 1]);
+      positions[i] += 0.21 * y * y + 0.044 * Math.sin(y * 6) * y;
+      positions[i + 1] -= 0.05 * y * y;
+    }
   }
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute(

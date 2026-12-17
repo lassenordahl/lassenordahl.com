@@ -22,7 +22,7 @@ async function start(){
   const {geometry,axis}=unpack(await response.arrayBuffer())
   const {surface,ground}=await build(renderer,scene,geometry)
   const groves=new Map()
-  const trees=await forest(renderer,scene,surface,groves)
+  const trees=await forest(ground.material,scene,surface,groves)
   const height=railHeight(axis,surface)
 
   let frame=0,last=0,failed=false
