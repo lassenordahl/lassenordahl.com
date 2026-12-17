@@ -1,6 +1,6 @@
 import {rampSites,rampMesh} from './ramps.mjs'
 import {ledge} from './ledge.mjs'
-import {stands} from './trees.mjs'
+import {stands,contacts} from './trees.mjs'
 import * as T from 'three'
 import {axisStrip,tilesNear} from './tiles.mjs'
 
@@ -8,6 +8,22 @@ export function stream(axis,core,scene,material,groves,redraw,fail){
   const worker=new Worker(new URL('./worker.mjs',import.meta.url),{type:'module'})
   const live=new Map()
   let wanted=[],busy=false
+  // Neighbouring tiles must include shadows cast across their common edge.
+  function refreshContacts(key){
+    const [i,j]=key.split(':').map(Number)
+    for(let x=i-1;x<=i+1;x++)for(let z=j-1;z<=j+1;z++){
+      const tile=live.get(x+':'+z)
+      if(!tile)continue
+      const {roots,rootFrame:{value:frame}}=tile.material.uniforms
+      const sites=[]
+      for(let u=x-1;u<=x+1;u++)for(let v=z-1;v<=z+1;v++){
+        const group=groves.get(u+':'+v)
+        if(group)sites.push(...group)
+      }
+      roots.value?.dispose()
+      roots.value=contacts(sites,frame.z*64,frame.x,frame.y)
+    }
+  }
   function pump(){
     if(busy)return
     const tile=wanted.find(t=>!live.has(t.key))
@@ -36,7 +52,15 @@ export function stream(axis,core,scene,material,groves,redraw,fail){
       g.setAttribute('shelter',zero)
       g.setIndex(new T.BufferAttribute(indices,1))
       g.computeVertexNormals()
-      const mesh=new T.Mesh(ledge(g),material)
+      const bounds=new T.Box3().setFromBufferAttribute(g.attributes.position)
+      const {min,max}=bounds
+      const frame=new T.Vector3(Math.round((min.x+max.x)*32)/64,Math.round((min.z+max.z)*32)/64,
+        Math.ceil(Math.max(max.x-min.x,max.z-min.z)+.5))
+      const tileMaterial=new T.ShaderMaterial({
+        vertexShader:material.vertexShader,fragmentShader:material.fragmentShader,
+        uniforms:{...material.uniforms,roots:{value:null},rootFrame:{value:frame}}
+      })
+      const mesh=new T.Mesh(ledge(g),tileMaterial)
       const trees=stands(g)
       groves.set(key,trees)
       const packed=[]
@@ -45,6 +69,7 @@ export function stream(axis,core,scene,material,groves,redraw,fail){
         (z<-30&&z>-39&&Math.abs(x-4.5)<4)||packed.some(([u,v])=>(u-x)**2+(v-z)**2<.09))
       if(ramps.length)mesh.add(rampMesh(g,ramps))
       live.set(key,mesh)
+      refreshContacts(key)
       scene.add(mesh)
       redraw()
     }
@@ -54,6 +79,8 @@ export function stream(axis,core,scene,material,groves,redraw,fail){
     wanted=tilesNear(axis,x,z,radius+6)
     const keys=new Set(wanted.map(t=>t.key))
     for(const [key,mesh] of live)if(!keys.has(key)){
+      mesh.material.uniforms.roots.value.dispose()
+      mesh.material.dispose()
       mesh.traverse(child=>child.geometry.dispose())
       scene.remove(mesh)
       groves.delete(key)

@@ -74,13 +74,13 @@ export async function build(r,scene,g){
  const [relief,sun]=bake(r,scene,size,28,.81)
  const roots=null // Filled from the final forest after route exclusions.
  ground.material=new T.ShaderMaterial({
- uniforms:Object.fromEntries(Object.entries({occ,light,relief,sun,roots}).map(([k,value])=>[k,{value}])),
+ uniforms:Object.fromEntries(Object.entries({occ,light,relief,sun,roots,rootFrame:new T.Vector3(0,0,64)}).map(([k,value])=>[k,{value}])),
  vertexShader:`attribute vec4 groom; varying vec4 piste;
  attribute float snow,glacier,shelter; varying float hollow; varying float frost;varying float cover;varying vec3 n,p;
  void main(){piste=groom;hollow=shelter;frost=glacier;cover=snow;n=normal;p=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);}`,
  fragmentShader:`varying vec4 piste;
  varying float hollow;varying float frost;varying float cover;varying vec3 n,p;
- uniform sampler2D occ,relief,roots; uniform mat4 light,sun;
+ uniform sampler2D occ,relief,roots; uniform vec3 rootFrame; uniform mat4 light,sun;
  float hash(vec2 a){return fract(sin(dot(a,vec2(37.51,71.17)))*4567.89);}
  float noise2(vec2 v){vec2 i=floor(v),u=smoothstep(0.,1.,fract(v));return mix(mix(hash(i),hash(i+vec2(1,0)),u.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),u.x),u.y);}
  ${racePaint(runs,surface)}
@@ -96,7 +96,7 @@ export async function build(r,scene,g){
  }
  if(max(abs(a.x-.5),abs(a.y-.5))>.5)contact=0.;
  terrainShade*=1.-smoothstep(22.,29.,max(abs(p.x),abs(p.z)));
- float root=texture2D(roots,p.xz/64.+.5).r*(1.-smoothstep(29.,32.,max(abs(p.x),abs(p.z))));
+ float root=texture2D(roots,(p.xz-rootFrame.xy)/rootFrame.z+.5).r;
  vec3 N=normalize(mix(normalize(n),normalize(cross(dFdx(p),dFdy(p))),.44));
  float key=dot(N,normalize(vec3(.90,.81,-.44)));
  float bright=smoothstep(-.36,.83,key)*(1.-.86*terrainShade);

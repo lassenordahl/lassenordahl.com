@@ -4,6 +4,7 @@ const tilt=55.7*Math.PI/180
 export const presets={
   Course:[1.676,8.624,3.5],
   Moguls:[8.105,-2.554,3],
+  Ramp:[6.57667,-8.73662,3],
   Catwalk:[4.12,12.66,5.5],
   Chute:[-7.62744587659,2.79656447447,6.1],
   Summit:[0,0,13],

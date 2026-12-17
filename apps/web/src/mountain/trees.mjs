@@ -240,13 +240,14 @@ export function stands(g) {
 
 const shadowWidth={mature:.21,wind:.21,young:.16,larch:.145,pine:.245}
 const saturate=x=>Math.max(0,Math.min(1,x))
-function contacts(sites){
- const n=4096,step=64/n,pixels=new Uint8Array(n*n)
+export function contacts(sites,n=4096,cx=0,cz=0){
+ const step=1/64,pixels=new Uint8Array(n*n)
  for(const {x,z,h,form,dx:sx,dz:sz} of sites){
   const reach=Math.ceil(.54*h/step)
-  const X=Math.floor(x/step+n/2),Z=Math.floor(z/step+n/2)
+  const X=Math.floor((x-cx)/step+n/2),Z=Math.floor((z-cz)/step+n/2)
   for(let j=Z-reach;j<=Z+reach;j++)for(let i=X-reach;i<=X+reach;i++){
-   const dx=(i+.5-n/2)*step-x,dz=(j+.5-n/2)*step-z
+   if(i<0||i>=n||j<0||j>=n)continue
+   const dx=(i+.5-n/2)*step+cx-x,dz=(j+.5-n/2)*step+cz-z
    const u=(-.898*dx+.439*dz)/h,v=Math.abs(.439*dx+.898*dz)/h
    const relief=Math.max(-.08,Math.min(.12,(sx*dx+sz*dz)/h))
    const k=2.2*u+relief
