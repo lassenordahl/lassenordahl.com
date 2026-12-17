@@ -10,7 +10,7 @@ export function cabin(heightAt, x, z, yaw, seed=178) {
   const w=.61+jitter(.04), d=.93+jitter(.06), h=.78+jitter(.04)
   const pitch=.55+jitter(.04), ridge=h+w*pitch
   // Width, length, wall height, gable rise, timber wash.
-  const type=((roofSeed-178)%7+7)%7
+  const type=((roofSeed-178)%9+9)%9
   const [sx,sz,sy,rise,wash]=[
     [1,1,1,1,0xffffff],
     [.86,.68,1.06,1.83,0xf4b189],
@@ -18,7 +18,9 @@ export function cabin(heightAt, x, z, yaw, seed=178) {
     [.9,.83,1.25,1.26,0xe9a28a],
     [1.17,.72,.93,1.1,0xffe49d],
     [.77,.82,1.02,1.38,0xbda6ad],
-    [.76,.8,1.24,1.76,0xe6c6a0]
+    [.76,.8,1.24,1.76,0xe6c6a0],
+    [.77,.77,1.12,1.13,0xe9bc96],
+    [.92,.84,1.34,1.14,0xedb597]
   ][type]
   const material = new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide,toneMapped:false})
   let pos=[], rgb=[], indices=[]
@@ -34,17 +36,19 @@ export function cabin(heightAt, x, z, yaw, seed=178) {
     pos=[];rgb=[];indices=[];mark=makeBrush()
   }
 
+  // Centre the paired gables before sampling ground or emitting strokes.
+  const shift=type===7?w:0
   function makeBrush(){
     return brush(jitter,pos,rgb,indices,point=>{
       const top=Math.max(0,point.y-h)
-      pos.push(point.x*sx,(point.y-top)*sy+top*rise,point.z*sz)
+      pos.push((point.x+shift)*sx,(point.y-top)*sy+top*rise,point.z*sz)
     })
   }
   let mark=makeBrush()
   const Z=[0,0,1], X=[1,0,0], Y=[0,1,0]
   const c=Math.cos(yaw),s=Math.sin(yaw)
   const y=heightAt(x,z)
-  const foot=([u,,v])=>10*(heightAt(x+.1*(c*u*sx+s*v*sz),z+.1*(c*v*sz-s*u*sx))-y)/sy
+  const foot=([u,,v])=>10*(heightAt(x+.1*(c*(u+shift)*sx+s*v*sz),z+.1*(c*v*sz-s*(u+shift)*sx))-y)/sy
   for(const k of [-1,1]) for(const front of [false,true]){
     const at=(u,t,p=0)=>front?[u,t,k*(d+p)]:[k*(w+p),t,u]
     const span=front?w:d, across=front?X:Z
@@ -146,6 +150,58 @@ export function cabin(heightAt, x, z, yaw, seed=178) {
     mark([u-.17,top-.05,v],[u+.17,top-.05,v],Z,.156,.059,0x4d2c38)
     mark([u-.15,top+.012,v],[u+.14,top+.012,v],Z,.136,.05,0xf5f4e9)
     layer('Flue')
+  }
+  if(type===7){
+    // A shorter log bay shares the long wall but has its own ridge and valley.
+    const offset=-2*w, depth=d*.68, wall=h-.12
+    for(const k of [-1,1]){
+      for(let i=0;i<6;i++){
+        const t=-.19+i*.14
+        mark([offset-w,t,k*depth],[offset+w,t,k*depth],Y,.17,.09,choose(ember))
+        if(k<0)mark([offset-w,t,-depth],[offset-w,t,depth],Y,.17,.09,0xad5430)
+      }
+      for(let i=0;i<4;i++){
+        const a=w*(1-i*.23)
+        mark([offset-a,wall+i*.08,k*depth],[offset+a,wall+i*.08,k*depth],Y,.12,.08,0x843628)
+      }
+      for(const u of [offset-w,offset+w]){
+        const base=[u,0,k*depth]
+        mark([u,foot(base)-.16,k*depth],[u,wall,k*depth],X,.076,.09,choose(ink))
+      }
+    }
+    mark([offset,-.12,depth+.075],[offset,wall-.06,depth+.075],X,.17,.064,0x6b2c21)
+    layer('Log bay')
+    const translate=([u,t,v])=>[offset+u,t,v]
+    paintRoof((a,b,...args)=>mark(translate(a),translate(b),...args),
+      rand,r,depth+.14,ridge-.12,wall,pitch,.9*c+.44*s)
+    layer('Second ridge')
+  }
+  if(type===8){
+    // Open timber arcade with a lower shed roof wrapping the entrance.
+    const outer=w+.51, end=d+.43
+    for(const [u,v] of [[-outer,-d],[-outer,0],[-outer,end],[0,end],[w,end]]){
+      const t=.51
+      mark([u,foot([u,0,v])-.16,v],[u,t,v],X,.067,.074,choose(ink))
+      mark([u,t-.24,v],[u+(u<0?.22:-.22),t,v],Y,.045,.05,0x8e4227)
+    }
+    const sideSnow=.9*c+.44*s<0?[0xfff8de,0xfffcea]:[0x94b2dc,0xa9c3e9]
+    const frontSnow=.9*s-.44*c>0?[0xfff8de,0xfffcea]:[0x94b2dc,0xa9c3e9]
+    const cap=([x,t,z])=>[x,t+.067,z]
+    for(let i=0;i<6;i++){
+      const t=i/5, u=w-.07+t*.64, v=d-.07+t*.58, y=.61-.17*t
+      const a=[-u,y,-d-.13], b=[-u,y,v], e=[w+.12,y,v]
+      mark(a,b,X,.112,.058,choose(ink))
+      mark(b,e,Z,.108,.058,choose(ink))
+      mark(cap(a),cap(b),X,.113,.059,choose(sideSnow))
+      mark(cap(b),cap(e),Z,.116,.056,choose(frontSnow))
+    }
+    mark([-w+.06,.69,d-.07],[-outer-.11,.51,end+.12],[1,0,1],.125,.077,0xe3ebf7)
+    for(let i=0;i<18;i++){
+      const t=rand(), v=jitter(d), u=jitter(w)
+      mark([-w,.7,v],[-w-.48*t,.72-.15*t,v+.11],Z,.109,.05,choose(sideSnow),.7)
+      mark([u,.7,d],[u+.06,.72-.15*t,d+.48*t],X,.101,.05,choose(frontSnow),.72)
+    }
+    layer('Covered arcade')
   }
   group.position.set(x,y,z)
   group.rotation.y=yaw
