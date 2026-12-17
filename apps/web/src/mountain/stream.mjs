@@ -1,3 +1,4 @@
+import {rampSites,rampMesh} from './ramps.mjs'
 import {ledge} from './ledge.mjs'
 import {stands} from './trees.mjs'
 import * as T from 'three'
@@ -35,7 +36,10 @@ export function stream(axis,core,scene,material,groves,redraw,fail){
       g.setIndex(new T.BufferAttribute(indices,1))
       g.computeVertexNormals()
       const mesh=new T.Mesh(ledge(g),material)
-      groves.set(key,stands(g))
+      const trees=stands(g)
+      groves.set(key,trees)
+      const ramps=rampSites(g,trees,(x,z)=>z<-30&&z>-39&&Math.abs(x-4.5)<4)
+      if(ramps.length)mesh.add(rampMesh(g,ramps))
       live.set(key,mesh)
       scene.add(mesh)
       redraw()
@@ -46,7 +50,7 @@ export function stream(axis,core,scene,material,groves,redraw,fail){
     wanted=tilesNear(axis,x,z,radius+6)
     const keys=new Set(wanted.map(t=>t.key))
     for(const [key,mesh] of live)if(!keys.has(key)){
-      mesh.geometry.dispose()
+      mesh.traverse(child=>child.geometry.dispose())
       scene.remove(mesh)
       groves.delete(key)
       live.delete(key)

@@ -1,3 +1,4 @@
+import {coreRamps,rampMesh} from './ramps.mjs'
 import {incise} from './chute.mjs'
 import {shapeWindLip} from './wind-lip.mjs'
 import {settle,outcrops} from './benches.mjs'
@@ -48,12 +49,15 @@ export async function build(r,scene,g){
  assets.add(snowGuard(h,-1.34,-2.7,199))
  assets.add(snowGuard(h,-4.34,-.12,232,3,179,'steel'))
  for(const [x,z,yaw,seed] of cabins)assets.add(cabin(h,x,z,yaw,seed))
+ const trees=await fetch('clear.json').then(r=>r.json())
+ const ramps=coreRamps(g,trees,routes,cabins)
  const size=Math.min(r.capabilities.maxTextureSize,2048)
  const [occ,light]=bake(r,assets,size,13,2.2)
  const {mesh,surface}=incise(g,h)
  const ground=new T.Mesh(mesh,new T.MeshBasicMaterial())
  const stone=new T.Mesh(outcrops(h,routes),ground.material)
  scene.add(ground,stone)
+ if(ramps.length)scene.add(rampMesh(g,ramps,true))
  const [relief,sun]=bake(r,scene,size,28,.81)
  const roots=await new T.TextureLoader().loadAsync('cleared.png')
  roots.flipY=false
@@ -127,5 +131,5 @@ export async function build(r,scene,g){
  const key=new T.DirectionalLight(0xfff3de,2.16)
  key.position.set(.9,.81,-.44)
  scene.add(new T.HemisphereLight(0xe0efff,0x9bb7d7,1.65),key,...assets.children.slice())
- return {surface,ground}
+ return {surface,ground,trees}
 }

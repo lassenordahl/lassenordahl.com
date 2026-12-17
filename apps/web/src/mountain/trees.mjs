@@ -1,8 +1,7 @@
 import {inIce} from './chute.mjs'
 import * as T from 'three'
 import {spruceGeometry,spruceMaterial} from '../glade/sculpted.mjs'
-export async function forest(r,scene,height,stands){
- const sites=await fetch('clear.json').then(r=>r.json())
+export async function forest(r,scene,height,stands,sites){
  for(const site of sites)site[1]=height(site[0],site[2])
  stands.set("core",sites.filter(([x,,z])=>!inIce(x,z)))
  const mat=spruceMaterial()
