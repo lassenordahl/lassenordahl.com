@@ -20,13 +20,15 @@ async function start(){
   const response=await fetch('./winter.bin')
   if(!response.ok)throw Error(response.status)
   const {geometry,axis}=unpack(await response.arrayBuffer())
-  const {surface,ground}=await build(renderer,scene,geometry)
+  const {surface,ground,animate}=await build(renderer,scene,geometry)
   const groves=new Map()
   const trees=await forest(renderer,scene,surface,groves)
   const height=railHeight(axis,surface)
 
-  let frame=0,last=0,failed=false
+  let frame=0,last=0,failed=false,idleTimer,idleFrame
   function request(){
+    clearTimeout(idleTimer)
+    cancelAnimationFrame(idleFrame)
     if(!frame&&!failed)frame=requestAnimationFrame(draw)
   }
   const ready=stream(axis,ground.geometry.attributes,scene,ground.material,groves,request,error=>{
@@ -78,8 +80,22 @@ async function start(){
     current=next
     aim(camera,current,height)
     trees(camera)
-    renderer.render(scene,camera)
+    render(now)
     if(moving)request()
+    else idleTimer=setTimeout(idle,33)
+  }
+
+  function render(now){
+    animate(now/1000)
+    renderer.render(scene,camera)
+  }
+  // Reuse the settled camera, tiles and tree batches between gestures.
+  function idle(){
+    idleFrame=requestAnimationFrame(now=>{
+      if(failed)return
+      render(now)
+      idleTimer=setTimeout(idle,33)
+    })
   }
 
   function resize(){

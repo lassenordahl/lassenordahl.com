@@ -41,7 +41,7 @@ export async function build(r,scene,g){
  shapeWindLip(g,h)
  settle(g,h,routes)
  for(const route of routes)for(const p of route)p.y=h(p.x,p.z)
- const {group}=lifts(h,178,routes)
+ const {group,animate,chairs}=lifts(h,178,routes)
  const cabins=await fetch('huts.json').then(r=>r.json())
  const assets=new T.Scene()
  assets.add(group)
@@ -49,7 +49,10 @@ export async function build(r,scene,g){
  assets.add(snowGuard(h,-4.34,-.12,232,3,179,'steel'))
  for(const [x,z,yaw,seed] of cabins)assets.add(cabin(h,x,z,yaw,seed))
  const size=Math.min(r.capabilities.maxTextureSize,2048)
+ // Only fixed structures belong in the baked shadow map.
+ chairs.forEach(seat=>seat.visible=false)
  const [occ,light]=bake(r,assets,size,13,2.2)
+ chairs.forEach(seat=>seat.visible=true)
  const {mesh,surface}=incise(g,h)
  const ground=new T.Mesh(mesh,new T.MeshBasicMaterial())
  const stone=new T.Mesh(outcrops(h,routes),ground.material)
@@ -127,5 +130,5 @@ export async function build(r,scene,g){
  const key=new T.DirectionalLight(0xfff3de,2.16)
  key.position.set(.9,.81,-.44)
  scene.add(new T.HemisphereLight(0xe0efff,0x9bb7d7,1.65),key,...assets.children.slice())
- return {surface,ground}
+ return {surface,ground,animate}
 }
