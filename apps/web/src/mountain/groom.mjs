@@ -1,0 +1,103 @@
+import {BufferAttribute,CatmullRomCurve3,Vector3} from 'three'
+
+const clamp=t=>Math.max(0,Math.min(1,t))
+const ease=t=>clamp(t)**2*(3-2*clamp(t))
+const mix=(a,b,t)=>a+(b-a)*t
+
+// Arc distance in the ground plane, so gates and tiller passes share one frame.
+export function makeRun(id,points,width=.465){
+ const curve=new CatmullRomCurve3(points.map(([x,z])=>new Vector3(x,0,z)))
+ const length=curve.getLength()
+ function at(s){
+  const t=clamp(s/length),{x,z}=curve.getPointAt(t)
+  const {x:dx,z:dz}=curve.getTangentAt(t)
+  const halfWidth=width*(1+.08*Math.sin(1.63*s+id)+.035*Math.cos(3*s))
+  const weight=ease(s)*ease((length-s)/1.8)
+  return {x,z,dx,dz,halfWidth,weight}
+ }
+ return {id,length,at}
+}
+
+// Survey lines around the shoulders of the original seed 178 bowl.
+export function planRuns(){
+ return [
+  makeRun(0,[[.13,6.29],[.33,7.62],[1.71,9.2],[1.68,11.81],[2.47,13.98],[2.36,16.47]]),
+  makeRun(1,[[3.63,4.03],[4.19,6.29],[5.25,9.01],[5.18,10.75],[6.19,12.41],[7.02,14.22]]),
+  makeRun(2,[[4.25,-1.42],[6.98,-1.76],[9.23,-3.29],[11.97,-3.18],[14.4,-4.85],[15.99,-5.17]])
+ ]
+}
+
+const samples=new WeakMap()
+function stations(run){
+ if(!samples.has(run)){
+  const n=Math.ceil(run.length/.08)
+  samples.set(run,Array.from({length:n+1},(_,i)=>{
+   const s=i*run.length/n
+   return {...run.at(s),s}
+  }))
+ }
+ return samples.get(run)
+}
+
+export function onRun(runs,x,z,padding=0){
+ return runs.some(run=>stations(run).some(p=>p.weight>0 &&
+  (x-p.x)**2+(z-p.z)**2<(p.halfWidth+padding)**2))
+}
+
+function profile(run,h){
+ const line=stations(run)
+ // Suppress small rolls but retain the changing pitch of the face.
+ const bed=line.map(({x,z,dx,dz})=>
+  (2*h(x,z)+h(x+.31*dz,z-.31*dx)+h(x-.31*dz,z+.31*dx))/4)
+ const smooth=line.map((p,i)=>{
+  let y=0,sum=0
+  for(let j=Math.max(0,i-12);j<=Math.min(i+12,line.length-1);j++){
+   const w=Math.exp(-(((j-i)/6)**2))
+   y+=w*bed[j]
+   sum+=w
+  }
+  return {...p,y:y/sum}
+ })
+ for(let i=1;i<smooth.length;i++){
+  const a=smooth[i-1],b=smooth[i]
+  b.y=Math.min(b.y,a.y-.13*(b.s-a.s))
+ }
+ return smooth
+}
+
+export function gradeRuns(g,h,runs=planRuns(h)){
+ const {position:p,snow}=g.attributes
+ const groom=new BufferAttribute(new Float32Array(p.count*4),4)
+ g.setAttribute('groom',groom)
+ for(const {id,line} of runs.map(run=>({id:run.id,line:profile(run,h)}))){
+  const xs=line.map(a=>a.x),zs=line.map(a=>a.z)
+  const x0=Math.min(...xs)-1.2,x1=Math.max(...xs)+1.2
+  const z0=Math.min(...zs)-1.2,z1=Math.max(...zs)+1.2
+  for(let i=0;i<p.count;i++){
+   const x=p.getX(i),z=p.getZ(i)
+   if(x<x0||x>x1||z<z0||z>z1)continue
+   let best=1.44,segment=0,t=0
+   for(let j=1;j<line.length;j++){
+    const a=line[j-1],b=line[j]
+    const dx=b.x-a.x,dz=b.z-a.z
+    const u=clamp(((x-a.x)*dx+(z-a.z)*dz)/(dx*dx+dz*dz))
+    const d=(x-a.x-u*dx)**2+(z-a.z-u*dz)**2
+    if(d<best){best=d;segment=j;t=u}
+   }
+   if(!segment)continue
+   const a=line[segment-1],b=line[segment]
+   const s=mix(a.s,b.s,t),w=mix(a.weight,b.weight,t)
+   const across=Math.sign((x-a.x)*a.dz-(z-a.z)*a.dx)*Math.sqrt(best)
+   const edge=Math.abs(across)-mix(a.halfWidth,b.halfWidth,t)
+   const cut=w*(1-ease(edge/.52))
+   const pack=w*(1-ease((edge+.05)/.13))
+   groom.setXYZW(i,across,s,pack,id)
+   if(!cut)continue
+   const bed=mix(a.y,b.y,t)-.016*across**2
+   p.setY(i,mix(p.getY(i),bed,cut))
+   snow.setX(i,Math.max(snow.getX(i),.052*cut))
+  }
+ }
+ g.computeVertexNormals()
+ return runs
+}
