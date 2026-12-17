@@ -124,32 +124,38 @@ function paint(){
  const texture=new T.CanvasTexture(canvas)
  texture.anisotropy=4
  return new T.ShaderMaterial({
+  transparent:true,
   uniforms:{paint:{value:texture}},
-  vertexShader:`varying vec2 st;varying vec3 n;
-  void main(){st=uv;n=normal;gl_Position=projectionMatrix*viewMatrix*vec4(position,1.);}`,
-  fragmentShader:`varying vec2 st;varying vec3 n;uniform sampler2D paint;
+  vertexShader:`varying float tie;varying vec2 st;varying vec3 n;
+  attribute float weight;
+  void main(){tie=weight;st=uv;n=normal;gl_Position=projectionMatrix*viewMatrix*vec4(position,1.);}`,
+  fragmentShader:`varying float tie;varying vec2 st;varying vec3 n;uniform sampler2D paint;
   void main(){
    float key=dot(normalize(n),normalize(vec3(.9,.81,-.44)));
    vec3 snow=mix(vec3(.43,.58,.78),vec3(.985,.98,.965),smoothstep(-.22,1.,key));
    float fleck=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.00584))))-.5;
    vec3 pigment=texture2D(paint,st).rgb;
-   gl_FragColor=vec4(snow*mix(pigment,vec3(1.),.06+.11*fleck)+.035*fleck,1.);
+   gl_FragColor=vec4(snow*mix(pigment,vec3(1.),.06+.11*fleck)+.035*fleck,smoothstep(.0,.67,tie+.07*fleck));
   }`
  })
 }
 
 export function rampGeometry(g,sites,core=false){
  const {sample}=grid(g,core)
- const pos=[],uv=[],indices=[]
+ const pos=[],uv=[],weights=[],indices=[]
  for(const site of sites){
-  for(let j=0;j<=36;j++)for(let i=0;i<=20;i++){
+  for(let j=0;j<=42;j++)for(let i=0;i<=20;i++){
    const s=(j-24)*.01,q=(i-10)*rampWidth/20
    const [x,z]=point(site,s,q)
    const ground=sample(x,z).y
    const t=Math.min(1,1+s/length)
    const rise=length*(site.grade+.22)*.5*t*t
    const face=site.y-site.grade*s+rise
-   const blend=ease(t*2)*ease(1-s/.12)*ease((rampWidth/2-Math.abs(q))/.036)
+   // Roll the shoulders into the slope and taper the apron past the crest.
+   const back=ease(1-s/.18)
+   const margin=rampWidth/2-.024*(1-back)-.01*(1-t)+.002*Math.sin(58*s+60*q)
+   const blend=ease(t*2)*back*ease((margin-Math.abs(q))/.046)
+   weights.push(blend)
    const y=ground-.002+blend*(Math.max(ground+.001,face)-ground+.002)
    const a=pos.length/3
    pos.push(x,y,z)
@@ -160,6 +166,7 @@ export function rampGeometry(g,sites,core=false){
  const geometry=new T.BufferGeometry()
  geometry.setAttribute('position',new T.Float32BufferAttribute(pos,3))
  geometry.setAttribute('uv',new T.Float32BufferAttribute(uv,2))
+ geometry.setAttribute('weight',new T.Float32BufferAttribute(weights,1))
  geometry.setIndex(indices)
  geometry.computeVertexNormals()
  return geometry

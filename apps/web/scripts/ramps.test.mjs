@@ -30,7 +30,10 @@ test('small takeoffs on open snow with downhill approaches and landings',()=>{
    assert(y<prev)
    prev=y
   }
-  const p=rampGeometry(geometry,[site],true).attributes.position
+  const {position:p,weight}=rampGeometry(geometry,[site],true).attributes
+  assert.equal(weight.getX(24*21+10),1)
+  assert(weight.getX(24*21+1)<.25)
+  assert(weight.getX(38*21+10)<.25)
   const center=j=>p.getY(j*21+10)
   assert(center(24)>center(23)&&center(24)>center(25))
   assert(center(24)-h(x,z)<.10)
