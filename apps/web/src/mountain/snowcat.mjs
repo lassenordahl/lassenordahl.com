@@ -85,12 +85,13 @@ export function snowcat(heightAt,runs){
     // Curved blade with swept wings, a steel cutting edge and picked-up snow.
     for(const [a,b] of [[0,1.94],[1.94,2.88]]){
       const lip=(u,h,d)=>[k*u,foot(k*u,3.5)+h,3.5+Math.max(0,u-1.94)*.51+d]
-      panel(lip(a,-.04,.22),lip(b,-.04,.22),lip(b,.63,0),lip(a,.63,0),0x627b9e)
-      panel(lip(a,.63,0),lip(b,.63,0),lip(b,1.26,.19),lip(a,1.26,.19),ice)
+      panel(lip(a,-.04,.22),lip(b,-.04,.22),lip(b,.63,0),lip(a,.63,0),0x394d6d)
+      panel(lip(a,.63,0),lip(b,.63,0),lip(b,1.26,.19),lip(a,1.26,.19),0x526e90)
       mark(lip(a-.12,.07,.23),lip(b+.12,.07,.23),Y,.122,.096,ink)
       mark(lip(a-.12,1.24,.19),lip(b+.12,1.24,.19),Y,.107,.12,red)
-      mark(lip(a,.22,.26),lip(b,.46,.18),Y,.24,.16,white,.71)
-      mark(lip(b,0,.18),lip(b,1.29,.17),X,.063,.087,steel)
+      mark(lip(a,.16,.26),lip(b,.22,.2),Y,.093,.088,white,.71)
+      mark(lip(b,0,.18),lip(b,1.29,.17),X,.063,.087,ink)
+      mark(lip(a,.85,.08),lip(b,1.05,.15),Y,.058,.038,0x799abb,.86)
     }
   }
 
