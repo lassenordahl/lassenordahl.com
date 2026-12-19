@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Snow lab · Tools</title>
+<link rel="stylesheet" href="/tools/_ld/ld.css">
+<style>
+  body { margin: 0; background: #000; color: #fff; font: var(--ld-ui) var(--ld-font); }
+  header {
+    position: sticky; top: 0; z-index: 3; background: #000;
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 10px var(--ld-gutter); border-bottom: 1px solid var(--ld-rule);
+  }
+  header h1 { font-size: var(--ld-ui); font-weight: 400; margin: 0; }
+  main { max-width: 1200px; margin: 0 auto; padding: 0 var(--ld-gutter) 96px; }
+  section { padding: 24px 0; }
+  h2 { font-size: var(--ld-ui); font-weight: 400; text-transform: uppercase; letter-spacing: .02em; margin: 0 0 12px; }
+  p { color: var(--ld-ink-3); line-height: 1.5; margin: 0 0 12px; max-width: var(--ld-column); }
+  .row { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin: 12px 0; }
+  .row .ld-label { color: var(--ld-ink-3); }
+  select, input[type="number"] { background: #000; color: #fff; border: 1px solid var(--ld-rule); font: inherit; padding: 4px 6px; border-radius: 0; }
+  input[type="number"] { width: 9ch; }
+
+  #lab { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 24px; align-items: start; }
+  #stageWrap { border: 1px solid var(--ld-rule); background: #050505; }
+  #stage { display: block; width: 100%; aspect-ratio: 16 / 10; touch-action: none; cursor: grab; }
+  #strip { display: block; width: 100%; height: 150px; border-top: 1px solid var(--ld-rule); }
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 14px; color: var(--ld-ink-3); font-size: var(--ld-tiny); margin-top: 8px; }
+  .legend i { display: inline-block; width: 10px; height: 2px; vertical-align: middle; margin-right: 5px; }
+  .panel { display: grid; grid-template-columns: auto 1fr 7ch; gap: 8px 10px; align-items: center; }
+  .panel input[type="range"] { width: 100%; accent-color: #fff; }
+  .panel output { text-align: right; font-variant-numeric: tabular-nums; }
+  .side > div { padding-bottom: 16px; margin-bottom: 16px; border-bottom: 1px solid var(--ld-rule); }
+  .nums { display: grid; grid-template-columns: repeat(3, auto 1fr); gap: 6px 8px; align-items: center; }
+  .nums label { color: var(--ld-ink-3); }
+  .nums input { width: 100%; box-sizing: border-box; }
+  table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+  td, th { text-align: right; padding: 3px 0 3px 10px; font-weight: 400; white-space: nowrap; }
+  td:first-child, th:first-child { text-align: left; padding-left: 0; color: var(--ld-ink-3); white-space: normal; }
+  th { color: var(--ld-ink-3); border-bottom: 1px solid var(--ld-rule); }
+  #tests details { border-bottom: 1px solid #333; padding: 6px 0; }
+  #tests summary { cursor: pointer; display: flex; gap: 10px; }
+  #tests summary .id { width: 12ch; flex: none; }
+  #tests summary .title { flex: 1; color: var(--ld-ink-2); }
+  #tests table { margin: 6px 0 6px 12ch; width: calc(100% - 12ch); }
+  #tests td.note { color: var(--ld-ink-4); white-space: normal; text-align: left; padding-left: 16px; max-width: 40ch; }
+  .pass { color: #7dff9b; } .fail { color: #ff6b5a; }
+  [hidden] { display: none !important; }
+  @media (max-width: 900px) { #lab { grid-template-columns: 1fr; } main { padding-inline: 16px; } }
+</style>
+</head>
+<body>
+<header>
+  <a href="/tools/">← Tools</a>
+  <h1>Snow lab</h1>
+  <span class="ld-meta" id="clock"></span>
+</header>
+<main>
+  <section>
+    <h2>Skis on snow</h2>
+    <p>A pair of skis under a rigid load (a sled, no body yet), driven by the ski and snow contact model in
+      <code>apps/web/src/skier/physics/snow/</code>. Set it up, release it, and watch what each of the thirteen stations
+      along each ski does. Drag to orbit, scroll to zoom.</p>
+    <div class="row">
+      <span class="ld-label">Terrain</span>
+      <div class="ld-chips" id="terrains"></div>
+    </div>
+    <div class="row">
+      <span class="ld-label">Snow</span>
+      <div class="ld-chips" id="snows"></div>
+    </div>
+    <div id="lab">
+      <div>
+        <div id="stageWrap">
+          <canvas id="stage"></canvas>
+          <canvas id="strip"></canvas>
+        </div>
+        <div class="legend">
+          <span><i style="background:#fff"></i>normal force</span>
+          <span><i style="background:#ffd400"></i>lateral (edge) force</span>
+          <span><i style="background:#4cc9ff"></i>glide and plough force, drawn 5x</span>
+          <span><i style="background:#7dff9b"></i>station carving</span>
+          <span><i style="background:#ff6b5a"></i>station skidding</span>
+          <span><i style="background:#666"></i>station in the air</span>
+          <span><i style="background:#c9f"></i>carve arc from the edge footprint</span>
+        </div>
+        <div class="row">
+          <div class="ld-chips">
+            <button class="ld-chip" id="release">Release</button>
+            <button class="ld-chip" id="pause">Pause</button>
+            <button class="ld-chip" id="step">Step frame</button>
+            <button class="ld-chip" id="reset">Reset</button>
+          </div>
+          <span class="ld-label">Speed</span>
+          <div class="ld-chips" id="slows">
+            <button class="ld-chip" data-slow="1">1x</button>
+            <button class="ld-chip" data-slow="0.25">1/4</button>
+            <button class="ld-chip" data-slow="0.05">1/20</button>
+          </div>
+          <span class="ld-label">Show</span>
+          <div class="ld-chips">
+            <button class="ld-chip" id="showArrows">Forces</button>
+            <button class="ld-chip" id="showFlex">Flex 10x</button>
+            <button class="ld-chip" id="follow">Follow</button>
+          </div>
+        </div>
+        <table id="readout"></table>
+      </div>
+      <div class="side">
+        <div>
+          <h2>Set-up</h2>
+          <div class="panel" id="controls"></div>
+          <div class="row">
+            <div class="ld-chips">
+              <button class="ld-chip" id="lockYaw">Hold heading</button>
+              <button class="ld-chip" id="lockPitch">Hold pitch</button>
+            </div>
+          </div>
+        </div>
+        <div>
+          <h2>Snow type numbers</h2>
+          <div class="nums" id="snowNums"></div>
+          <p style="margin-top:10px">H N/mm³ and S N/mm² (firm snow), k kN/m^(n+2) and n (soft layer of this depth, m),
+            mu0 + muV glide, muT sideways, muS breakaway. Empty = none.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <div class="ld-divider"></div>
+
+  <section>
+    <h2>Validation tests</h2>
+    <p>The same scenarios the Node tests run (<code>scripts/skier-snow.test.mjs</code>), from section 7 of the research
+      document, here in your browser. Expected against measured.</p>
+    <div class="row">
+      <div class="ld-chips"><button class="ld-chip" id="runTests">Run tests</button></div>
+      <span class="ld-meta" id="testSummary"></span>
+    </div>
+    <div id="tests"></div>
+  </section>
+</main>
+<script defer src="./bundle.js"></script>
+</body>
+</html>

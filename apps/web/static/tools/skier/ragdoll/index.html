@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Skier ragdoll · Tools</title>
+<link rel="stylesheet" href="/tools/_ld/ld.css">
+<style>
+  body { margin: 0; background: #000; color: #fff; font: var(--ld-ui) var(--ld-font); }
+  header {
+    position: sticky; top: 0; z-index: 3; background: #000;
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 10px var(--ld-gutter); border-bottom: 1px solid var(--ld-rule);
+  }
+  header h1 { font-size: var(--ld-ui); font-weight: 400; margin: 0; }
+  main { max-width: 1200px; margin: 0 auto; padding: 0 var(--ld-gutter) 96px; }
+  section { padding: 24px 0; }
+  h2 { font-size: var(--ld-ui); font-weight: 400; text-transform: uppercase; letter-spacing: .02em; margin: 0 0 12px; }
+  p { color: var(--ld-ink-3); line-height: 1.5; margin: 0 0 12px; max-width: var(--ld-column); }
+  .row { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin: 12px 0; }
+  .row .ld-label { color: var(--ld-ink-3); }
+  select { background: #000; color: #fff; border: 1px solid var(--ld-rule); font: inherit; padding: 4px 8px; border-radius: 0; }
+
+  #lab { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 24px; align-items: start; }
+  #stageWrap { border: 1px solid var(--ld-rule); background: #050505; }
+  #stage { display: block; width: 100%; aspect-ratio: 16 / 10; touch-action: none; cursor: grab; }
+  .panel { display: grid; grid-template-columns: auto 1fr 7ch; gap: 8px 10px; align-items: center; }
+  .panel input[type="range"] { width: 100%; accent-color: #fff; }
+  .panel output { text-align: right; font-variant-numeric: tabular-nums; }
+  .side > div { padding-bottom: 16px; margin-bottom: 16px; border-bottom: 1px solid var(--ld-rule); }
+  table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; margin-top: 12px; }
+  td, th { text-align: right; padding: 3px 0 3px 10px; font-weight: 400; white-space: nowrap; }
+  td:first-child, th:first-child { text-align: left; padding-left: 0; color: var(--ld-ink-3); }
+  th { color: var(--ld-ink-3); border-bottom: 1px solid var(--ld-rule); }
+  .warn { color: #ff6b5a; }
+  .ok { color: #7dff9b; }
+  @media (max-width: 900px) { #lab { grid-template-columns: 1fr; } main { padding-inline: 16px; } }
+</style>
+</head>
+<body>
+<header>
+  <a href="/tools/">← Tools</a>
+  <h1>Skier ragdoll &amp; slope slice</h1>
+  <span class="ld-meta" id="clock">loading Jolt…</span>
+</header>
+<main>
+  <section>
+    <h2>Active ragdoll on snow</h2>
+    <p>13-segment Jolt Physics active ragdoll with spring-loaded ski boots, ISO 11088 release bindings, and pose-library
+      motor targets. Runs against either the real ski–snow contact module or stub snow. Drag to orbit, scroll to zoom.</p>
+    <div class="row">
+      <span class="ld-label">Terrain</span>
+      <div class="ld-chips" id="terrains"></div>
+      <span class="ld-label">Snow</span>
+      <div class="ld-chips" id="snowModes"></div>
+    </div>
+    <div id="lab">
+      <div>
+        <div id="stageWrap">
+          <canvas id="stage"></canvas>
+        </div>
+        <div class="row">
+          <div class="ld-chips">
+            <button class="ld-chip" id="ragdollBtn">Drop to ragdoll</button>
+            <button class="ld-chip" id="recoverBtn">Recover</button>
+            <button class="ld-chip" id="pushBtn">Push</button>
+            <button class="ld-chip" id="tripLBtn">Trip L</button>
+            <button class="ld-chip" id="tripRBtn">Trip R</button>
+            <button class="ld-chip" id="fallFwdBtn">Fall forward</button>
+            <button class="ld-chip" id="releaseBtn">Pop bindings</button>
+          </div>
+        </div>
+        <div class="row">
+          <div class="ld-chips">
+            <button class="ld-chip" id="pauseBtn">Pause</button>
+            <button class="ld-chip" id="stepBtn">Step frame</button>
+            <button class="ld-chip" id="resetBtn">Reset</button>
+          </div>
+          <span class="ld-label">Speed</span>
+          <div class="ld-chips" id="slows">
+            <button class="ld-chip" data-slow="1">1x</button>
+            <button class="ld-chip" data-slow="0.25">1/4</button>
+            <button class="ld-chip" data-slow="0.05">1/20</button>
+          </div>
+          <div class="ld-chips">
+            <button class="ld-chip" id="pinBtn">Pin pelvis</button>
+            <button class="ld-chip" id="followBtn">Follow</button>
+            <button class="ld-chip" id="skelBtn">Skeleton</button>
+          </div>
+        </div>
+        <table id="readout"></table>
+      </div>
+      <div class="side">
+        <div>
+          <h2>Target pose / cycle</h2>
+          <div class="row">
+            <select id="targetSelect"></select>
+          </div>
+        </div>
+        <div>
+          <h2>Parameters</h2>
+          <div class="panel" id="controls"></div>
+        </div>
+        <div>
+          <h2>Joint tracking</h2>
+          <table id="jointTable"></table>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+<script defer src="./bundle.js"></script>
+</body>
+</html>

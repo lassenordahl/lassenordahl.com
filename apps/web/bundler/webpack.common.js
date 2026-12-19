@@ -2,6 +2,7 @@ const CopyWebpackPlugin = require("copy-webpack-plugin");
 const HtmlWebpackPlugin = require("html-webpack-plugin");
 const MiniCSSExtractPlugin = require("mini-css-extract-plugin");
 const path = require("path");
+const webpack = require("webpack");
 
 module.exports = {
   entry: {
@@ -18,6 +19,26 @@ module.exports = {
       import: path.resolve(__dirname, "../src/glade/view.js"),
       filename: "tools/glade/bundle.js",
     },
+    skier: {
+      import: path.resolve(__dirname, "../src/skier/view.js"),
+      filename: "tools/skier/bundle.js",
+    },
+    "skier-play": {
+      import: path.resolve(__dirname, "../src/skier/play.js"),
+      filename: "tools/skier/play/bundle.js",
+    },
+    "skier-ski": {
+      import: path.resolve(__dirname, "../src/skier/ski/view.js"),
+      filename: "tools/skier/ski/bundle.js",
+    },
+    "skier-snow": {
+      import: path.resolve(__dirname, "../src/skier/physics/snow/view.js"),
+      filename: "tools/skier/snow/bundle.js",
+    },
+    "skier-ragdoll": {
+      import: path.resolve(__dirname, "../src/skier/physics/body/view.js"),
+      filename: "tools/skier/ragdoll/bundle.js",
+    },
   },
   output: {
     hashFunction: "xxhash64",
@@ -30,6 +51,7 @@ module.exports = {
   },
   devtool: "source-map",
   plugins: [
+    new webpack.IgnorePlugin({ resourceRegExp: /^node:/ }),
     new CopyWebpackPlugin({
       patterns: [
         { from: path.resolve(__dirname, "../static") },

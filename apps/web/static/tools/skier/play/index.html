@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Skier play · Tools</title>
+<link rel="stylesheet" href="/tools/_ld/ld.css">
+<style>
+  body { margin: 0; background: #000; color: #fff; font: var(--ld-ui) var(--ld-font); }
+  header {
+    position: sticky; top: 0; z-index: 3; background: #000;
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 10px var(--ld-gutter); border-bottom: 1px solid var(--ld-rule);
+  }
+  header h1 { font-size: var(--ld-ui); font-weight: 400; margin: 0; }
+  main { max-width: 1200px; margin: 0 auto; padding: 0 var(--ld-gutter) 96px; }
+  section { padding: 24px 0; }
+  h2 { font-size: var(--ld-ui); font-weight: 400; text-transform: uppercase; letter-spacing: .02em; margin: 0 0 12px; }
+  p { color: var(--ld-ink-3); line-height: 1.5; margin: 0 0 12px; max-width: var(--ld-column); font-size: var(--ld-ui); }
+  .row { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin: 12px 0; }
+  .row .ld-label { color: var(--ld-ink-3); }
+  select { background: #000; color: #fff; border: 1px solid var(--ld-rule); font: inherit; padding: 5px 6px; border-radius: 0; max-width: 100%; }
+  input[type="range"] { accent-color: #fff; }
+  output { font-variant-numeric: tabular-nums; }
+  [hidden] { display: none !important; }
+
+  #play { display: grid; grid-template-columns: minmax(0, 3fr) minmax(280px, 2fr); gap: 24px; align-items: start; }
+  .stage { position: relative; aspect-ratio: 4 / 3; max-height: 72vh; width: 100%; background: #0b0b0b; border: 1px solid var(--ld-rule); }
+  .stage canvas { display: block; width: 100%; height: 100%; outline: none; touch-action: none; }
+  .stage .read { position: absolute; left: 10px; top: 8px; right: 10px; pointer-events: none; display: flex; flex-direction: column; gap: 4px; }
+  .stage .read span:last-child { color: var(--ld-ink-3); font-size: var(--ld-tiny); font-variant-numeric: tabular-nums; }
+  .refs { position: absolute; right: 8px; bottom: 8px; display: flex; gap: 6px; pointer-events: none; }
+  .refs figure { margin: 0; width: 84px; opacity: .45; transition: opacity .15s; }
+  .refs figure.is-near { opacity: 1; }
+  .refs img { display: block; width: 84px; height: 84px; object-fit: cover; border: 1px solid var(--ld-rule); }
+  .refs img.is-mirrored { transform: scaleX(-1); }
+  .refs figcaption { font-size: var(--ld-tiny); color: var(--ld-ink-2); margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  .transport { display: grid; grid-template-columns: auto 1fr auto; gap: 8px 12px; align-items: center; margin-top: 12px; }
+  .transport .ld-chips { flex-wrap: nowrap; }
+  .transport input { width: 100%; }
+  .track { position: relative; height: 30px; margin: 2px 0 0; grid-column: 1 / -1; border-top: 1px solid #333; }
+  .track button {
+    position: absolute; top: 0; transform: translateX(-50%); background: none; border: 0; color: var(--ld-ink-3); font: var(--ld-tiny) var(--ld-font);
+    padding: 6px 2px 0; cursor: pointer; white-space: nowrap;
+  }
+  .track button::before { content: ""; position: absolute; left: 50%; top: 0; height: 5px; border-left: 1px solid #fff; }
+  .track button.is-on { color: #fff; }
+  .track button:hover { color: #fff; text-decoration: underline; }
+
+  .side .ld-panel { margin-bottom: 12px; }
+  .side .ld-panel > .full { grid-column: 1 / -1; }
+  .side p { margin: 0; }
+  .side .ld-chips { gap: 6px; }
+  #tags { color: var(--ld-ink-2); line-height: 1.6; }
+  #tags b { font-weight: 400; color: #fff; display: block; }
+  #tags .doubt { color: #ffd400; }
+
+  #graph { position: relative; border: 1px solid var(--ld-rule); background: #0b0b0b; }
+  #graph svg { display: block; width: 100%; height: auto; }
+  #graph .edge { stroke: #fff; fill: none; }
+  #graph .edge.is-cycle { stroke-opacity: 1 !important; stroke-width: 1.6; }
+  #graph .edge.is-next { stroke-opacity: .9 !important; }
+  #graph .edge.is-walk { stroke: #ffd400; stroke-opacity: 1 !important; stroke-width: 1.8; }
+  #graph .node { cursor: pointer; }
+  #graph .node rect { fill: #000; stroke: #fff; stroke-width: 1; }
+  #graph .node text { fill: #fff; font: 10px var(--ld-font); text-anchor: middle; dominant-baseline: central; pointer-events: none; }
+  #graph .node.is-mirror rect { stroke-dasharray: 3 2; }
+  #graph .node.is-doubt text { fill: #999; }
+  #graph .node.is-doubt rect { stroke: #777; }
+  #graph .node:hover rect { fill: #333; }
+  #graph .node.is-queued rect { stroke: #ffd400; stroke-dasharray: none; }
+  #graph .node.is-to rect { fill: #555; }
+  #graph .node.is-from rect, #graph .node.is-at rect { fill: #fff; stroke: #fff; }
+  #graph .node.is-from text, #graph .node.is-at text { fill: #000; }
+  #graph .axis { fill: #777; font: 10px var(--ld-font); }
+  #graph .band { stroke: #333; stroke-dasharray: 2 4; }
+  #tip {
+    position: absolute; z-index: 2; pointer-events: none; background: #000; border: 1px solid var(--ld-rule); padding: 6px; width: 172px;
+    font-size: var(--ld-tiny); line-height: 1.5; color: var(--ld-ink-2);
+  }
+  #tip img { display: block; width: 158px; height: 158px; object-fit: cover; margin-bottom: 6px; }
+  #tip img.is-mirrored { transform: scaleX(-1); }
+  #tip b { font-weight: 400; color: #fff; display: block; }
+  #tip .doubt { color: #ffd400; }
+
+  @media (max-width: 860px) { main { padding-inline: 16px; } #play { grid-template-columns: 1fr; } .refs figure { width: 60px; } .refs img { width: 60px; height: 60px; } }
+</style>
+</head>
+<body>
+<header>
+  <a href="/tools/skier/">← Skier poses</a>
+  <h1>Skier play</h1>
+  <span class="ld-meta" id="count"></span>
+</header>
+<main>
+  <section id="play">
+    <div>
+      <div class="stage" id="stage">
+        <canvas id="gl"></canvas>
+        <div class="read"><span id="now"></span><span id="numbers"></span></div>
+        <div class="refs" id="refs"></div>
+      </div>
+      <div class="transport">
+        <div class="ld-chips">
+          <button class="ld-chip" id="back" title="Step back one frame (←)">◂</button>
+          <button class="ld-chip" id="toggle" title="Play or pause (space)">Pause</button>
+          <button class="ld-chip" id="fwd" title="Step forward one frame (→)">▸</button>
+        </div>
+        <input id="scrub" type="range" min="0" max="1" step="0.001" value="0" aria-label="Time">
+        <output id="clock">0.00 s</output>
+        <div class="track" id="track"></div>
+      </div>
+      <div class="row">
+        <span class="ld-label">Speed</span>
+        <input id="speed" type="range" min="0.1" max="2" step="0.05" value="1" style="width:140px" aria-label="Speed">
+        <output id="speedVal">1.00×</output>
+        <div class="ld-chips">
+          <button class="ld-chip" id="mirror" aria-pressed="false" title="Play everything as its mirror image (M)">Mirror</button>
+          <button class="ld-chip is-on" id="flow" aria-pressed="true" title="Carry speed through each pose instead of stopping on it">Flow</button>
+          <button class="ld-chip is-on" id="skeleton" aria-pressed="true">Skeleton</button>
+          <button class="ld-chip" id="block" aria-pressed="false">One box</button>
+          <button class="ld-chip is-on" id="travel" aria-pressed="true" title="Slide the snow under the skier">Travel</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="side">
+      <div class="ld-chips" id="modes" style="margin-bottom:12px">
+        <button class="ld-chip" data-mode="cycle">Cycles</button>
+        <button class="ld-chip" data-mode="ab">A ⇄ B</button>
+        <button class="ld-chip" data-mode="graph">Graph walk</button>
+      </div>
+
+      <div class="ld-panel" data-panel="cycle">
+        <div class="ld-chips full" id="cycles"></div>
+        <p class="full" id="cycleAbout"></p>
+      </div>
+
+      <div class="ld-panel" data-panel="ab">
+        <label class="ld-label" for="a">A</label>
+        <select id="a"></select>
+        <button class="ld-chip" id="am" aria-pressed="false">Mirror</button>
+        <label class="ld-label" for="b">B</label>
+        <select id="b"></select>
+        <button class="ld-chip" id="bm" aria-pressed="false">Mirror</button>
+        <label class="ld-label" for="seconds">Takes</label>
+        <input id="seconds" type="range" min="0.2" max="2" step="0.05" value="0.8">
+        <output class="ld-val" id="secondsVal">0.80 s</output>
+        <p class="full" id="abAbout"></p>
+      </div>
+
+      <div class="ld-panel" data-panel="graph">
+        <p class="full">Click a pose in the graph below. The skier takes the cheapest allowed path there; click more to queue them.</p>
+        <p class="full" id="walk"></p>
+        <div class="ld-chips full"><button class="ld-chip" id="clear">Stop here</button></div>
+      </div>
+
+      <div class="ld-panel">
+        <div class="full" id="tags"></div>
+      </div>
+    </div>
+  </section>
+
+  <div class="ld-divider"></div>
+
+  <section>
+    <h2>Transition graph</h2>
+    <p>Every pose, its mirror image (dashed, key ending m) and a few symmetrised neutral stances (key ending s). Across: how far the pose
+      is laid into a turn, left turns on the left. Down: how low it sits; the top band is off the snow. Lines are allowed moves, brighter
+      when cheaper. Grey poses carry doubts about their 3D lift. Click one to send the skier there.</p>
+    <div id="graph"><div id="tip" hidden></div></div>
+  </section>
+
+  <section>
+    <p>Poses from <a href="/tools/skier/">the pose gallery</a> (<a href="../poses.json">poses.json</a>), turned into joint rotations by
+      <code>apps/web/src/skier/pose/</code>: a body-relative stance frame, mirroring, a distance, this graph and a sampler whose output a
+      physics skier can track. The frame, the conventions and the weaknesses are in its README.</p>
+  </section>
+</main>
+<script defer src="./bundle.js"></script>
+</body>
+</html>

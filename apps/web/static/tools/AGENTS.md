@@ -11,6 +11,11 @@ plain HTTP. This file is served at `https://lassenordahl.com/tools/AGENTS.md`.
 | `skigame` | https://lassenordahl.com/tools/skigame/ | github.com/lassenordahl/skigame `lookbook/` |
 | `mountain` | https://lassenordahl.com/tools/mountain/ | This repo: `apps/web/static/tools/mountain/` and `apps/web/src/mountain/` (share links only) |
 | `glade` | https://lassenordahl.com/tools/glade/ | This repo: `apps/web/static/tools/glade/` and `apps/web/src/glade/` (share links only, no saved state) |
+| `skier` | https://lassenordahl.com/tools/skier/ | This repo: `apps/web/static/tools/skier/` (`poses.json` is the pose set) and `apps/web/src/skier/` (`rig.mjs` builds the box character). No saved state |
+| `skier-play` | https://lassenordahl.com/tools/skier/play/ | This repo: `apps/web/static/tools/skier/play/`, `apps/web/src/skier/play.js` (the page) and `apps/web/src/skier/pose/` (the headless pose layer: rotations, mirroring, transition graph, sampler; see its `README.md`). Share links only, no saved state |
+| `skier-ski` | https://lassenordahl.com/tools/skier/ski/ | This repo: `apps/web/static/tools/skier/ski/`, `apps/web/src/skier/ski/view.js` (the page) and `apps/web/src/skier/ski/` (the ski geometry module: presets, shape, EI/GJ, snow stations, mesh; see its `README.md`). Share links only, no saved state |
+| `skier-snow` | https://lassenordahl.com/tools/skier/snow/ | This repo: `apps/web/static/tools/skier/snow/`, `apps/web/src/skier/physics/snow/view.js` (the page) and `apps/web/src/skier/physics/snow/` (the ski–snow contact module: laws, snow types, terrain slices, validation scenarios; see its `README.md`). Share links only, no saved state |
+| `skier-ragdoll` | https://lassenordahl.com/tools/skier/ragdoll/ | This repo: `apps/web/static/tools/skier/ragdoll/`, `apps/web/src/skier/physics/body/view.js` (the page) and `apps/web/src/skier/physics/body/` (the Jolt active ragdoll: boots, ISO bindings, pose tracking, aero, stub/real snow; see its `README.md`). Share links only, no saved state |
 
 ## Read saved settings (no secret needed)
 

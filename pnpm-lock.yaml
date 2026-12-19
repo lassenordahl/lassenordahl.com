@@ -72,6 +72,9 @@ importers:
       html-webpack-plugin:
         specifier: ^5.5.0
         version: 5.6.6(webpack@5.105.4(webpack-cli@4.10.0))
+      jolt-physics:
+        specifier: ^1.1.2
+        version: 1.1.2
       lucide:
         specifier: ^0.562.0
         version: 0.562.0
@@ -2107,6 +2110,9 @@ packages:
   jest-worker@27.5.1:
     resolution: {integrity: sha512-7vuh85V5cdDofPyxn58nrPjBktZo0u9x1g8WtjQol+jZDaE+fhN+cIvTj11GndBnMnyfrUOG1sZQxCdjKh+DKg==}
     engines: {node: '>= 10.13.0'}
+
+  jolt-physics@1.1.2:
+    resolution: {integrity: sha512-rkwIYyagu1O7Kl4LbeUcfoYDKAHXcBl6KuJEXjGLcPWTrWO81sCB5IOMnMkiIjpgr+HnVqcAySAKnYlVW5mKXg==}
 
   js-tokens@4.0.0:
     resolution: {integrity: sha512-RdJUflcE3cUzKiMqQgsCu06FPu9UdIJO0beYbPhHN4k6apgJtifcoCtT9bcxOpYBtpD2kCM6Sbzg4CausW/PKQ==}
@@ -5315,6 +5321,8 @@ snapshots:
       '@types/node': 25.5.0
       merge-stream: 2.0.0
       supports-color: 8.1.1
+
+  jolt-physics@1.1.2: {}
 
   js-tokens@4.0.0: {}
 
