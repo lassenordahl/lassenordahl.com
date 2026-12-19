@@ -13,7 +13,6 @@ const $=s=>document.querySelector(s)
 const canvas=$('canvas'),status=$('output'),hud=$('#hud'),wipeoutEl=$('#wipeout')
 const hintLeft=$('#hint-left'),hintRight=$('#hint-right'),modeBtn=$('#mode'),helpEl=$('#help')
 const trickEl=$('#trick'),skisEl=$('#skis')
-const TILT=55.7*Math.PI/180
 // How far the camera sits while skiing. A phone is held closer and has no distance slider.
 const PHONE=typeof matchMedia==='function'&&matchMedia('(pointer:coarse)').matches
 const SKI_DISTANCE=PHONE?5.5:11
@@ -24,6 +23,24 @@ function savedDistance(){
     const d=parseFloat(localStorage.getItem(DISTANCE_KEY))
     return d>=.8&&d<=14?d:SKI_DISTANCE
   }catch{return SKI_DISTANCE}
+}
+
+// How the camera looks at the skier, as the person last set it: kept across page loads.
+// tilt: degrees down from level. orbit: degrees round the skier from the usual downhill side.
+// lens: field of view in degrees. high: where on the screen the skier rides, -1 low .. 1 high.
+const CAMERA_KEY='ski-camera'
+const CAMERA_DEFAULT={tilt:55.7,orbit:0,lens:32,high:0}
+const CAMERA_RANGE={tilt:[15,88],orbit:[-180,180],lens:[18,70],high:[-1,1]}
+function savedCamera(){
+  const cam={...CAMERA_DEFAULT}
+  try{
+    const kept=JSON.parse(localStorage.getItem(CAMERA_KEY)||'{}')
+    for(const k in cam){
+      const v=Number(kept[k]),[lo,hi]=CAMERA_RANGE[k]
+      if(kept[k]!=null&&v>=lo&&v<=hi)cam[k]=v
+    }
+  }catch{}
+  return cam
 }
 
 function fail(error){
@@ -93,6 +110,7 @@ async function start(){
   let mode='explore'
   let activeLandmark='Course'
   let skiCamAngle=0,skiCamY=0,skiCamInit=false
+  const cam=savedCamera()
   let wipeoutShownAt=0,hudLastUpdate=0,spawning=false,slowSince=0
   const hikeEl=$('#hike')
   const riderU=ground.material.uniforms.rider,riderTimeU=ground.material.uniforms.riderTime
@@ -183,7 +201,8 @@ async function start(){
 
   // Which way the skier turns (+1 their right) for a screen side (+1 right): the same turn
   // whether they are coming down toward the camera or heading away up the hill.
-  const steerFor=screen=>-screen
+  // Seen from behind (the camera swung round past the side) the screen's left is the skier's left.
+  const steerFor=screen=>Math.abs(cam.orbit)>90?screen:-screen
   function noteFlick(side,power){
     flicks.push({side,at:performance.now(),power})
   }
@@ -321,6 +340,7 @@ async function start(){
       skier.setVisible(false)
       skiTouches.clear()
       keys.clear()
+      if(camera.fov!==CAMERA_DEFAULT.lens){camera.fov=CAMERA_DEFAULT.lens;camera.updateProjectionMatrix()}
       distance(Math.max(3,goal.distance))
       request()
     }
@@ -401,19 +421,24 @@ async function start(){
       const dGap=goal.distance-current.distance
       current.distance=Math.abs(dGap)<1e-4?goal.distance:current.distance+dGap*(-Math.expm1(-dtMs/75))
 
-      const streamRadius=current.distance*Math.max(.87,Math.min(2,.5*camera.aspect))
+      // A flatter look or a wider lens sees further up the hill, so more of it has to be there.
+      const tilt=cam.tilt*Math.PI/180,around=skiCamAngle+cam.orbit*Math.PI/180
+      const reach=Math.min(3,1/Math.sin(tilt))*Math.max(1,Math.tan(cam.lens*Math.PI/360)/Math.tan(16*Math.PI/180))
+      const streamRadius=current.distance*Math.max(.87,Math.min(2,.5*camera.aspect))*reach
+      if(camera.fov!==cam.lens){camera.fov=cam.lens;camera.updateProjectionMatrix()}
       ready(wp.x,wp.z,streamRadius)
       status.hidden=true
 
-      const offset=current.distance*Math.cos(TILT)
+      const offset=current.distance*Math.cos(tilt)
       camera.position.set(
-        wp.x+offset*Math.sin(skiCamAngle),
-        skiCamY+current.distance*Math.sin(TILT),
-        wp.z+offset*Math.cos(skiCamAngle),
+        wp.x+offset*Math.sin(around),
+        skiCamY+current.distance*Math.sin(tilt),
+        wp.z+offset*Math.cos(around),
       )
       camera.lookAt(wp.x,skiCamY,wp.z)
       // On a phone the skier rides in the top third, leaving the screen below for what is coming.
-      if(PHONE)camera.rotateX(-Math.atan(.3*Math.tan(camera.fov*Math.PI/360)))
+      const high=Math.max(-.8,Math.min(.8,(PHONE?.3:0)+.6*cam.high))
+      if(high)camera.rotateX(-Math.atan(high*Math.tan(camera.fov*Math.PI/360)))
       trees(camera)
       render(now)
       updateHud(now)
@@ -507,6 +532,31 @@ async function start(){
     else select(landmark('Chute',views))
   }
   slider.oninput=()=>chooseDistance(slider.valueAsNumber)
+  // Camera sliders: each sets one number of `cam`, shows it, and saves the lot.
+  const camInputs={tilt:$('#cam-tilt'),orbit:$('#cam-orbit'),lens:$('#cam-lens'),high:$('#cam-high')}
+  function showCamera(){
+    for(const k in camInputs){
+      camInputs[k].value=cam[k]
+      camInputs[k].nextElementSibling.textContent=k==='high'?cam[k].toFixed(2):`${Math.round(cam[k])}°`
+    }
+    request()
+  }
+  for(const k in camInputs){
+    const [lo,hi]=CAMERA_RANGE[k]
+    camInputs[k].min=lo
+    camInputs[k].max=hi
+    camInputs[k].oninput=()=>{
+      cam[k]=camInputs[k].valueAsNumber
+      try{localStorage.setItem(CAMERA_KEY,JSON.stringify(cam))}catch{}
+      showCamera()
+    }
+  }
+  $('#cam-reset').onclick=()=>{
+    Object.assign(cam,CAMERA_DEFAULT)
+    try{localStorage.removeItem(CAMERA_KEY)}catch{}
+    showCamera()
+  }
+  showCamera()
 
   const params=new URLSearchParams(location.hash.slice(1))
   const radius=parseFloat(params.get('r')),angle=parseFloat(params.get('a')),d=parseFloat(params.get('d'))

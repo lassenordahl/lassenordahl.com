@@ -60,6 +60,8 @@
     nav { display:flex; gap:6px; overflow-x:auto; }
     .ld-chip { min-height:38px; flex:1; padding:6px 10px; white-space:nowrap; }
     .distance { margin:10px 0 6px; }
+    .camera { flex-wrap:wrap; margin-top:0; }
+    .camera span { min-width:3.2em; }
     input { flex:1; min-width:60px; height:32px; accent-color:white; }
     p { margin:0; line-height:1.6; }
     @media (max-width:480px) { .ld-chip { padding:5px 7px; } }
@@ -116,6 +118,13 @@
       <input type="range" id="distance" min="0.8" max="14" value="11" step=".1">
       <span id="value"></span>
       <button class="ld-chip" style="flex:none" id="reset">Reset</button>
+    </div>
+    <div class="distance camera" aria-label="Camera">
+      <label for="cam-tilt">Tilt</label><input type="range" id="cam-tilt" step=".1"><span></span>
+      <label for="cam-orbit">Orbit</label><input type="range" id="cam-orbit" step="1"><span></span>
+      <label for="cam-lens">Lens</label><input type="range" id="cam-lens" step="1"><span></span>
+      <label for="cam-high">Height</label><input type="range" id="cam-high" step=".05"><span></span>
+      <button class="ld-chip" style="flex:none" id="cam-reset">Reset camera</button>
     </div>
     <p id="help" class="ld-meta"></p>
   </footer>
