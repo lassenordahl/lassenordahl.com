@@ -22,6 +22,8 @@ export const FEEL = {
   skatePush: { v: 6, min: 0, max: 8, step: 0.1, group: "Flats", about: "Strength of the skate push (m/s²). Above gravity × slope it climbs." },
   fallLineSeek: { v: 1.6, min: 0, max: 6, step: 0.1, group: "Flats", about: "How fast idle skis swing downhill when nearly stopped." },
   climbEase: { v: 0.55, min: 0.2, max: 1, step: 0.05, group: "Flats", about: "Share of gravity felt while travelling uphill. Lower carries more speed over rollers; 1 is honest." },
+  polePush: { v: 2.6, min: 0, max: 6, step: 0.1, group: "Flats", about: "Speed one double-pole push adds from a standstill (m/s)." },
+  poleSpeed: { v: 10, min: 2, max: 20, step: 0.5, group: "Flats", about: "Speed at which poling stops helping (m/s)." },
   momentumKeep: { v: 1.0, min: 0, max: 1, step: 0.05, group: "Flats", about: "Speed kept through a dip or up a roller. 1 loses only what gravity takes." },
 
   // --- turning -------------------------------------------------------------
@@ -54,6 +56,8 @@ export const FEEL = {
   airGravity: { v: 8.4, min: 2, max: 9.81, step: 0.1, group: "Air", about: "Gravity while airborne. Lower floats longer." },
   dropGravity: { v: 24, min: 4, max: 40, step: 0.5, group: "Air", about: "Gravity when you roll off a drop without popping (m/s²). Higher gets back on the snow sooner." },
   airDrag: { v: 0.1, min: 0, max: 1, step: 0.01, group: "Air", about: "Share of forward speed shed per second in the air." },
+  oneLegPop: { v: 0.8, min: 0.3, max: 1, step: 0.05, group: "Air", about: "Height of a one-legged flick jump, as a share of a two-legged one." },
+  flickSpin: { v: 4.2, min: 0, max: 12, step: 0.1, group: "Air", about: "Spin a one-sided flick starts (rad/s). It keeps turning until the skis come round." },
   popSpeed: { v: 3.4, min: 0, max: 8, step: 0.1, group: "Air", about: "Lift-off speed of a fully charged pop (m/s)." },
   popCharge: { v: 0.32, min: 0.05, max: 1, step: 0.01, group: "Air", about: "Seconds of crouch for a full pop." },
   stick: { v: 3, min: 1, max: 6, step: 0.05, group: "Air", about: "How strongly legs hold the snow over a crest. 1 leaves the ground at every roll." },
@@ -75,6 +79,7 @@ export const FEEL = {
   stumbleTime: { v: 0.75, min: 0.1, max: 2, step: 0.05, group: "Landing", about: "Seconds of reduced control after a sketchy landing." },
 
   // --- crashing ------------------------------------------------------------
+  rockCrash: { v: 2.5, min: 0.5, max: 15, step: 0.5, group: "Crash", about: "Speed over bare rock that throws you (m/s). Always a yardsale." },
   treeCrash: { v: 6, min: 0.5, max: 10, step: 0.1, group: "Crash", about: "Speed into something solid that crashes (m/s)." },
   ragdollGravity: { v: 7, min: 3, max: 9.81, step: 0.1, group: "Crash", about: "Gravity on the tumbling body. Takes effect on the next stretch of slope." },
   yardsale: { v: 16, min: 2, max: 25, step: 0.5, group: "Crash", about: "Crash speed above which skis, poles and hat all come off." },

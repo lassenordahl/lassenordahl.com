@@ -68,6 +68,7 @@ export function createRider({ terrain, feel = feelDefaults(), ski = SKIS[DEFAULT
     stumble: 0, // seconds of reduced control left
     backseat: 0, // -1 over the tips .. +1 back seat, from the last landing
     crouchTime: 0,
+    rockT: 0, poleT: 0, poling: 0, spinMomentum: 0, spinGoal: 0,
     landT: 9, // seconds since the last landing
     revertT: 0,
     spinOutT: 0,
@@ -106,7 +107,7 @@ export function createRider({ terrain, feel = feelDefaults(), ski = SKIS[DEFAULT
     const speed = len(s.v);
     events.push({
       type: "crash", reason, speed,
-      yardsale: speed > F.yardsale || reason === "slam" || ((reason === "tree" || reason === "wall") && speed > F.yardsale * 0.6),
+      yardsale: speed > F.yardsale || reason === "slam" || reason === "rock" || ((reason === "tree" || reason === "wall") && speed > F.yardsale * 0.6),
       ...extra,
     });
   }
@@ -146,6 +147,7 @@ export function createRider({ terrain, feel = feelDefaults(), ski = SKIS[DEFAULT
     s.spinRate = s.yawRate * F.spinCarry;
     s.armSpin = s.armFlip = false;
     s.tricked = false;
+    s.spinMomentum = 0;
     s.floaty = s.v[1] > 0.8;
     s.pitch = Math.asin(clamp(f[1], -1, 1));
     s.pitchRate = 0;
@@ -163,6 +165,11 @@ export function createRider({ terrain, feel = feelDefaults(), ski = SKIS[DEFAULT
     const snow = terrain.snow(x, z);
     s.n = n;
     s.snow = snow;
+    // Bare rock grabs the bases: at any real speed that is the end of the run.
+    if (snow.rock > 0.5) {
+      s.rockT += h;
+      if (s.rockT > 0.05 && len(s.v) > F.rockCrash) return crash("rock");
+    } else s.rockT = 0;
 
     // Travel stays in the snow plane.
     let vn = dot(s.v, n);
@@ -174,6 +181,38 @@ export function createRider({ terrain, feel = feelDefaults(), ski = SKIS[DEFAULT
     s.speed = speed;
     s.beta = beta;
     const control = s.stumble > 0 ? 0.5 : 1;
+
+    // --- jump: a flick. Both legs push straight up off the snow; one leg pushes less and, being
+    // off-centre, twists the body round: the spin it starts is kept until the landing (see air).
+    if (input.jump && s.stumble <= 0) {
+      const j = input.jump, side = j.side || 0, power = clamp(j.power ?? 1, 0.3, 1);
+      const pop = F.popSpeed * K.ride.pop * power * (side ? F.oneLegPop : 1);
+      s.v = [vt[0] + n[0] * pop, vt[1] + n[1] * pop, vt[2] + n[2] * pop];
+      events.push({ type: "pop", power, side });
+      s.crouchTime = 0;
+      beginAir(f);
+      s.armSpin = s.armFlip = s.floaty = true;
+      if (side) {
+        // How much air is there to turn in? Follow the flight ahead until it meets the snow.
+        let T = 0;
+        for (let t = 0.05; t < 4; t += 0.05) {
+          T = t;
+          if (s.p[1] + s.v[1] * t - 0.5 * F.airGravity * t * t < terrain.height(s.p[0] + s.v[0] * t, s.p[2] + s.v[2] * t)) break;
+        }
+        // The skier winds up for the turn the air allows: a full turn if there is room (a half
+        // on skis that land switch), wound a little harder when it is tight. With no room for
+        // either it is a shifty: the skis are thrown out and come back.
+        const rate = F.flickSpin * K.ride.spin * (0.6 + 0.4 * power), reach = rate * 1.3 * T;
+        const goal = reach > TAU * 0.7 ? TAU : K.ride.switchOk && reach > Math.PI * 0.7 ? Math.PI : 0;
+        if (goal) {
+          s.spinMomentum = -side * clamp(goal / (0.8 * T) / 1.3, rate * 0.5, rate * 1.5);
+          s.spinRate = s.spinMomentum;
+          s.spinGoal = goal;
+          s.tricked = true;
+        } else s.spinRate = -side * Math.min(rate, 2.6);
+      }
+      return;
+    }
 
     // --- pop: crouch, then let go ---
     if (input.crouch) s.crouchTime += h;
@@ -204,7 +243,7 @@ export function createRider({ terrain, feel = feelDefaults(), ski = SKIS[DEFAULT
     const wPivot = -s.steer * control * F.pivotRate * K.ride.pivot * (1 - 0.45 * softness * (1 - 0.6 * K.ride.float))
       / (1 + (speed / F.pivotFade) ** 2)
       // Slow skis are not twisted round to point up the hill: only a carve with speed behind it climbs.
-      * (1 - smooth(0.02, 0.22, f[1]) * (1 - smooth(4, 8, speed)));
+      * (1 - smooth(0.02, 0.22, f[1]) * (1 - smooth(4, 8, speed)) * (s.steer * wrap(Math.atan2(n[0], n[2]) - s.yaw) < 0 ? 0 : 1));
     const idle = (1 - Math.abs(s.steer)) * (1 - s.slide);
     let wAlign = speed > 0.5 ? beta * F.alignRate * idle * smooth(0.5, 3, speed) : 0;
     // Just landed close to straight: pulled into line.
@@ -278,6 +317,16 @@ export function createRider({ terrain, feel = feelDefaults(), ski = SKIS[DEFAULT
       a[0] += f[0] * push; a[1] += f[1] * push; a[2] += f[2] * push;
     }
     s.pushing = toward(s.pushing, pushing ? 1 : 0, h, 0.15);
+    // A double-pole push: both poles planted and driven back, a shove forward that fades with speed.
+    if (input.pole && s.poleT <= 0 && s.slide < 0.3 && s.stumble <= 0) { s.poleT = 0.6; events.push({ type: "pole" }); }
+    if (s.poleT > 0) {
+      if (s.poleT > 0.32) {
+        const shove = (F.polePush / 0.28) * Math.max(0, 1 - Math.max(0, vf) / F.poleSpeed);
+        a[0] += f[0] * shove; a[1] += f[1] * shove; a[2] += f[2] * shove;
+      }
+      s.poleT -= h;
+    }
+    s.poling = toward(s.poling, s.poleT > 0.2 ? 1 : 0, h, 0.08);
 
     vt = [vt[0] + a[0] * h, vt[1] + a[1] * h, vt[2] + a[2] * h];
 
@@ -364,8 +413,16 @@ export function createRider({ terrain, feel = feelDefaults(), ski = SKIS[DEFAULT
     const quick = 1 + 0.35 * s.tuck;
     const vh = Math.hypot(s.v[0], s.v[2]);
 
-    if (steering) s.spinRate = toward(s.spinRate, -s.steer * F.spinRate * K.ride.spin * quick, h, F.spinTau);
-    else {
+    if (steering) { s.spinRate = toward(s.spinRate, -s.steer * F.spinRate * K.ride.spin * quick, h, F.spinTau); s.spinMomentum = 0; }
+    else if (s.spinMomentum) {
+      // A spin thrown at take-off keeps turning (tucking in speeds it up) until the skis come
+      // round close to the line of flight after at least most of a turn; then it is stopped there.
+      let e = wrap(Math.atan2(s.v[0], s.v[2]) - s.yaw);
+      if (K.ride.switchOk && Math.abs(e) > Math.PI / 2) e = wrap(e + Math.PI);
+      const need = (s.spinGoal || TAU) - 40 * DEG;
+      if (Math.abs(s.spinTotal) > need && Math.abs(e) < F.assistDeg * DEG) s.spinMomentum = 0;
+      else s.spinRate = toward(s.spinRate, s.spinMomentum * quick, h, 0.1);
+    } else {
       let e = wrap(Math.atan2(s.v[0], s.v[2]) - s.yaw);
       if (K.ride.switchOk && Math.abs(e) > Math.PI / 2) e = wrap(e + Math.PI);
       // Close to straight: pulled into line. Otherwise the spin keeps going.
@@ -476,7 +533,7 @@ export function createRider({ terrain, feel = feelDefaults(), ski = SKIS[DEFAULT
     else air(input, h);
   }
 
-  /** Advance by dt seconds of input { steer, slide, tuck, crouch, flip }. */
+  /** Advance by dt seconds of input { steer, slide, tuck, crouch, flip, jump: {power, side} once, pole: true once }. */
   function step(input, dt) {
     acc += Math.min(dt, 0.1);
     let n = 0;
@@ -495,7 +552,7 @@ export function createRider({ terrain, feel = feelDefaults(), ski = SKIS[DEFAULT
       t: 0, p: [x, footprint(x, z, yaw), z], v: [f[0] * speed, f[1] * speed, f[2] * speed],
       yaw, yawRate: 0, grounded: true, crashed: false, crashReason: null,
       steer: 0, slide: 0, tuck: 0, edge: 0, skid: 0, beta: 0, speed, load: 1, sink: 0,
-      pushing: 0, wobble: 0, stumble: 0, backseat: 0, crouchTime: 0, landT: 9, revertT: 0, spinOutT: 0, stallT: 0,
+      pushing: 0, wobble: 0, stumble: 0, backseat: 0, crouchTime: 0, rockT: 0, poleT: 0, poling: 0, spinMomentum: 0, landT: 9, revertT: 0, spinOutT: 0, stallT: 0,
       airTime: 0, pitch: 0, spinRate: 0, pitchRate: 0, spinTotal: 0, flipTotal: 0, n,
     });
     acc = 0;

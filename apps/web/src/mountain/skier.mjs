@@ -140,6 +140,7 @@ export function createMountainSkier({
   links,
   ramps,
   structures = null,
+  cover = null, // (x, z) -> the mountain's snow cover there as the ground shader reads it (0 to 0.08); under about 0.009 shows as rock
   library = null,
   seed = 178,
 }) {
@@ -173,12 +174,24 @@ export function createMountainSkier({
   }
 
   /** Loose snow at a point: depth in metres, how groomed, whether it is ice. */
+  function bareAt(mx, mz, under) {
+    const c = cover(mx, mz);
+    if (c < under) return true;
+    if (c >= under + 0.01) return false;
+    // The slope over a few metres, so a mogul is not taken for a cliff.
+    const e = 3 * M, ny = 1 / Math.hypot((surfaceY(mx + e, mz) - surfaceY(mx - e, mz)) / (2 * e), 1, (surfaceY(mx, mz + e) - surfaceY(mx, mz - e)) / (2 * e));
+    const t = 1 - clamp((ny - 0.55) / 0.35, 0, 1);
+    return c - 0.01 * t * t * (3 - 2 * t) < under;
+  }
   function snowAt(mx, mz) {
     const { onRamp } = visualSurfaceAt(mx, mz);
     const firm = onRamp ? 1 : groomWeightAt(mx, mz);
     const ice = !onRamp && firm < 0.3 && inIce(mx, mz, chuteSite) ? 1 : 0;
-    const depth = ice ? 0 : lerp(powder.depthAt(mx, mz), GROOMED_DEPTH, firm);
-    return { depth, firm, ice };
+    // Bare rock: where the mountain's own snow cover runs out (the same test the ground is drawn with).
+    // Rock as the ground shader draws it: where the snow cover has run out, sooner on steep ground.
+    const rock = !onRamp && firm < 0.3 && cover && Math.hypot(mx, mz) > 1.9 && bareAt(mx, mz, 0.009) ? 1 : 0;
+    const depth = ice || rock ? 0 : lerp(powder.depthAt(mx, mz), GROOMED_DEPTH, firm);
+    return { depth, firm, ice, rock };
   }
 
   // --- Solid things: tree trunks, hashed on a 4 m grid ---
@@ -254,6 +267,7 @@ export function createMountainSkier({
       return s;
     },
     collide,
+    cover: (x, z) => (cover ? cover(x * M, z * M) : 1), // the mountain's snow cover there, for looking into rock
   };
   let feel = feelDefaults();
   let skiId = DEFAULT_SKI;
@@ -331,13 +345,15 @@ export function createMountainSkier({
     g.fillRect(0, 0, 32, 32);
     return new THREE.CanvasTexture(c);
   })();
-  const MAX_SPRAY = 320;
+  const MAX_SPRAY = 520;
   const sprayPos = new Float32Array(MAX_SPRAY * 3);
   const sprayVel = new Float32Array(MAX_SPRAY * 3);
   const sprayLife = new Float32Array(MAX_SPRAY);
   const sprayGeom = new THREE.BufferGeometry();
+  const sprayCol = new Float32Array(MAX_SPRAY * 3).fill(1);
   sprayGeom.setAttribute('position', new THREE.BufferAttribute(sprayPos, 3));
-  const sprayMat = new THREE.PointsMaterial({ color: 0xffffff, map: sprayTex, size: 0.6 * M, transparent: true, opacity: 0.62, depthWrite: false, sizeAttenuation: true });
+  sprayGeom.setAttribute('color', new THREE.BufferAttribute(sprayCol, 3));
+  const sprayMat = new THREE.PointsMaterial({ color: 0xffffff, vertexColors: true, map: sprayTex, size: 0.6 * M, transparent: true, opacity: 0.62, depthWrite: false, sizeAttenuation: true });
   const sprayPoints = new THREE.Points(sprayGeom, sprayMat);
   sprayPoints.frustumCulled = false;
   root.add(sprayPoints);
@@ -350,9 +366,13 @@ export function createMountainSkier({
   }
 
   /** Throw `count` puffs from a point (mountain units) with a velocity (units/s). */
-  function emitSpray(x, y, z, vx, vy, vz, count, spread = 3.4) {
+  function emitSpray(x, y, z, vx, vy, vz, count, spread = 3.4, grey = 1) {
+    sprayGeom.attributes.color.needsUpdate = true;
     for (let k = 0; k < count; k++) {
       const i = sprayCursor;
+      // Snow is white; rock chips are a spread of warm greys.
+      const g = grey >= 1 ? 1 : grey * (0.7 + Math.random() * 0.6);
+      sprayCol[i * 3] = g; sprayCol[i * 3 + 1] = g * (grey >= 1 ? 1 : 0.94); sprayCol[i * 3 + 2] = g * (grey >= 1 ? 1 : 0.86);
       sprayCursor = (sprayCursor + 1) % MAX_SPRAY;
       sprayPos[i * 3] = x + (Math.random() - 0.5) * 0.5 * M;
       sprayPos[i * 3 + 1] = y + Math.random() * 0.3 * M;
@@ -573,6 +593,7 @@ export function createMountainSkier({
   // --- Drawing the rider ---
   const local = (g) => [g[0] - origin.x / M, g[1] - origin.y / M, g[2] - origin.z / M];
 
+  let proud = 0;
   function poseRide(dt) {
     const s = rider.state;
     const style = skiId;
@@ -583,6 +604,10 @@ export function createMountainSkier({
       Z = unit(sub(h0, scale(Y, dot(h0, Y))));
       X = cross(Y, Z);
       O = add(s.p, scale(Y, ANKLE_HEIGHT - s.sink));
+      // The rider follows the hill with its bumps rounded off; where a bump stands well proud of
+      // that, ride up over it rather than through it.
+      proud += (Math.max(0, height(s.p[0], s.p[2]) - s.p[1] - 0.22) - proud) * (1 - Math.exp(-dt / 0.05));
+      O[1] += proud;
       if (!wasGrounded) {
         // Carry the last air position over, and let it settle onto the snow.
         landSlip = joints ? sub(joints.lankle.map((c, i) => (c + joints.rankle[i]) / 2), O) : [0, 0, 0];
@@ -705,6 +730,26 @@ export function createMountainSkier({
       const y = surfaceY(a[0] * M, a[2] * M) + 0.004;
       emitSpray(a[0] * M, y, a[2] * M, (s.v[0] * 0.3 + lx * 2.2 * amount) * M, (0.8 + amount * 2.2) * M, (s.v[2] * 0.3 + lz * 2.2 * amount) * M, soft > 0.4 ? 4 : 2);
     }
+    // In over the boots: snow breaks round both shins and is carried along, up to the knees when it is deep.
+    if (s.sink > 0.05 && s.speed > 1.5) {
+      const deep = clamp(s.sink / 0.3, 0, 1), go = clamp(s.speed / 10, 0.2, 1.2);
+      const vh = Math.hypot(s.v[0], s.v[2]) || 1, fx = s.v[0] / vh, fz = s.v[2] / vh;
+      const sx = Math.cos(s.yaw), sz = -Math.sin(s.yaw); // the skier's left
+      for (const side of ['l', 'r']) {
+        if (Math.random() > 0.35 + deep * 0.65) continue;
+        const a = joints[side + 'ankle'], k = joints[side + 'knee'], t = Math.random() * deep;
+        const px = a[0] + (k[0] - a[0]) * t + fx * 0.25, pz = a[2] + (k[2] - a[2]) * t + fz * 0.25;
+        const o = side === 'l' ? 1 : -1;
+        emitSpray(px * M, (a[1] + (k[1] - a[1]) * t) * M + 0.002, pz * M,
+          (s.v[0] * 0.75 + sx * o * 1.6) * M, (0.6 + deep * 2.4) * go * M, (s.v[2] * 0.75 + sz * o * 1.6) * M,
+          1 + Math.round(deep * 3 * go), 2.2 + deep * 2);
+      }
+    }
+    // Rock under the skis: chips and grit.
+    if (s.snow.rock > 0.5 && s.speed > 0.5) {
+      const wp = worldPosition();
+      emitSpray(wp.x, surfaceY(wp.x, wp.z) + 0.004, wp.z, s.v[0] * 0.4 * M, 1.4 * M, s.v[2] * 0.4 * M, 6, 3, 0.34);
+    }
     snowfield.flush(renderer);
   }
 
@@ -818,6 +863,7 @@ export function createMountainSkier({
     const s = rider.state;
     const wp = worldPosition();
     emitSpray(wp.x, surfaceY(wp.x, wp.z) + 0.01, wp.z, s.v[0] * 0.3 * M, 1.5 * M, s.v[2] * 0.3 * M, ev.yardsale ? 26 : 12, 5);
+    if (ev.reason === 'rock') emitSpray(wp.x, surfaceY(wp.x, wp.z) + 0.01, wp.z, s.v[0] * 0.4 * M, 2 * M, s.v[2] * 0.4 * M, 40, 6, 0.34);
   }
 
   function syncRagdoll() {
@@ -1022,7 +1068,7 @@ export function createMountainSkier({
     return {
       speed: s.speed,
       kmh: s.speed * 3.6 * feel.hudScale,
-      snowType: s.snow.ice ? 'ice' : s.snow.firm > 0.6 ? 'groomed' : s.snow.depth > 0.3 ? 'deep powder' : 'powder',
+      snowType: s.snow.rock ? 'rock' : s.snow.ice ? 'ice' : s.snow.firm > 0.6 ? 'groomed' : s.snow.depth > 0.3 ? 'deep powder' : 'powder',
       snowDepth: s.snow.depth,
       airborne: !s.grounded && s.airTime > 0.12,
       tuck: s.tuck,

@@ -115,6 +115,7 @@ export function createAnimator(library) {
       const sk = u < 0.55 ? blend(a, b, smooth(0.25, 0.55, u)) : blend(b, c, smooth(0.55, 1, u));
       pose = blend(pose, sk, s.pushing * (1 - s.slide));
     }
+    if (s.poling > 0.03) pose = blend(pose, get(KEY.push, false), s.poling * 0.9);
     if (s.tuck > 0.02) pose = blend(pose, get(s.crouchTime > 0 ? KEY.crouch : KEY.tuck, false), s.tuck * 0.9);
     if (s.landT < 0.4) pose = blend(pose, get(pick(KEY.land, landPick), false), (1 - smooth(0.08, 0.4, s.landT)) * 0.85);
     if (s.stumble > 0 || Math.abs(s.backseat) > 0.05) {

@@ -15,7 +15,8 @@ const hintLeft=$('#hint-left'),hintRight=$('#hint-right'),modeBtn=$('#mode'),hel
 const trickEl=$('#trick'),skisEl=$('#skis')
 const TILT=55.7*Math.PI/180
 // How far the camera sits while skiing. A phone is held closer and has no distance slider.
-const SKI_DISTANCE=typeof matchMedia==='function'&&matchMedia('(pointer:coarse)').matches?5.5:11
+const PHONE=typeof matchMedia==='function'&&matchMedia('(pointer:coarse)').matches
+const SKI_DISTANCE=PHONE?5.5:11
 
 function fail(error){
   console.error(error)
@@ -53,7 +54,7 @@ async function start(){
     worker.postMessage({core,seed},[core])
   })
   const {geometry,axis}=unpack(buffer)
-  const {surface,ground,trees:sites,animate,landmarks,runs,links,ramps,structures}=await build(renderer,scene,geometry,seed)
+  const {surface,ground,trees:sites,animate,landmarks,runs,links,ramps,structures,cover}=await build(renderer,scene,geometry,seed)
   const groves=new Map([['core',sites]])
   const trees=plantBatches(scene,groves,sites.length)
   const height=railHeight(axis,surface,seed)
@@ -62,7 +63,7 @@ async function start(){
     if(p)views[name]=[p.x,p.z,presets[name][2]]
     else delete views[name]
   }
-  const skier=createMountainSkier({scene,renderer,ground,axis,surface,groves,runs,links,ramps,structures,library,seed})
+  const skier=createMountainSkier({scene,renderer,ground,axis,surface,groves,runs,links,ramps,structures,cover,library,seed})
   const feelUI=mountFeel({panel:$('#feel'),picker:skisEl,toggle:$('#feel-toggle'),skier})
   if(window.ToolState)window.ToolState.mountBadge()
   // For tuning from the console or by an agent: the skier, its rider state and its feel.
@@ -134,33 +135,91 @@ async function start(){
   // --- Controls ---
   // Keyboard: ←/→ (A/D) carve; hold Shift or ↓ (S) with them to slide and check speed;
   // ↑ (W) tuck; hold Space to crouch and let go to pop. In the air ←/→ spin and ↑/↓ flip.
-  // Touch: hold a side to carve; drag that thumb down to slide (further is harder);
-  // hold both to crouch, let go to pop. In the air, drag up or down to flip.
+  // Steering is by screen side: press left and the skier comes round toward the left of the
+  // screen, whichever way they happen to be facing. (Skiing down toward the camera that is the
+  // skier's right; pointed back up the hill it is their left.) The choice is made when the press
+  // starts and kept while it is held, so a carve held right round and up the hill keeps turning
+  // the same way, and holding either side when pointed uphill brings the skis back down.
+  //
+  // Touch: hold a side to carve; drag that thumb down to slide (further is harder); push it up
+  // to tuck. Flick a thumb up to jump: both thumbs is a two-legged pop straight up, one thumb is
+  // a push off one leg that starts a spin toward that side. A flick jump is tucked until it lands.
+  // Both thumbs swiped down when slow is a double-pole push.
   const keys=new Set()
-  const skiTouches=new Map() // pointerId -> {side, y0, y}
+  const skiTouches=new Map() // pointerId -> {side, y0, y, trail:[[t,y]], flicked}
+  let steerLatch=null // {screen:-1|1, steer:-1|1}
+  let flicks=[] // [{side, at, power}] waiting to see if the other thumb joins
+  let jumpTuck=false, wasAir=false
+  let poleArmed=true, poleKeyWas=false
+
+  // Which way the skier must turn (+1 their right) to come round toward a screen side (+1 right).
+  function steerFor(screen){
+    const st=skier.rider.state
+    const facing=Math.cos(st.yaw-skiCamAngle) // +1 skiing toward the camera, -1 away up the hill
+    return (Math.abs(facing)<.12?1:Math.sign(facing))*-screen
+  }
+  function noteFlick(side,power){
+    flicks.push({side,at:performance.now(),power})
+  }
 
   function readSkiInput(){
-    // The camera sits downhill looking up, so screen left is the skier's right.
+    const st=skier.rider.state
     let screenLeft=keys.has('ArrowLeft')||keys.has('KeyA')
     let screenRight=keys.has('ArrowRight')||keys.has('KeyD')
     const up=keys.has('ArrowUp')||keys.has('KeyW'),down=keys.has('ArrowDown')||keys.has('KeyS')
-    let slide=down||keys.has('ShiftLeft')||keys.has('ShiftRight')?1:0
+    const slideKey=down||keys.has('ShiftLeft')||keys.has('ShiftRight')
+    let slide=slideKey?1:0
     let flip=down?1:up?-1:0
-    let touchLeft=false,touchRight=false,touchTuck=false
+    let touchLeft=false,touchRight=false,touchTuck=false,downs=0
     for(const t of skiTouches.values()){
       if(t.side==='left')touchLeft=true
       else touchRight=true
       const dy=t.y-t.y0
       slide=Math.max(slide,Math.min(1,Math.max(0,(dy-14)/70)))
       if(Math.abs(dy)>34)flip=dy>0?1:-1
-      if(dy<-34)touchTuck=true // push the thumb up: tuck
+      if(dy<-34)touchTuck=true
+      if(dy>30)downs++
     }
     const both=touchLeft&&touchRight
     screenLeft=screenLeft||(touchLeft&&!both)
     screenRight=screenRight||(touchRight&&!both)
     hintLeft.classList.toggle('on',mode==='ski'&&screenLeft)
     hintRight.classList.toggle('on',mode==='ski'&&screenRight)
-    return {steer:(screenLeft?1:0)-(screenRight?1:0),slide,tuck:up||touchTuck,crouch:keys.has('Space')||both,flip}
+
+    const screen=(screenRight?1:0)-(screenLeft?1:0)
+    if(!screen)steerLatch=null
+    else if(!steerLatch||steerLatch.screen!==screen)steerLatch={screen,steer:steerFor(screen)}
+    const steer=steerLatch?steerLatch.steer:0
+
+    // Poling: both thumbs swept down, or the slide key tapped with no turn held, while slow.
+    const slow=st.grounded&&st.speed<7
+    let pole=false
+    const sweep=downs>=2
+    if(sweep&&slow&&poleArmed){pole=true;poleArmed=false}
+    if(!sweep)poleArmed=true
+    if(slideKey&&!poleKeyWas&&slow&&!screen&&st.speed<4)pole=true
+    poleKeyWas=slideKey
+    if(slow&&(sweep||(slideKey&&!screen&&st.speed<4)))slide=0
+
+    // Flicks: wait a moment for the other thumb, then jump.
+    let jump=null
+    if(flicks.length){
+      const now=performance.now()
+      const sides=new Set(flicks.map(f=>f.side))
+      if(sides.size>1||now-flicks[0].at>70){
+        const power=Math.max(...flicks.map(f=>f.power))
+        if(st.grounded){
+          jump={power,side:sides.size>1?0:steerFor(flicks[0].side==='left'?-1:1)}
+          jumpTuck=true
+        }
+        flicks=[]
+      }
+    }
+    if(!st.grounded)wasAir=true
+    else if(wasAir){wasAir=false;jumpTuck=false}
+    else if(jumpTuck&&!jump&&st.landT>.3)jumpTuck=false
+
+    return {steer,slide,tuck:up||touchTuck||jumpTuck,crouch:keys.has('Space')||(both&&!sweep),flip:jumpTuck&&Math.abs(flip)<1?0:flip,jump,pole}
   }
 
   function updateModeUI(){
@@ -177,7 +236,7 @@ async function start(){
       hintRight.classList.remove('on')
     }
     helpEl.textContent=skiing
-      ?'←/→ carve · Shift or ↓ with them to slide and check speed · ↑ tuck · hold Space, let go to pop · in the air ←/→ spin, ↑/↓ flip · 1 2 3 skis · R restart · T summit · F feel. Touch: hold a side to carve, drag down to slide, both thumbs to crouch and let go to pop.'
+      ?'←/→ turn toward that side of the screen · Shift or ↓ with them to slide and check speed · ↓ alone when slow: pole push · ↑ tuck · hold Space, let go to pop · in the air ←/→ spin, ↑/↓ flip · 1 2 3 skis · R restart · T summit · F feel.'
       :'Swipe up or scroll down to descend. Drag sideways to circle the summit. Pinch to set distance.'
   }
 
@@ -233,7 +292,7 @@ async function start(){
     }
   }
 
-  const REASONS={tree:'Clipped a tree',wall:'Hit something solid',speed:'Too fast to hold',spun:'Spun out',sideways:'Landed sideways',backslap:'Landed on your back',faceplant:'Over the tips',slam:'Landed flat',stumble:'Could not save it'}
+  const REASONS={rock:'Skied onto rock',tree:'Clipped a tree',wall:'Hit something solid',speed:'Too fast to hold',spun:'Spun out',sideways:'Landed sideways',backslap:'Landed on your back',faceplant:'Over the tips',slam:'Landed flat',stumble:'Could not save it'}
   function updateHud(now){
     if(now-hudLastUpdate<90)return
     hudLastUpdate=now
@@ -304,6 +363,8 @@ async function start(){
         wp.z+offset*Math.cos(skiCamAngle),
       )
       camera.lookAt(wp.x,skiCamY,wp.z)
+      // On a phone the skier rides in the top third, leaving the screen below for what is coming.
+      if(PHONE)camera.rotateX(-Math.atan(.3*Math.tan(camera.fov*Math.PI/360)))
       trees(camera)
       render(now)
       updateHud(now)
@@ -386,7 +447,7 @@ async function start(){
   if(matchMedia('(pointer:coarse)').matches){
     const how=document.createElement('div')
     how.id='howto'
-    how.innerHTML='<b>Hold a side</b> to carve<br><b>Drag down</b> to slide and check speed<br><b>Push up</b> to tuck<br><b>Both thumbs</b>, then let go, to pop<br>In the air: press a side to spin, drag to flip'
+    how.innerHTML='<b>Hold a side</b> to turn that way<br><b>Drag down</b> to slide and check speed<br><b>Flick up</b> to jump: both thumbs straight, one to spin<br><b>Both thumbs down</b> when slow: pole push<br>In the air: press a side to spin, drag to flip'
     document.querySelector('main').append(how)
     const gone=()=>how.remove()
     setTimeout(gone,6000)
@@ -441,7 +502,7 @@ async function start(){
         skier.standUp()
         return
       }
-      skiTouches.set(e.pointerId,{side:screenSide(e),y0:e.clientY,y:e.clientY})
+      skiTouches.set(e.pointerId,{side:screenSide(e),y0:e.clientY,y:e.clientY,trail:[[e.timeStamp,e.clientY]],flicked:false})
       return
     }
     pointers.set(e.pointerId,e)
@@ -449,7 +510,18 @@ async function start(){
   canvas.onpointermove=e=>{
     if(mode==='ski'){
       const t=skiTouches.get(e.pointerId)
-      if(t)t.y=e.clientY
+      if(!t)return
+      t.y=e.clientY
+      // A flick: the thumb travels up fast. 42 px inside 140 ms; harder flicks jump higher.
+      t.trail.push([e.timeStamp,e.clientY])
+      while(t.trail.length>1&&e.timeStamp-t.trail[0][0]>140)t.trail.shift()
+      const rise=t.trail[0][1]-e.clientY
+      if(!t.flicked&&rise>42){
+        t.flicked=true
+        noteFlick(t.side,Math.min(1,.55+rise/160))
+        t.y0=t.y // the flick is spent: it is not also a tuck or a flip
+        t.trail=[[e.timeStamp,e.clientY]]
+      }else if(t.flicked&&rise<8)t.y0=Math.min(t.y0,t.y)
       return
     }
     const prev=pointers.get(e.pointerId)

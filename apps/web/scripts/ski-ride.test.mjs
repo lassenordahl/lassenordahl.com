@@ -135,3 +135,37 @@ test("ride: a small roll is absorbed; a held turn or tuck through unplanned air 
   const land = held.log.events.find((e) => e.type === "land");
   assert.ok(land && Math.abs(land.spinDeg) < 60 && Math.abs(land.flips) < 0.2, `held input: ${JSON.stringify(land)}`);
 });
+
+test("ride: a flick jumps; both legs go straight, one leg spins as far as the air allows", () => {
+  const fly = (terrain, when, side, ski) => {
+    let done = false;
+    const r = run(terrain, { ski, seconds: 30, input: (t, st) => (!done && st.grounded && when(st) ? ((done = true), { jump: { power: 1, side } }) : { tuck: done && !st.grounded }), until: (st, lg) => lg.events.some((e) => e.type === "land" || e.type === "crash") });
+    return r.log.events.find((e) => e.type === "land") ?? r.log.events.find((e) => e.type === "crash");
+  };
+  const flat = (st) => st.speed > 12, lip = (st) => st.p[2] > 49.3;
+  // A hop on the flat: no room to come round, so the skis are thrown out and brought back.
+  const both = fly(plane(18), flat, 0), hop = fly(plane(18), flat, 1);
+  assert.equal(both.type, "land");
+  assert.equal(hop.quality, "clean");
+  assert.ok(Math.abs(both.spinDeg) < 20 && Math.abs(hop.spinDeg) < 30, `hops: ${both.spinDeg}°, ${hop.spinDeg}°`);
+  assert.ok(hop.airTime < both.airTime, "one leg pushes less");
+  // Off the kicker there is room for a full turn, either way.
+  const right = fly(kicker(22), lip, 1), left = fly(kicker(22), lip, -1);
+  assert.equal(right.type, "land");
+  assert.ok(Math.abs(Math.abs(right.spinDeg) - 360) < 25 && Math.abs(Math.abs(left.spinDeg) - 360) < 25, `kicker: ${right.spinDeg}°, ${left.spinDeg}°`);
+  assert.ok(Math.sign(right.spinDeg) === -Math.sign(left.spinDeg), "and the side picks the direction");
+  // The playful ski gets a trick out of even a hop.
+  const play = fly(plane(18), flat, 1, "powder");
+  assert.ok(play.quality === "clean" && Math.abs(play.spinDeg) > 150, `powder hop: ${play.spinDeg}° ${play.quality}`);
+});
+
+test("ride: a double-pole push shoves a slow skier forward; rock throws everything", () => {
+  const still = run(plane(0), { seconds: 0.7, feel: { skateSpeed: 0 }, start: { speed: 0.5 } }).s.speed;
+  let pushed = false;
+  const poled = run(plane(0), { seconds: 0.7, feel: { skateSpeed: 0 }, start: { speed: 0.5 }, input: () => (pushed ? {} : ((pushed = true), { pole: true })) }).s.speed;
+  assert.ok(poled > still + 1.5, `poled ${poled} vs ${still}`);
+  const rocky = profile((z) => -z * Math.tan(15 * DEG), { snow: (x, z) => ({ depth: 0.05, firm: 1, ice: 0, rock: z > 40 ? 1 : 0 }) });
+  const r = run(rocky, { seconds: 20 });
+  const crash = r.log.events.find((e) => e.type === "crash");
+  assert.ok(crash && crash.reason === "rock" && crash.yardsale, JSON.stringify(crash));
+});

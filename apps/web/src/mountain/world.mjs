@@ -390,18 +390,41 @@ export async function build(r,scene,g,seed=178){
  float gate=gateFrame.z>0.&&gq.x>0.&&gq.y>0.&&gq.x<1.&&gq.y<1.?texture2D(gateShade,gq).r:0.;
  float sh=max(max(root,contact*.82),gate*.9);
  gl_FragColor=vec4(mix(base,vec3(.235,.38,.605),sh*(.55+.38*bright)*(1.+.44*fleck))+fleck*.031,1.);
- // Moved snow moves the surface: what sits in a trench is seen in it, what is behind a pile is hidden.
- if(abs(th)>.003){vec4 cq=trackVP*vec4(p.x,p.y+th/trackInfo.y,p.z,1.);gl_FragDepth=cq.z/cq.w*.5+.5;}
+ // A trench lowers the surface, so what sits in it is seen in it. A pile is only shaded: letting it raise the surface hid the skier's legs in turns.
+ if(th<-.003){vec4 cq=trackVP*vec4(p.x,p.y+th/trackInfo.y,p.z,1.);gl_FragDepth=cq.z/cq.w*.5+.5;}
  else gl_FragDepth=gl_FragCoord.z;
  }`
  })
  stone.material=new T.ShaderMaterial({vertexShader:ground.material.vertexShader,fragmentShader:ground.material.fragmentShader,
    uniforms:{...ground.material.uniforms,coverOn:{value:0}}})
  ground.onBeforeRender=stone.onBeforeRender=(_r,_s,camera)=>ground.material.uniforms.trackVP.value.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse)
+ // The snow cover the ground is drawn with, for the skier: the core's own per-vertex cover between
+ // its grid lines, the height function's beyond. Under about 0.004 the ground shows as bare rock.
+ const snowAttr=mesh.attributes.snow.array,nAxis=axis.length
+ const axisAt=v=>{
+  if(v<=axis[0])return 0
+  if(v>=axis[nAxis-1])return nAxis-1
+  let lo=0,hi=nAxis-1
+  while(hi-lo>1){const mid=(lo+hi)>>1;if(axis[mid]<=v)lo=mid;else hi=mid}
+  return lo+(v-axis[lo])/(axis[hi]-axis[lo])
+ }
+ // Smoothed exactly as the shader smooths it (a cubic B-spline over cover capped at coverScale), so
+ // a lone bare vertex under a tree is not rock here either.
+ const bs=t=>[(1-t)**3/6,(3*t**3-6*t*t+4)/6,(-3*t**3+3*t*t+3*t+1)/6,t**3/6]
+ const coverAtJS=(x,z)=>{
+  if(x<axis[0]||x>axis[nAxis-1]||z<axis[0]||z>axis[nAxis-1])return Math.min(coverScale,H.layers(x,z).depth)
+  const fx=axisAt(x),fz=axisAt(z),i=Math.floor(fx),j=Math.floor(fz),wx=bs(fx-i),wz=bs(fz-j)
+  let v=0
+  for(let a=0;a<4;a++)for(let b=0;b<4;b++){
+   const ci=Math.min(nAxis-1,Math.max(0,i+a-1)),cj=Math.min(nAxis-1,Math.max(0,j+b-1))
+   v+=wx[a]*wz[b]*Math.min(coverScale,Math.max(0,snowAttr[cj*nAxis+ci]))
+  }
+  return v
+ }
  // What stands on the mountain, for the skier to run into (solids.mjs).
  const structures={objects:assets.children.slice(),soft:courses,skip:chairs}
  const key=new T.DirectionalLight(0xfff3de,2.16)
  key.position.set(.9,.81,-.44)
  scene.add(new T.HemisphereLight(0xe0efff,0x9bb7d7,1.65),key,...assets.children.slice())
- return {surface,ground,trees,animate,landmarks,runs,links,ramps,structures}
+ return {surface,ground,trees,animate,landmarks,runs,links,ramps,structures,cover:coverAtJS}
 }
