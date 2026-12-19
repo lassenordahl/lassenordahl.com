@@ -17,6 +17,14 @@ const TILT=55.7*Math.PI/180
 // How far the camera sits while skiing. A phone is held closer and has no distance slider.
 const PHONE=typeof matchMedia==='function'&&matchMedia('(pointer:coarse)').matches
 const SKI_DISTANCE=PHONE?5.5:11
+// The skiing distance the person last chose, kept across page loads (phone and desktop apart).
+const DISTANCE_KEY=PHONE?'ski-distance-phone':'ski-distance'
+function savedDistance(){
+  try{
+    const d=parseFloat(localStorage.getItem(DISTANCE_KEY))
+    return d>=.8&&d<=14?d:SKI_DISTANCE
+  }catch{return SKI_DISTANCE}
+}
 
 function fail(error){
   console.error(error)
@@ -108,6 +116,11 @@ async function start(){
     slider.value=goal.distance
     $('#value').textContent=goal.distance.toFixed(1)
     request()
+  }
+  // A change the person made by hand: while skiing it is remembered.
+  function chooseDistance(d){
+    distance(d)
+    if(mode==='ski')try{localStorage.setItem(DISTANCE_KEY,goal.distance.toFixed(2))}catch{}
   }
   function select(view){
     current={...view}
@@ -496,7 +509,7 @@ async function start(){
     if(mode==='ski')dropSkier(activeLandmark)
     else select(landmark('Chute',views))
   }
-  slider.oninput=()=>distance(slider.valueAsNumber)
+  slider.oninput=()=>chooseDistance(slider.valueAsNumber)
 
   const params=new URLSearchParams(location.hash.slice(1))
   const radius=parseFloat(params.get('r')),angle=parseFloat(params.get('a')),d=parseFloat(params.get('d'))
@@ -511,7 +524,7 @@ async function start(){
     updateModeUI()
   }else{
     mode='ski'
-    select({...landmark('Course',views),distance:SKI_DISTANCE})
+    select({...landmark('Course',views),distance:savedDistance()})
     await setMode('ski','Course')
   }
 
@@ -567,7 +580,7 @@ async function start(){
     if(!prev)return
     const before=pointers.size===2?span():0
     pointers.set(e.pointerId,e)
-    if(before)distance(goal.distance*before/span())
+    if(before)chooseDistance(goal.distance*before/span())
     else if(pointers.size===1)move(e.x-prev.x,prev.y-e.y)
   }
   const endPointer=e=>{
@@ -579,7 +592,7 @@ async function start(){
   canvas.addEventListener('wheel',e=>{
     e.preventDefault()
     const scale=e.deltaMode===1?16:e.deltaMode===2?canvas.clientHeight:1
-    if(mode==='ski'||e.ctrlKey||e.metaKey)distance(goal.distance*Math.exp(e.deltaY*scale*.005))
+    if(mode==='ski'||e.ctrlKey||e.metaKey)chooseDistance(goal.distance*Math.exp(e.deltaY*scale*.005))
     else move(-e.deltaX*scale,e.deltaY*scale)
   },{passive:false})
 
