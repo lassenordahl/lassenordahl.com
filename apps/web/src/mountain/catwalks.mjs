@@ -21,9 +21,9 @@ function entries(run, h) {
 
 // Circular arc in the chord frame. Both the carving pass and exclusion
 // queries use horizontal arc distance, even where the traverse curves.
-function traverse(a, b, h, bend) {
+function traverse(a, b, h, bend, reach = 4.1) {
   const chord = Math.hypot(b.x - a.x, b.z - a.z)
-  if (chord < 1.2 || chord > 4.1) return
+  if (chord < 1.2 || chord > reach) return
   const dx = (b.x - a.x) / chord, dz = (b.z - a.z) / chord
   if (dx * a.nx + dz * a.nz < .7 || dx * b.nx + dz * b.nz > -.7) return
   const radius = bend ? chord / (2 * Math.sin(bend)) : 0
@@ -59,7 +59,8 @@ function traverse(a, b, h, bend) {
     for (const q of [-halfWidth, 0, halfWidth]) {
       const y = h(p.x - p.dz*q, p.z + p.dx*q)
       const change = Math.abs(y - (a.y - grade*s))
-      if (!(change < (q ? .32 : .19))) return
+      // A long traverse is allowed a deeper cut into the bank than the short one between the race pistes.
+      if (!(change < (q ? .32 : .19) * (reach > 5 ? 1.9 : 1))) return
       if (!q) {
         const center = y + p.weight * (a.y - grade*s - y)
         if (center > previous) return
@@ -74,20 +75,22 @@ function traverse(a, b, h, bend) {
   return {score, grade, y: a.y, id: 3, kind: 'catwalk', from: a.id, to: b.id, length, at, distance}
 }
 
-// One optional connection between the two groomers. Run 2 is a mogul field.
-export function gradeCatwalks(g, h, runs) {
-  const [first, second] = [0, 1].map(id => runs.find(run => run.id === id))
-  if (!first || !second) return []
-  const right = entries(second, h)
+// The best traverse between two runs, or nothing. `coarse` thins the places tried.
+function between(first, second, h, coarse = 1, reach = 4.1) {
+  const thin = list => coarse > 1 ? list.filter((_, i) => (i >> 1) % coarse === 0) : list
+  const right = thin(entries(second, h))
   let best
-  for (const a of entries(first, h)) for (const b of right) {
+  for (const a of thin(entries(first, h))) for (const b of right) {
+    if (Math.abs(a.x - b.x) > reach || Math.abs(a.z - b.z) > reach) continue
     for (const bend of [0, -.2, .2, -.4, .4]) {
-      const candidate = a.y > b.y ? traverse(a, b, h, bend) : traverse(b, a, h, bend)
+      const candidate = a.y > b.y ? traverse(a, b, h, bend, reach) : traverse(b, a, h, bend, reach)
       if (candidate && (!best || candidate.score < best.score)) best = candidate
     }
   }
-  if (!best) return []
+  return best
+}
 
+function cut(g, best) {
   const {position, snow, groom} = g.attributes
   const start = best.at(0)
   for (let i = 0; i < position.count; i++) {
@@ -106,8 +109,32 @@ export function gradeCatwalks(g, h, runs) {
     const compact = weight * ease((halfWidth + .05 - Math.abs(q)) / .09)
     if (compact > groom.getZ(i) || !groom.getZ(i)) groom.setXYZW(i, q, s, compact, best.id)
   }
-  g.computeVertexNormals()
-  return [best]
+}
+
+// Catwalks: the connection between the two race pistes first, as there has always been, then traverses
+// between other neighbouring runs, each well clear of the ones already cut. Run 2 is a mogul field and
+// the parks (6) are fenced, so neither is joined.
+export function gradeCatwalks(g, h, runs, most = 4) {
+  const links = []
+  const open = runs.filter(run => run.id !== 2 && run.id !== 6)
+  const pairs = []
+  for (let i = 0; i < open.length; i++) for (let j = i + 1; j < open.length; j++) pairs.push([open[i], open[j]])
+  // The two race pistes lead.
+  pairs.sort((a, b) => (a[0].id + a[1].id === 1 ? -1 : 0) - (b[0].id + b[1].id === 1 ? -1 : 0))
+  const middle = link => link.at(link.length / 2)
+  for (const [first, second] of pairs) {
+    if (links.length >= most) break
+    const lead = first.id + second.id === 1 && Math.min(first.id, second.id) === 0
+    // Runs further apart than the race pistes are joined by a longer traverse.
+    const best = between(first, second, h, lead ? 1 : 3, lead ? 4.1 : 9)
+    if (!best) continue
+    const m = middle(best)
+    if (links.some(link => { const o = middle(link); return Math.hypot(o.x - m.x, o.z - m.z) < 5 })) continue
+    cut(g, best)
+    links.push(best)
+  }
+  if (links.length) g.computeVertexNormals()
+  return links
 }
 
 // Where a catwalk meets a run the cat does not stop square: it swings down

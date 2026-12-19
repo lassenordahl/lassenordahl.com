@@ -15,7 +15,7 @@ import {shapeWindLip} from './wind-lip.mjs'
 import {settle,outcrops} from './benches.mjs'
 import * as T from 'three'
 import {smoothNormals,rimNormals,coverTexture,apronCover,coverScale,axisIndex,gridSize} from './core.mjs'
-import {lifts,fitSupports} from './lifts.mjs'
+import {lifts,fitSupports,extraRoutes} from './lifts.mjs'
 import {cabin} from './pigment.mjs'
 import {guardGroups,originalGuards} from './guard.mjs'
 import {buildBerms,bermTexture} from './berms.mjs'
@@ -23,7 +23,8 @@ import {debrisSites,debrisMeshes} from './debris.mjs'
 import {deckAt} from './ramps.mjs'
 import {inIce} from './chute.mjs'
 import {pondSites,shapePonds,pondField,pondMeshes,shoreRing} from './ponds.mjs'
-import {planPark,buildPark} from './park.mjs'
+import {planPark,buildPark,joinParks} from './park.mjs'
+import {cliffSites,shapeCliffs,onCliff} from './cliffs.mjs'
 import {painter,netFence,ropeLine,runEdge,crossedPoles,openRing} from './fences.mjs'
 import {lightMasts,nightLights} from './lights.mjs'
 import {animalTracks} from './tracks.mjs'
@@ -120,6 +121,19 @@ export async function prepareWorld(g,seed,load){
  // The park and the tarns take what room is left: clear of the runs, the lifts and what is already built.
  const huts=original?await load('huts.json'):null
  const surveyed=original?planRuns():seedRuns(h,seed,blocked)
+ const keepClear=[...(huts??[]),...(original?originalGuards:[]),[lip.x,lip.z],[site(3).x,site(3).z]]
+ const sunk=site(2)
+ // More chairs on the lower mountain (lifts.mjs), clear of the surveyed runs and everything built.
+ const added=extraRoutes(h,seed,(x,z,pad)=>blocked(x,z,pad)||onRun(surveyed,x,z,pad+.3)||inIce(x,z,chute)||
+   keepClear.some(([u,v])=>Math.hypot(x-u,z-v)<1.4+pad)||(sunk&&Math.hypot(x-sunk.x,z-sunk.z)<4.6+pad)||Math.hypot(x-lip.x,z-lip.z)<5,routes)
+ settle(g,h,added)
+ for(const route of added)for(const p of route)p.y=h(p.x,p.z)
+ routes.push(...added)
+ const nearAdded=(x,z,pad=0)=>added.some(line=>{
+  const a=line[0],b=line.at(-1),dx=b.x-a.x,dz=b.z-a.z
+  const t=Math.max(0,Math.min(1,((x-a.x)*dx+(z-a.z)*dz)/(dx*dx+dz*dz)))
+  return Math.hypot(x-a.x-t*dx,z-a.z-t*dz)<pad+.3
+ })
  const nearLift=(x,z,pad=0)=>routes.some(line=>{
   const a=line[0],b=line.at(-1),dx=b.x-a.x,dz=b.z-a.z
   const t=Math.max(0,Math.min(1,((x-a.x)*dx+(z-a.z)*dz)/(dx*dx+dz*dz)))
@@ -127,38 +141,49 @@ export async function prepareWorld(g,seed,load){
  })
  const keepOut=[...(huts??[]),...(original?originalGuards:[]),[lip.x,lip.z],[site(3).x,site(3).z]]
  const powder=site(2) // the park stays off the powder field
+ // Cliff drops (cliffs.mjs), on open pitches clear of the surveyed runs, the lifts and everything built.
+ const cliffs=cliffSites(h,seed,(x,z,pad)=>blocked(x,z,pad)||onRun(surveyed,x,z,pad+.6)||nearLift(x,z,pad+.4)||inIce(x,z,chute)||
+   keepOut.some(([u,v])=>Math.hypot(x-u,z-v)<1.6+pad)||(powder&&Math.hypot(x-powder.x,z-powder.z)<4.6+pad)||Math.hypot(x-lip.x,z-lip.z)<5)
+ shapeCliffs(g,cliffs)
+ const cliffy=(x,z,pad=0)=>onCliff(cliffs,x,z,pad)
  // The surveyed runs carried on down the mountain, and more cut between them (lower-runs.mjs): clear of
  // the lifts, the huts, the lip, the chute and the powder field.
- const baseRuns=lowerRuns(h,surveyed,(x,z,pad)=>blocked(x,z,pad)||nearLift(x,z,pad+.3)||inIce(x,z,chute)||
+ const baseRuns=lowerRuns(h,surveyed,(x,z,pad)=>blocked(x,z,pad)||cliffy(x,z,pad+.3)||nearLift(x,z,pad+.3)||inIce(x,z,chute)||
    keepOut.some(([u,v])=>Math.hypot(x-u,z-v)<1.1+pad)||(powder&&Math.hypot(x-powder.x,z-powder.z)<4.6+pad)||z<-27.5)
- const parkRun=planPark(h,seed,(x,z,pad)=>blocked(x,z,pad)||onRun(baseRuns,x,z,pad)||nearLift(x,z,pad)||
-   (powder&&Math.hypot(x-powder.x,z-powder.z)<4+pad),keepOut)
- const runs=gradeRuns(g,h,parkRun?[...baseRuns,parkRun]:baseRuns)
+ // Parks: the first where it has always been found, then more further down and round the mountain, well apart.
+ const parkRuns=[]
+ for(let k=0;k<4;k++){
+  const run=planPark(h,seed,(x,z,pad)=>blocked(x,z,pad)||cliffy(x,z,pad)||onRun(baseRuns,x,z,pad)||nearLift(x,z,pad)||
+    (powder&&Math.hypot(x-powder.x,z-powder.z)<4+pad)||onRun(parkRuns,x,z,pad+6),keepOut,k?26.5:20.5)
+  if(!run)break
+  parkRuns.push(run)
+ }
+ const runs=gradeRuns(g,h,[...baseRuns,...parkRuns])
  const links=gradeCatwalks(g,h,runs)
  const managed=runs.concat(links)
  const excluded=(x,z,pad)=>onRun(managed,x,z,pad)
- const ponds=pondField(pondSites(h,seed,(x,z,pad)=>blocked(x,z,pad)||excluded(x,z,pad)||nearLift(x,z,pad),keepOut))
+ const ponds=pondField(pondSites(h,seed,(x,z,pad)=>blocked(x,z,pad)||cliffy(x,z,pad)||excluded(x,z,pad)||nearLift(x,z,pad),keepOut))
  shapePonds(g,ponds.sites)
  const {mesh,surface:carved}=incise(g,h,chute)
  // The ground itself, then what is stood on: lake ice and water at their level, the park's box decks.
  const bare=shapeMoguls(mesh,runs,carved)
  const lakeLevel=(x,z)=>ponds.cap(bare(x,z),x,z)
- const park=parkRun?buildPark(parkRun,lakeLevel):null
+ const park=joinParks(parkRuns.map(run=>buildPark(run,lakeLevel)))
  const surface=park?(x,z)=>park.cap(lakeLevel(x,z),x,z):lakeLevel
  for(const route of routes)for(const p of route)p.y=surface(p.x,p.z)
- if(!original)fitSupports(routes,surface)
+ fitSupports(original?added:routes,surface)
  const reserved=(x,z,pad)=>blocked(x,z,pad)||excluded(x,z,pad)||ponds.inside(x,z,pad)
  const cabins=huts??seedCabins(surface,routes,seed,reserved)
  const structures=(x,z,pad)=>reserved(x,z,pad)||cabins.some(([u,v])=>Math.hypot(x-u,z-v)<.34+pad)
  const guards=original?originalGuards:guardSites(surface,seed,structures)
  const occupied=(x,z,pad)=>structures(x,z,pad)||guards.some(([u,v])=>Math.hypot(x-u,z-v)<.52+pad)
  const candidates=original?await load('clear.json'):forestSites(g,seed,occupied)
- const trees=plantCore(candidates,surface,(x,z,pad)=>excluded(x,z,pad)||ponds.inside(x,z,pad-.1),chute)
+ const trees=plantCore(candidates,surface,(x,z,pad)=>excluded(x,z,pad)||nearAdded(x,z,pad+.1)||cliffy(x,z,pad)||ponds.inside(x,z,pad-.1),chute)
  const roots=contacts(trees)
  // Kickers keep off the runs, but their packed in-runs may come off one.
  const beside=runs.flatMap(run=>Array.from({length:40},(_,i)=>run.at(i*run.length/39)))
  const ramps=coreRamps(g,candidates,routes,cabins,
-  (x,z)=>ponds.inside(x,z,.4)||(!original&&(blocked(x,z,.22)||cabins.some(([u,v])=>Math.hypot(x-u,z-v)<.56)||guards.some(([u,v])=>Math.hypot(x-u,z-v)<.74))),
+  (x,z)=>ponds.inside(x,z,.4)||cliffy(x,z,.3)||(!original&&(blocked(x,z,.22)||cabins.some(([u,v])=>Math.hypot(x-u,z-v)<.56)||guards.some(([u,v])=>Math.hypot(x-u,z-v)<.74))),
   {lip,chute,guards,beside,piste:(x,z)=>excluded(x,z,.22)})
  if(park)ramps.push(...park.ramps)
  const {group,animate,chairs}=lifts(surface,seed,routes)
@@ -194,11 +219,11 @@ export async function prepareWorld(g,seed,load){
  const landmarks={Course:runs[0].at(3),Slalom:runs[1]?.at(3),Moguls:mesh.userData.moguls,
    Ramp:ramps.reduce((a,b)=>!a||Math.hypot(b.x,b.z)<Math.hypot(a.x,a.z)?b:a,null),
    Catwalk:links[0]?.at(links[0].length/2),Chute:site(3),Lip:lip,Lifts:routes.at(-1)?.[0],Powder:site(2),Park:park?.middle,ParkEntry:park?.entry,Pond:ponds.sites[0]}
- return {h,surface,mesh,runs,links,trees,roots,assets,chairs,animate,routes,ramps,guards,cabins,courses,landmarks,resort,chute}
+ return {h,surface,mesh,runs,links,trees,roots,assets,chairs,animate,routes,ramps,guards,cabins,courses,landmarks,resort,chute,cliffs}
 }
 
 export async function build(r,scene,g,seed=178){
- const {h,surface,mesh,runs,links,trees,roots,assets,chairs,animate,routes,ramps,courses,landmarks,resort,cabins,guards,chute}=
+ const {h,surface,mesh,runs,links,trees,roots,assets,chairs,animate,routes,ramps,courses,landmarks,resort,cabins,guards,chute,cliffs}=
    await prepareWorld(g,seed,file=>fetch(file).then(r=>r.json()))
  const size=Math.min(r.capabilities.maxTextureSize,2048)
  // Only fixed structures belong in the baked shadow map.
@@ -547,6 +572,11 @@ export async function build(r,scene,g,seed=178){
   at:(x,z)=>resort.park?.onBox(x,z)?'box':resort.ponds.at(x,z),
   exit:resort.ponds.exit,
   ponds:resort.ponds.sites.map(({x,z})=>({x,z})),
+  parks:resort.park?.entries??[],
+  // On a cliff, its bench or the landing under it.
+  cliff:(x,z)=>onCliff(cliffs,x,z,.2),
+  // Each cliff, from where its run-in starts.
+  cliffs:cliffs.map(c=>({x:c.x-2.4*c.dx,z:c.z-2.4*c.dz,heading:Math.atan2(c.dx,c.dz),drop:c.drop})),
  }
  const tick=t=>{animate(t);resort.tarns.userData.tick(t)}
  const key=new T.DirectionalLight(0xfff3de,2.16)

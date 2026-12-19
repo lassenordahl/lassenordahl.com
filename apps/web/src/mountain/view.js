@@ -101,7 +101,7 @@ async function start(){
   const perf={step:0,stream:0,trees:0,render:0,frame:0}
   const lastMs={}
   const tick=(k,t)=>{const d=performance.now()-t;lastMs[k]=d;perf[k]+=(d-perf[k])*.05}
-  window.__skiPerf={perf,lastMs,renderer,scene,camera,draw:now=>draw(now),get scale(){return resScale},get period(){return period},outerRuns:()=>surveyedRuns(seed)}
+  window.__skiPerf={perf,lastMs,renderer,scene,camera,draw:now=>draw(now),get scale(){return resScale},get period(){return period},outerRuns:()=>surveyedRuns(seed),features}
 
   let frame=0,last=0,failed=false,idleTimer,idleFrame
   // Night follows the clock here (dark from five until seven), unless ?night=1 or ?night=0 says otherwise; N flips it.
@@ -225,7 +225,9 @@ async function start(){
   const places=[]
   const place=(kind,p)=>{if(p&&Number.isFinite(p.x)&&Number.isFinite(p.z))places.push({kind,x:p.x,z:p.z,y:surface(p.x,p.z)})}
   place('Moguls',landmarks.Moguls)
-  place('Terrain park',landmarks.ParkEntry||landmarks.Park)
+  for(const p of features?.parks?.length?features.parks:[landmarks.ParkEntry||landmarks.Park])place('Terrain park',p)
+  for(const link of links)place('Catwalk',link.at(link.length/2))
+  for(const p of features?.cliffs||[])place('Cliff drop',p)
   place('Powder field',landmarks.Powder)
   place('Ice chute',landmarks.Chute)
   place('Giant slalom',runs[0]?.at(1.5))

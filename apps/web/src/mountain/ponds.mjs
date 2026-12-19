@@ -64,13 +64,13 @@ export function pondSites(h,seed,blocked,keepOut=[]){
  found.sort((a,b)=>a.range-b.range)
  const sites=[]
  for(const c of found){
-  if(sites.length>=6)break
-  if(sites.some(p=>Math.hypot(p.x-c.x,p.z-c.z)<7))continue
+  if(sites.length>=11)break
+  if(sites.some(p=>Math.hypot(p.x-c.x,p.z-c.z)<5.5))continue
   // As big as the room allows: the bent ground must stop short of anything built or groomed.
   let clear=1.7
   while(clear<3.2&&!blocked(c.x,c.z,clear+.25))clear+=.25
   const R=clamp((clear-.15)/(1.2+BAND),.72,1.25)
-  const site={x:c.x,z:c.z,R,phase:rand()*6.283,kind:KINDS[sites.length]}
+  const site={x:c.x,z:c.z,R,phase:rand()*6.283,kind:KINDS[sites.length%KINDS.length]}
   // The lake's level: a little under the middle of its shore, so it is cut in more than built up.
   let sum=0,min=Infinity,max=-Infinity
   for(let a=0;a<24;a++){

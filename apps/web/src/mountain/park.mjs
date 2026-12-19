@@ -14,11 +14,11 @@ const clamp=(v,a=0,b=1)=>Math.max(a,Math.min(b,v))
 const ease=t=>{t=clamp(t);return t*t*(3-2*t)}
 
 /** An even, unclaimed fall line for the park, or null if the mountain has none. */
-export function planPark(h,seed,blocked,keepOut=[]){
+export function planPark(h,seed,blocked,keepOut=[],reach=20.5){
  let best=1,winner=null
  for(let i=0;i<120;i++){
   const a=i*Math.PI/60+(Math.abs(seed)%13)*.004,dx=Math.sin(a),dz=Math.cos(a)
-  for(let r0=4.5;r0+LENGTH<=20.5;r0+=.5){
+  for(let r0=4.5;r0+LENGTH<=reach;r0+=.5){
    const at=t=>[(r0+t*LENGTH)*dx,(r0+t*LENGTH)*dz]
    const y0=h(...at(0)),drop=y0-h(...at(1)),grade=drop/LENGTH
    if(grade<.2||grade>.5)continue
@@ -56,6 +56,21 @@ function banner(){
  * Returns what stands there (solid), what is skied through (soft), what is
  * ridden over (decks), the kicker sites, and `cap` / `onBox` for the surface.
  */
+/** Several parks as one: what world.mjs and the skier ask of a park, answered by all of them. */
+export function joinParks(parks){
+ if(!parks.length)return null
+ if(parks.length===1)return {...parks[0],entries:[parks[0].entry]}
+ const group=new T.Group()
+ group.name='Terrain parks'
+ for(const p of parks)group.add(p.group)
+ return {
+  group,soft:parks.flatMap(p=>p.soft),skip:parks.flatMap(p=>p.skip),ropes:parks.flatMap(p=>p.ropes),ramps:parks.flatMap(p=>p.ramps),
+  entry:parks[0].entry,middle:parks[0].middle,entries:parks.map(p=>p.entry),
+  cap:(y,x,z)=>{for(const p of parks)y=p.cap(y,x,z);return y},
+  onBox:(x,z)=>parks.some(p=>p.onBox(x,z)),
+ }
+}
+
 export function buildPark(run,surface){
  const solid=painter(611),soft=painter(612),deck=painter(613)
  const spot=(s,u)=>{const p=run.at(s);return {x:p.x+p.dz*u,z:p.z-p.dx*u,dx:p.dx,dz:p.dz}}

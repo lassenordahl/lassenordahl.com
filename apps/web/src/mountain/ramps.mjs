@@ -191,7 +191,7 @@ function fitCore(sample,x,z,trees,blocked,piste){
 // Seeded tries, first beside the runs (`beside`: points along them) where a
 // skier will find a kicker, then over the whole core; each is kept well clear
 // of the ones before it.
-export function coreRamps(g,trees,routes,cabins,blocked=()=>false,{lip=winterLip,chute,guards=[[-1.64,-2.85],[-4.24,-.12]],beside=[],piste=()=>false,most=30}={}){
+export function coreRamps(g,trees,routes,cabins,blocked=()=>false,{lip=winterLip,chute,guards=[[-1.64,-2.85],[-4.24,-.12]],beside=[],piste=()=>false,most=44}={}){
  const obstacles=[...routes.flat(),...cabins.map(([x,z])=>({x,z})),lip,...guards.map(([x,z])=>({x,z}))]
  const closed=(x,z)=>inIce(x,z,chute)||blocked(x,z)||obstacles.some(p=>(x-p.x)**2+(z-p.z)**2<(.8+.1*K)**2)
  const {sample,x0,x1,z0,z1}=grid(g,true)
@@ -219,9 +219,9 @@ export function coreRamps(g,trees,routes,cabins,blocked=()=>false,{lip=winterLip
   const x=p.x+r*Math.cos(a),z=p.z+r*Math.sin(a)
   if(x<x0+1.2*K||x>x1-1.2*K||z<z0+1.2*K||z>z1-1.2*K)continue
   const site=fitCore(sample,x,z,trees,closed,piste)
-  if(site)take(site,1.5*K)
+  if(site)take(site,1.15*K)
  }
- for(const site of found)take(site,2.4*K)
+ for(const site of found)take(site,1.6*K)
  return sites
 }
 

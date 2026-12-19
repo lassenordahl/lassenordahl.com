@@ -65,6 +65,52 @@ export function planRoutes(heightAt, seed = 178, blocked = () => false) {
   return routes;
 }
 
+// More chairs for the lower mountain: straight lines up the fall line from near the foot of the core,
+// each clear of what is `closed` and well apart from the lifts already standing and from one another.
+export function extraRoutes(heightAt, seed, closed, standing = [], { most = 3, reach = 26.5 } = {}) {
+  let s = (seed ^ 0x11f7) >>> 0;
+  const random = () => (s = (Math.imul(1664525, s) + 1013904223) >>> 0) / 4294967296;
+  const found = [];
+  for (let trial = 0; trial < 6000; trial++) {
+    const angle = random() * 2 * Math.PI, bearing = angle + (random() - 0.5) * 0.5;
+    const u = Math.sin(bearing), v = Math.cos(bearing);
+    const radius = 17 + random() * (reach - 17);
+    const x0 = radius * Math.sin(angle), z0 = radius * Math.cos(angle);
+    const spans = 6 + Math.floor(4 * random()), step = 1.5;
+    const h = (d, w = 0) => heightAt(x0 - d * u - w * v, z0 - d * v + w * u);
+    const route = Array.from({ length: spans + 1 }, (_, i) => ({ x: x0 - i * step * u, y: h(i * step), z: z0 - i * step * v }));
+    if (route.some(({ x, z }) => Math.max(Math.abs(x), Math.abs(z)) > reach || Math.hypot(x, z) < 5)) continue;
+    if (!(route[spans].y - route[0].y > 3)) continue;
+    let score = 0, ok = true;
+    for (let i = 0; i <= spans && ok; i++) {
+      const d = i * step;
+      if (i === 0 || i === spans) {
+        let uneven = 0;
+        for (const w of [-0.13, 0.13]) for (const e of [-0.18, 0.18]) uneven = Math.max(uneven, Math.abs(h(d + e, w) - route[i].y));
+        if (uneven > 0.19) ok = false;
+        score -= uneven;
+      }
+      if (i > 0) {
+        const grade = (top(route, i) - top(route, i - 1)) / step;
+        if (grade < 0.02 || grade > 1.1) ok = false;
+        score -= Math.abs(grade - 0.45) * 0.045;
+      }
+      // Clear all along, not only at the towers.
+      for (const e of i < spans ? [0, 0.5] : [0]) if (closed(x0 - (d + e * step) * u, z0 - (d + e * step) * v, 0.9)) ok = false;
+    }
+    if (!ok || requiredExtension(route, heightAt) > 0.3) continue;
+    found.push({ route, score: score + 0.02 * spans });
+  }
+  found.sort((a, b) => b.score - a.score);
+  const apart = (a, b, gap) => a.every((p) => b.every((q) => Math.hypot(p.x - q.x, p.z - q.z) > gap));
+  const routes = [];
+  for (const { route } of found) {
+    if (routes.length >= most) break;
+    if (standing.every((line) => apart(route, line, 4)) && routes.every((line) => apart(route, line, 8))) routes.push(route);
+  }
+  return routes;
+}
+
 const iron = 0x273454;
 const up = new T.Vector3(0, 1, 0);
 

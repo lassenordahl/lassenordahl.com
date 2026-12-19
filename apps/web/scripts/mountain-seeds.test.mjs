@@ -23,7 +23,7 @@ test('public smoke seed produces a complete ski area with moving chairs clear of
     fileURLToPath(new URL('./mountain-review.mjs',import.meta.url)),'42'
   ]))
   assert.equal(report.seed,42)
-  assert.equal(report.clearance.length,2)
+  assert(report.clearance.length>=2)
   assert(report.clearance.every(({worst})=>worst.gap>0))
   assert.equal(report.guards.length,2)
   assert.equal(report.cabins.length,9)

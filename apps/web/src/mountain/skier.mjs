@@ -263,6 +263,8 @@ export function createMountainSkier({
   // A kicker is not soaked up: its face and its lip are ridden exactly as built.
   const rideHeight = (x, z) => {
     const c = visualSurfaceAt(x * M, z * M);
+    // Nor is a cliff: its edge is an edge.
+    if (features?.cliff?.(x * M, z * M)) return c.y / M;
     const soaked = 0.3 * c.y / M + 0.175 * (height(x - SOAK, z) + height(x + SOAK, z) + height(x, z - SOAK) + height(x, z + SOAK));
     return c.hard > 0 ? lerp(soaked, c.y / M, smoothstep(c.hard * 1.5)) : soaked;
   };
