@@ -120,7 +120,7 @@ export function createRider({ terrain, feel = feelDefaults(), ski = SKIS[DEFAULT
     const into = -(s.v[0] * hit.nx + s.v[2] * hit.nz);
     if (hit.soft) {
       // Something small enough to ski through: it costs speed and balance, once.
-      if (!brushed && into > 1) {
+      if (!brushed && (into > 1 || (hit.depth === 0 && s.speed > 2))) {
         const keep = hit.keep ?? 1; // a sapling, a buried top, a stick: skied through
         s.v = [s.v[0] * keep, s.v[1] * keep, s.v[2] * keep];
         if (s.grounded && keep < 0.9) s.stumble = Math.max(s.stumble, F.stumbleTime * 0.6);
@@ -169,7 +169,8 @@ export function createRider({ terrain, feel = feelDefaults(), ski = SKIS[DEFAULT
     // Bare rock grabs the bases: at any real speed that is the end of the run.
     if (snow.rock > 0.5) {
       s.rockT += h;
-      if (s.rockT > 0.05 && len(s.v) > F.rockCrash) return crash("rock");
+      // A scrape across the edge of an outcrop is survived; staying on it is not.
+      if (s.rockT > 0.16 && len(s.v) > F.rockCrash) return crash("rock");
     } else s.rockT = 0;
 
     // Travel stays in the snow plane.

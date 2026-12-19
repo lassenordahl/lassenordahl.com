@@ -1,6 +1,7 @@
 import {winter} from './winter.mjs'
 import {forestSites,guardSites,liftPlan} from './placements.mjs'
 import {seedRuns} from './seed-runs.mjs'
+import {lowerRuns} from './lower-runs.mjs'
 import {seedCabins} from './seed-cabins.mjs'
 import {plantCore,contacts} from './trees.mjs'
 import {coreRamps,rampMesh} from './ramps.mjs'
@@ -118,7 +119,7 @@ export async function prepareWorld(g,seed,load){
  settle(g,h,routes)
  // The park and the tarns take what room is left: clear of the runs, the lifts and what is already built.
  const huts=original?await load('huts.json'):null
- const baseRuns=original?planRuns():seedRuns(h,seed,blocked)
+ const surveyed=original?planRuns():seedRuns(h,seed,blocked)
  const nearLift=(x,z,pad=0)=>routes.some(line=>{
   const a=line[0],b=line.at(-1),dx=b.x-a.x,dz=b.z-a.z
   const t=Math.max(0,Math.min(1,((x-a.x)*dx+(z-a.z)*dz)/(dx*dx+dz*dz)))
@@ -126,6 +127,10 @@ export async function prepareWorld(g,seed,load){
  })
  const keepOut=[...(huts??[]),...(original?originalGuards:[]),[lip.x,lip.z],[site(3).x,site(3).z]]
  const powder=site(2) // the park stays off the powder field
+ // The surveyed runs carried on down the mountain, and more cut between them (lower-runs.mjs): clear of
+ // the lifts, the huts, the lip, the chute and the powder field.
+ const baseRuns=lowerRuns(h,surveyed,(x,z,pad)=>blocked(x,z,pad)||nearLift(x,z,pad+.3)||inIce(x,z,chute)||
+   keepOut.some(([u,v])=>Math.hypot(x-u,z-v)<1.1+pad)||(powder&&Math.hypot(x-powder.x,z-powder.z)<4.6+pad)||z<-27.5)
  const parkRun=planPark(h,seed,(x,z,pad)=>blocked(x,z,pad)||onRun(baseRuns,x,z,pad)||nearLift(x,z,pad)||
    (powder&&Math.hypot(x-powder.x,z-powder.z)<4+pad),keepOut)
  const runs=gradeRuns(g,h,parkRun?[...baseRuns,parkRun]:baseRuns)
@@ -336,7 +341,9 @@ export async function build(r,scene,g,seed=178){
  float rim=.012*(noise2(p.xz*23.)-.5)+.003*(noise2(p.xz*61.)-.5);
  // Snow clings to benches and slides off faces: steep ground sheds it first.
  float steep=1.-smoothstep(.55,.9,N.y);
- float c=snowCover+rim-.01*steep;
+ // Ground a skier can stand on holds its snow: thin cover there is still snow, so bare rock is
+ // left to faces, cliffs and outcrops and is not a flat patch to trip over.
+ float c=snowCover+rim-.01*steep+.03*smoothstep(.6,.78,N.y);
  float bare=amount*(1.-smoothstep(.004,.014,c));
  // Powder caught on the flatter tops of the rock itself.
  float dusting=smoothstep(.8,.95,rockN.y+.15*(noise2(p.xz*21.)-.5))*(1.-steep);

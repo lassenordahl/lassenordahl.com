@@ -152,8 +152,63 @@ async function start(){
     request()
   }
 
+  // --- The beacon: a flag the skier plants (B) to restart from (R). One per mountain, kept across page loads. ---
+  const BEACON_KEY=`ski-beacon-${seed}`
+  let beacon=null
+  try{
+    const b=JSON.parse(localStorage.getItem(BEACON_KEY)||'null')
+    if(b&&[b.x,b.y,b.z].every(Number.isFinite))beacon=b
+  }catch{}
+  const beaconMark=new T.Group()
+  {
+    const pole=new T.Mesh(new T.CylinderGeometry(.004,.004,.2,6),new T.MeshBasicMaterial({color:0x1b2233}))
+    pole.position.y=.1
+    const flag=new T.Mesh(new T.PlaneGeometry(.09,.055),new T.MeshBasicMaterial({color:0xff5a1f,side:T.DoubleSide}))
+    flag.position.set(.049,.17,0)
+    const foot=new T.Mesh(new T.CircleGeometry(.03,16),new T.MeshBasicMaterial({color:0x5878b4,transparent:true,opacity:.45,depthWrite:false}))
+    foot.rotation.x=-Math.PI/2
+    foot.position.y=.004
+    beaconMark.add(pole,flag,foot)
+  }
+  scene.add(beaconMark)
+  const noteEl=document.createElement('div')
+  noteEl.id='note'
+  noteEl.hidden=true
+  canvas.parentElement.append(noteEl)
+  let noteTimer
+  function note(text){
+    noteEl.textContent=text
+    noteEl.hidden=false
+    clearTimeout(noteTimer)
+    noteTimer=setTimeout(()=>{noteEl.hidden=true},2600)
+  }
+  function showBeacon(){
+    beaconMark.visible=!!beacon
+    if(beacon)beaconMark.position.set(beacon.x,beacon.y,beacon.z)
+    request()
+  }
+  function setBeacon(){
+    const st=skier.rider.state
+    if(mode!=='ski'||skier.isWipedOut()||!st.grounded)return note('Plant a beacon while standing on snow')
+    const wp=skier.worldPosition()
+    beacon={x:wp.x,y:wp.y,z:wp.z}
+    try{localStorage.setItem(BEACON_KEY,JSON.stringify(beacon))}catch{}
+    showBeacon()
+    note('Beacon planted · R restarts here · Shift+B removes it')
+  }
+  function clearBeacon(){
+    if(!beacon)return
+    beacon=null
+    try{localStorage.removeItem(BEACON_KEY)}catch{}
+    showBeacon()
+    note('Beacon removed · R restarts at the last landmark')
+  }
+
+  showBeacon()
+
   // Smart ski drop-in coordinates per landmark (e.g. top of Course, uphill run-in to Ramp).
   function skiDropFor(name){
+    if(name==='@beacon'&&beacon)return {x:beacon.x,z:beacon.z,speed:1.5}
     // The giant slalom is on the first race piste, the slalom on the second.
     const piste=name==='Course'?runs?.[0]:name==='Slalom'?runs?.[1]:null
     if(piste){
@@ -289,14 +344,14 @@ async function start(){
       hintRight.classList.remove('on')
     }
     helpEl.textContent=skiing
-      ?'←/→ turn toward that side of the screen · Shift or ↓ with them to slide and check speed · ↓ alone when slow: pole push · ↑ tuck; from a standstill hold ↑ to hike up the hill (←/→ aim) · hold Space, let go to pop · in the air ←/→ spin, ↑/↓ flip · 1 2 3 skis · R restart · T summit · F feel · N night.'
+      ?'←/→ turn toward that side of the screen · Shift or ↓ with them to slide and check speed · ↓ alone when slow: pole push · ↑ tuck; from a standstill hold ↑ to hike up the hill (←/→ aim) · hold Space, let go to pop · in the air ←/→ spin, ↑/↓ flip · 1 2 3 skis · B plant a beacon, R restart there (Shift+B removes it) · T summit · F feel · N night.'
       :'Swipe up or scroll down to descend. Drag sideways to circle the summit. Pinch to set distance.'
   }
 
   async function dropSkier(name=activeLandmark){
     if(spawning)return
     spawning=true
-    activeLandmark=name
+    if(name[0]!=='@')activeLandmark=name
     status.hidden=false
     status.textContent='Dropping in…'
     wipeoutEl.hidden=true
@@ -652,7 +707,8 @@ async function start(){
         e.preventDefault()
       }
       if(!e.repeat){
-        if(e.code==='KeyR')return void dropSkier(activeLandmark)
+        if(e.code==='KeyR')return void dropSkier(beacon?'@beacon':activeLandmark)
+        if(e.code==='KeyB')return void (e.shiftKey?clearBeacon():setBeacon())
         if(e.code==='KeyT')return void dropSkier('Summit')
         if(e.code==='KeyF')return void feelUI.toggle()
         if(e.code==='KeyN')return void toggleNight()

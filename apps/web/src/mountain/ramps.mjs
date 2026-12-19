@@ -191,7 +191,7 @@ function fitCore(sample,x,z,trees,blocked,piste){
 // Seeded tries, first beside the runs (`beside`: points along them) where a
 // skier will find a kicker, then over the whole core; each is kept well clear
 // of the ones before it.
-export function coreRamps(g,trees,routes,cabins,blocked=()=>false,{lip=winterLip,chute,guards=[[-1.64,-2.85],[-4.24,-.12]],beside=[],piste=()=>false,most=18}={}){
+export function coreRamps(g,trees,routes,cabins,blocked=()=>false,{lip=winterLip,chute,guards=[[-1.64,-2.85],[-4.24,-.12]],beside=[],piste=()=>false,most=30}={}){
  const obstacles=[...routes.flat(),...cabins.map(([x,z])=>({x,z})),lip,...guards.map(([x,z])=>({x,z}))]
  const closed=(x,z)=>inIce(x,z,chute)||blocked(x,z)||obstacles.some(p=>(x-p.x)**2+(z-p.z)**2<(.8+.1*K)**2)
  const {sample,x0,x1,z0,z1}=grid(g,true)
@@ -205,8 +205,14 @@ export function coreRamps(g,trees,routes,cabins,blocked=()=>false,{lip=winterLip
   if(site)found.push(site)
  }
  const sites=[]
+ // A kicker has to kick: on ground too steep for it the deck's last metre still runs downhill.
+ const crest=site=>{
+  const at=t=>{const [u,v]=point(site,t,0);return deckAt(site,u,v,sample(u,v).y)?.y}
+  const lip=at(0),before=at(-.03*K),after=at(.03*K)
+  return lip>before+.002&&lip>after
+ }
  const take=(site,gap)=>{
-  if(sites.length<most&&sites.every(p=>(p.x-site.x)**2+(p.z-site.z)**2>gap**2))sites.push(site)
+  if(sites.length<most&&sites.every(p=>(p.x-site.x)**2+(p.z-site.z)**2>gap**2)&&crest(site))sites.push(site)
  }
  for(let k=0;k<6000&&beside.length;k++){
   const p=beside[Math.floor(next()*beside.length)],a=next()*2*Math.PI,r=.9+2.2*next()

@@ -19,6 +19,7 @@ import { bakePowder } from './powder.mjs';
 import { solidGrid } from './solids.mjs';
 import { deckAt } from './ramps.mjs';
 import { createSpray } from './spray.mjs';
+import { districtField } from './groom.mjs';
 import { createGates } from './gates.mjs';
 import { createSkierBody, SEGMENTS } from '../skier/physics/body/index.mjs';
 import { LUMBAR_Y } from '../skier/physics/body/pose-map.mjs';
@@ -135,13 +136,19 @@ export function createMountainSkier({
   if (!library) throw new Error('The skier needs the pose library (poses.json).');
   const outer = winter(seed);
   const chuteSite = seed === 178 ? undefined : outer.sites.find((p) => p.id === 3);
-  const groomWeightAt = buildRunLookup(runs, links);
+  const coreGroomAt = buildRunLookup(runs, links);
+  // Beyond the core the mountain is streamed in tiles, and its pistes are the districts of groom.mjs:
+  // the skier rides the same cut and the same pack the tile meshes are shaped with.
+  const district = districtField(outer);
+  const inCore = (mx, mz) => mx >= axis[0] && mx < axis[axis.length - 1] && mz >= axis[0] && mz < axis[axis.length - 1];
+  const outerAt = (mx, mz) => district(mx, mz, outer(mx, mz));
+  const groomWeightAt = (mx, mz) => (inCore(mx, mz) ? coreGroomAt(mx, mz) : outerAt(mx, mz).pack);
   const axisMin = axis[0];
   const axisMax = axis[axis.length - 1];
 
   function visualSurfaceAt(mx, mz) {
     const inside = mx >= axisMin && mx < axisMax && mz >= axisMin && mz < axisMax;
-    const baseY = inside ? surface(mx, mz) + (berm ? berm(mx, mz) : 0) : outer(mx, mz);
+    const baseY = inside ? surface(mx, mz) + (berm ? berm(mx, mz) : 0) : outerAt(mx, mz).y;
     return rampHeightAt(mx, mz, baseY, ramps);
   }
   const surfaceY = (mx, mz) => visualSurfaceAt(mx, mz).y;
@@ -164,12 +171,13 @@ export function createMountainSkier({
   /** Loose snow at a point: depth in metres, how groomed, whether it is ice. */
   function bareAt(mx, mz, under) {
     const c = cover(mx, mz);
-    if (c < under) return true;
     if (c >= under + 0.01) return false;
     // The slope over a few metres, so a mogul is not taken for a cliff.
     const e = 3 * M, ny = 1 / Math.hypot((surfaceY(mx + e, mz) - surfaceY(mx - e, mz)) / (2 * e), 1, (surfaceY(mx, mz + e) - surfaceY(mx, mz - e)) / (2 * e));
     const t = 1 - clamp((ny - 0.55) / 0.35, 0, 1);
-    return c - 0.01 * t * t * (3 - 2 * t) < under;
+    // Ground that can be stood on holds its snow (as the ground shader draws it): rock is for faces and outcrops.
+    const hold = clamp((ny - 0.6) / 0.18, 0, 1);
+    return c - 0.01 * t * t * (3 - 2 * t) + 0.03 * hold * hold * (3 - 2 * hold) < under;
   }
   function snowAt(mx, mz) {
     const { onRamp, hard } = visualSurfaceAt(mx, mz);
@@ -198,7 +206,8 @@ export function createMountainSkier({
       for (let i = 0; i < group.length; i++) {
         const t = group[i];
         if (t.debris) continue; // sticks, brush and buried tops: nothing to run into
-        const o = { x: t.x / M, z: t.z / M, r: clamp((t.h * 0.065) / M, 0.16, 0.5), y: t.y, h: t.h };
+        // r: the trunk, which stops you. reach: the branches round it, which only brush past.
+        const o = { x: t.x / M, z: t.z / M, r: clamp((t.h * 0.022) / M, 0.07, 0.2), reach: clamp((t.h * 0.1) / M, 0.3, 0.9), y: t.y, h: t.h };
         const k = cellKey(Math.floor(o.x / 4), Math.floor(o.z / 4));
         if (!solidCells.has(k)) solidCells.set(k, []);
         solidCells.get(k).push(o);
@@ -223,7 +232,11 @@ export function createMountainSkier({
       for (const o of list) {
         const ex = p[0] - o.x, ez = p[2] - o.z, d = Math.hypot(ex, ez);
         // Flying clear over the top of a small tree is allowed.
-        if (d < o.r + r && p[1] * M < o.y + o.h * 0.8) return { kind: 'tree', soft: o.h < SAPLING * M, nx: ex / (d || 1), nz: ez / (d || 1), depth: o.r + r - d };
+        if (p[1] * M >= o.y + o.h * 0.8) continue;
+        const small = o.h < SAPLING * M;
+        if (d < o.r + r * 0.6) return { kind: 'tree', soft: small, nx: ex / (d || 1), nz: ez / (d || 1), depth: o.r + r * 0.6 - d };
+        // Through the branches: they give way, shed their snow and cost a little speed.
+        if (d < o.reach + r) return { kind: 'tree', soft: true, keep: small ? 1 : 0.96, nx: ex / (d || 1), nz: ez / (d || 1), depth: 0 };
       }
     }
     return null;

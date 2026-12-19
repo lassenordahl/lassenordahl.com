@@ -50,9 +50,9 @@ export function pondSites(h,seed,blocked,keepOut=[]){
  let s=(seed^0x51ed)>>>0
  const rand=()=>((s=(Math.imul(s,1664525)+1013904223)>>>0)/4294967296)
  const found=[]
- for(let x=-20;x<=20;x+=.5)for(let z=-20;z<=20;z+=.5){
+ for(let x=-26;x<=26;x+=.5)for(let z=-26;z<=26;z+=.5){
   const r=Math.hypot(x,z)
-  if(r<4.5||r>20.5||blocked(x,z,1.7)||keepOut.some(([u,v])=>Math.hypot(u-x,v-z)<2))continue
+  if(r<4.5||r>26.5||blocked(x,z,1.7)||keepOut.some(([u,v])=>Math.hypot(u-x,v-z)<2))continue
   let lo=Infinity,hi=-Infinity
   for(let a=0;a<12;a++)for(const rr of [.5,1]){
    const y=h(x+rr*Math.cos(a*Math.PI/6),z+rr*Math.sin(a*Math.PI/6))
@@ -64,7 +64,7 @@ export function pondSites(h,seed,blocked,keepOut=[]){
  found.sort((a,b)=>a.range-b.range)
  const sites=[]
  for(const c of found){
-  if(sites.length>=3)break
+  if(sites.length>=6)break
   if(sites.some(p=>Math.hypot(p.x-c.x,p.z-c.z)<7))continue
   // As big as the room allows: the bent ground must stop short of anything built or groomed.
   let clear=1.7

@@ -10,10 +10,10 @@
 
 export const FEEL = {
   // --- speed ---------------------------------------------------------------
-  gravity: { v: 14, min: 2, max: 25, step: 0.1, group: "Speed", about: "Pull down the slope while on snow (m/s²). Lower builds speed more slowly." },
+  gravity: { v: 13, min: 2, max: 25, step: 0.1, group: "Speed", about: "Pull down the slope while on snow (m/s²). Lower builds speed more slowly." },
   glideMu: { v: 0.035, min: 0, max: 0.15, step: 0.005, group: "Speed", about: "Sliding friction of a flat ski on groomed snow." },
-  dragUpright: { v: 0.0109, min: 0.002, max: 0.05, step: 0.0005, group: "Speed", about: "Air drag standing tall. Sets the top speed without a tuck." },
-  dragTuck: { v: 0.0057, min: 0.002, max: 0.05, step: 0.0005, group: "Speed", about: "Air drag in a tuck. Sets the top speed in a tuck." },
+  dragUpright: { v: 0.0128, min: 0.002, max: 0.05, step: 0.0005, group: "Speed", about: "Air drag standing tall. Sets the top speed without a tuck." },
+  dragTuck: { v: 0.0067, min: 0.002, max: 0.05, step: 0.0005, group: "Speed", about: "Air drag in a tuck. Sets the top speed in a tuck." },
   powderDrag: { v: 0.55, min: 0, max: 2, step: 0.05, group: "Speed", about: "Drag per metre the skis sit under the snow, per m/s." },
   hudScale: { v: 1.0, min: 1, max: 4, step: 0.1, group: "Speed", about: "The speed readout is the model speed times this." },
 
@@ -80,7 +80,7 @@ export const FEEL = {
   stumbleTime: { v: 0.75, min: 0.1, max: 2, step: 0.05, group: "Landing", about: "Seconds of reduced control after a sketchy landing." },
 
   // --- crashing ------------------------------------------------------------
-  rockCrash: { v: 2.5, min: 0.5, max: 15, step: 0.5, group: "Crash", about: "Speed over bare rock that throws you (m/s). Always a yardsale." },
+  rockCrash: { v: 5, min: 0.5, max: 15, step: 0.5, group: "Crash", about: "Speed over bare rock that throws you (m/s). Always a yardsale." },
   treeCrash: { v: 6, min: 0.5, max: 10, step: 0.1, group: "Crash", about: "Speed into something solid that crashes (m/s)." },
   ragdollGravity: { v: 7, min: 3, max: 9.81, step: 0.1, group: "Crash", about: "Gravity on the tumbling body. Takes effect on the next stretch of slope." },
   yardsale: { v: 16, min: 2, max: 25, step: 0.5, group: "Crash", about: "Crash speed above which skis, poles and hat all come off." },

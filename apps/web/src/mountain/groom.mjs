@@ -16,7 +16,7 @@ export function makeRun(id,points,width=.465){
   const weight=ease(s)*ease((length-s)/1.8)
   return {x,z,dx,dz,halfWidth,weight}
  }
- return {id,length,at}
+ return {id,length,at,points,width}
 }
 
 // Survey lines around the shoulders of the original seed 178 bowl.
@@ -116,23 +116,69 @@ function district(h,i,j){
  const x=i*22,z=j*22,r=Math.hypot(x,z)
  if(Math.max(Math.abs(i),Math.abs(j))<2||(i===0&&j===-2))return []
  const seed=Math.imul(i,73856093)^Math.imul(j,19349663)^((h.seed??178)-178)
- if((seed>>>0)%5>2)return []
+ if((seed>>>0)%5>3)return [] // four districts in five are groomed
  const profiles=[]
- for(const side of [-1,1]){
-  const points=Array.from({length:7},(_,k)=>{
-   const along=(k-3)*2.15
-   const cross=side*1.7+.64*Math.sin(1.48*k+(seed%37)+side*.35)
+ // Two lanes either side of the district's fall line. Each is tried at nearly the whole depth of the
+ // district, so one run hands on to the next down the mountain, then at the shorter length that fits more ground.
+ for(const [side,off] of [[-1,1.7],[1,1.7],[-1,5.6],[1,5.6]])for(const [count,mid] of [[10,4.5],[7,3]]){
+  const points=Array.from({length:count},(_,k)=>{
+   const along=(k-mid)*2.15
+   const cross=side*off+.64*Math.sin(1.48*k+(seed%37)+side*.35+(off>3?off:0))
    return [x+(x*along+z*cross)/r,z+(z*along-x*cross)/r]
   })
-  const run=makeRun(side<0?4:5,points,.51)
+  const run=makeRun((side<0)===(off<3)?4:5,points,.51)
   const probe=points.map(([x,z])=>h(x,z))
   if(probe.some((y,k)=>k&&(probe[k-1]-y<.2||probe[k-1]-y>2.55)))continue
   const line=profile(run,h)
   if(line.some(({x,z,y,dx,dz},k)=>k%4===0&&
    [-.48,0,.48].some(u=>Math.abs(h(x+u*dz,z-u*dx)-y)>.65)))continue
   profiles.push({id:run.id,line})
+  break
  }
  return profiles
+}
+
+// What the districts do to one point of the outer mountain, for whoever skis it: the same cut and
+// pack shape() gives the tile meshes. (x, z, y: the ungroomed height) -> { y, pack }.
+export function districtField(h){
+ const cache=new Map()
+ const boxed=(i,j)=>{
+  const key=i+':'+j
+  if(!cache.has(key)){
+   if(cache.size>=24)cache.delete(cache.keys().next().value)
+   cache.set(key,district(h,i,j).map(({id,line})=>{
+    const xs=line.map(a=>a.x),zs=line.map(a=>a.z)
+    return {id,line,x0:Math.min(...xs)-1.2,x1:Math.max(...xs)+1.2,z0:Math.min(...zs)-1.2,z1:Math.max(...zs)+1.2}
+   }))
+  }
+  return cache.get(key)
+ }
+ return (x,z,y)=>{
+  let pack=0
+  for(let i=Math.ceil((x-13)/22);i<=(x+13)/22;i++)for(let j=Math.ceil((z-13)/22);j<=(z+13)/22;j++){
+   for(const {line,x0,x1,z0,z1} of boxed(i,j)){
+    if(x<x0||x>x1||z<z0||z>z1)continue
+    let best=1.44,segment=0,t=0
+    for(let k=1;k<line.length;k++){
+     const a=line[k-1],b=line[k]
+     if(Math.abs(x-a.x)>1.3||Math.abs(z-a.z)>1.3)continue
+     const dx=b.x-a.x,dz=b.z-a.z
+     const u=clamp(((x-a.x)*dx+(z-a.z)*dz)/(dx*dx+dz*dz))
+     const d=(x-a.x-u*dx)**2+(z-a.z-u*dz)**2
+     if(d<best){best=d;segment=k;t=u}
+    }
+    if(!segment)continue
+    const a=line[segment-1],b=line[segment]
+    const w=mix(a.weight,b.weight,t)
+    const across=Math.sign((x-a.x)*a.dz-(z-a.z)*a.dx)*Math.sqrt(best)
+    const edge=Math.abs(across)-mix(a.halfWidth,b.halfWidth,t)
+    const cut=w*(1-ease(edge/.52))
+    pack=Math.max(pack,w*(1-ease((edge+.05)/.13)))
+    if(cut)y=mix(y,mix(a.y,b.y,t)-.016*across**2,cut)-INSET*w*(1-ease((edge+.02)/.13))
+   }
+  }
+  return {y,pack}
+ }
 }
 
 export function gradeTile(g,h,cache=new Map()){
