@@ -3,6 +3,7 @@ import {ledge} from './ledge.mjs'
 import {stands,contacts} from './trees.mjs'
 import * as T from 'three'
 import {axisStrip,tilesNear} from './tiles.mjs'
+import {smoothNormals} from './core.mjs'
 
 export function stream(axis,core,scene,material,groves,redraw,fail,seed=178){
   const worker=new Worker(new URL('./worker.mjs',import.meta.url),{type:'module'})
@@ -60,7 +61,9 @@ export function stream(axis,core,scene,material,groves,redraw,fail,seed=178){
         vertexShader:material.vertexShader,fragmentShader:material.fragmentShader,
         uniforms:{...material.uniforms,roots:{value:null},rootFrame:{value:frame}}
       })
-      const mesh=new T.Mesh(ledge(g),tileMaterial)
+      const surface=ledge(g)
+      smoothNormals(surface,surface===g?2:1)
+      const mesh=new T.Mesh(surface,tileMaterial)
       const trees=stands(g)
       groves.set(key,trees)
       const packed=[]

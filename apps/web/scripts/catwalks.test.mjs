@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as T from 'three'
-import {gradeCatwalks} from '../src/mountain/catwalks.mjs'
+import {gradeCatwalks,turnArcs} from '../src/mountain/catwalks.mjs'
 
 const run = (id, x, weight = 1) => ({
   id, length: 4,
@@ -60,4 +60,17 @@ test('a convex shoulder bends the connector and its clearance follows the curve'
     for (const q of [-p.halfWidth, 0, p.halfWidth])
       assert(Math.abs(walk.distance(p.x+p.dz*q, p.z-p.dx*q)-s) < 1e-6)
   }
+})
+
+test('each catwalk end turns up and down its run on arcs tangent to both', () => {
+  const g = new T.PlaneGeometry(4, 4, 40, 40).rotateX(-Math.PI/2).translate(1.25, 0, 2)
+  const {position} = g.attributes
+  for (let i = 0; i < position.count; i++) position.setY(i, hill(position.getX(i), position.getZ(i)))
+  g.setAttribute('snow', new T.BufferAttribute(new Float32Array(position.count), 1))
+  g.setAttribute('groom', new T.BufferAttribute(new Float32Array(position.count*4), 4))
+  const links = gradeCatwalks(g, hill, pair)
+  const glsl = turnArcs(links, pair)
+  assert(!glsl.includes('NaN') && !glsl.includes('--'))
+  assert.equal(glsl.match(/vec2 d=q-vec2/g).length, 4)
+  assert.equal(turnArcs([], pair).match(/vec2 d=q-vec2/g), null)
 })
