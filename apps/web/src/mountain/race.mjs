@@ -197,33 +197,38 @@ export function racePaint(runs,heightAt){
     return `if(abs(track.w-${run.id}.)<.01){course=vec3(${data.join(',')});swing=${swing.toFixed(5)};ladder=${ladder.toFixed(5)};}`
   })
   return `
+  // One person with a hand sprayer: a stroke is a few tens of centimetres
+  // wide next to a .05 gate panel, misted at its edges and speckled inside.
+  float spray(float d,float width,float pixel,vec2 grain){
+    float core=1.-smoothstep(width*.35,width+pixel,d);
+    float halo=.35*(1.-smoothstep(width,width*3.+pixel,d));
+    float speck=.55+.45*noise2(grain*900.)*noise2(grain*260.+3.);
+    return max(core,halo)*speck;
+  }
   float sprayLadder(float across,float along,float pixel,float seed,float W){
-    float P=.55*W;
-    float lod=smoothstep(P*.15,P*.45,pixel);
+    // Rungs are occasional: a few lazy sweeps between long rails.
+    float P=1.6*W;
+    float lod=smoothstep(.004,.012,pixel);
     float k0=floor(along/P);
     float rungs=0.;
     for(int n=-1;n<=1;n++){
       float k=k0+float(n);
       float a=hash(vec2(k,seed)),b=hash(vec2(seed,k+3.1)),c=hash(vec2(k+7.7,seed*1.3));
-      // Each rung is one flick of the wand across the corridor, not quite square.
-      float tilt=.22*(a-.5);
-      float bow=.03*W*(c-.5)*(across*across)/(W*W);
-      float centre=(k+.5+.35*(b-.5))*P+tilt*across+bow;
-      float reach=W*(.9+.18*c);
-      float wide=.008+.006*a+.004*noise2(vec2(across*40.,k));
-      float rung=(1.-smoothstep(wide-.003,wide+.003+pixel,abs(along-centre)))
-        *(1.-smoothstep(reach-.02,reach+.004+pixel,abs(across)+.012*noise2(vec2(along*30.,k))));
-      // Some passes barely land, and the dye thins along each one.
-      rungs=max(rungs,rung*(c<.1?.3:.55+.45*b)*(.75+.25*noise2(vec2(across*25.,k+seed))));
+      if(c<.35)continue;
+      float tilt=.35*(a-.5);
+      float bow=.06*W*(b-.5)*(across*across)/(W*W);
+      float centre=(k+.5+.5*(b-.5))*P+tilt*across+bow;
+      float reach=W*(.75+.25*a);
+      float ends=1.-smoothstep(reach-.03,reach,abs(across));
+      rungs=max(rungs,spray(abs(along-centre),.0045,pixel,vec2(along,across+k))*ends*(.5+.4*b));
     }
     float side=across<0.?-1.:1.;
-    float edge=abs(across)-W*(.97+.03*noise2(vec2(along*6.,side+seed)));
-    float rail=(1.-smoothstep(.007,.012+pixel,abs(edge+.004*noise2(vec2(along*45.,side)))))
-      *(.6+.4*noise2(vec2(along*12.,side*5.+seed)));
-    float mist=.1*(1.-smoothstep(W*.8,W*1.25,abs(across)))*noise2(vec2(along*9.,across*14.+seed));
-    float near=max(max(rungs,.9*rail),mist);
-    float band=(1.-smoothstep(W-.01,W+.004+pixel,abs(across)))*.25;
-    return mix(near,band,lod);
+    float wobble=.006*(noise2(vec2(along*5.,side+seed))-.5)+.002*(noise2(vec2(along*31.,side*3.))-.5);
+    float rail=spray(abs(abs(across)-W+wobble),.0055,pixel,vec2(along,across))
+      *(.55+.45*noise2(vec2(along*9.,side*5.+seed)));
+    float near=max(rungs,rail);
+    float far=(1.-smoothstep(.0,.02+pixel,abs(abs(across)-W)))*.35;
+    return mix(near,far,lod);
   }
   vec3 raceDye(vec3 snowColor,vec4 track){
     float u=track.x,s=track.y;
@@ -248,6 +253,6 @@ export function racePaint(runs,heightAt){
     }
     float fade=smoothstep(.75,1.12,s)*(1.-smoothstep(course.x+.08,course.x+.61,s));
     float dye=max(line,crest)*fade*smoothstep(.3,.85,track.z)*(.72+.28*grain);
-    return mix(snowColor,snowColor*vec3(.2,.58,.98),dye*.8);
+    return mix(snowColor,snowColor*vec3(.3,.64,.98),dye*.55);
   }`
 }
