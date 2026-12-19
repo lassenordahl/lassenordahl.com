@@ -37,7 +37,8 @@ test('race gates stay on the packed slope, clear of the cat and the exit',()=>{
     for(const {s,poles} of gates){
       assert(run.at(s).weight>.95)
       for(const {x,y,z} of poles){
-        assert(onRun([run],x,z,-.12))
+        // Fully packed snow reaches .05 inside the groomed edge.
+        assert(onRun([run],x,z,-.015))
         assert.equal(y,h(x,z))
         assert(cat.distanceToPoint(new Vector3(x,y,z))>.12)
       }

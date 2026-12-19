@@ -6,7 +6,8 @@ const metre=.03
 // Local +Z points downhill. Fit the rigid chassis across both track centres;
 // only the belts and implements follow the smaller changes in snow height.
 export function snowcat(heightAt,runs){
-  const {x,z,dx,dz,halfWidth}=runs[0].at(3)
+  // Parked on the ungated runout, clear of the race corridor.
+  const {x,z,dx,dz,halfWidth}=runs[0].at((runs[0].length??4.1)-1.1)
   const offset=halfWidth-.14
   const origin=new T.Vector3(x+dz*offset,0,z-dx*offset)
   origin.y=heightAt(origin.x,origin.z)

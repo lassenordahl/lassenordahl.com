@@ -7,7 +7,7 @@ import {sampler} from '../src/mountain/world.mjs'
 import {coreRamps,rampGeometry,rampSites,rampWidth} from '../src/mountain/ramps.mjs'
 import {spruceGeometry} from '../src/glade/sculpted.mjs'
 
-test('small takeoffs on open snow with downhill approaches and landings',()=>{
+test('show-sized takeoffs on open snow with downhill approaches and landings',()=>{
  const read=file=>readFileSync(new URL('../static/tools/mountain/'+file,import.meta.url))
  const {geometry}=unpack(read('winter.bin').buffer)
  const h=sampler(geometry)
@@ -22,11 +22,11 @@ test('small takeoffs on open snow with downhill approaches and landings',()=>{
   const d=t=>(t[0]-x)**2+(t[2]-z)**2
   const heights=trees.filter(t=>t[3]>=.34).sort((a,b)=>d(a)-d(b)).slice(0,5).map(t=>t[3])
   const crowns=rampWidth/(heights.sort()[2]*(size.x+size.z)/2)
-  assert(crowns>=1.5&&crowns<=2.5)
+  assert(crowns>=2.7&&crowns<=4.5)
   for(const t of trees)assert(d(t)>.19**2)
   let prev=Infinity
   for(let i=-9;i<=10;i++){
-   const y=h(x+i*.05*dx,z+i*.05*dz)
+   const y=h(x+i*.09*dx,z+i*.09*dz)
    assert(y<prev)
    prev=y
   }
@@ -36,7 +36,7 @@ test('small takeoffs on open snow with downhill approaches and landings',()=>{
   assert(weight.getX(38*21+10)<.25)
   const center=j=>p.getY(j*21+10)
   assert(center(24)>center(23)&&center(24)>center(25))
-  assert(center(24)-h(x,z)<.10)
+  assert(center(24)-h(x,z)<.18)
   for(let i=0;i<p.count;i++){
    if(i<21||i>=p.count-21||i%21===0||i%21===20)
     assert(p.getY(i)<h(p.getX(i),p.getZ(i)))

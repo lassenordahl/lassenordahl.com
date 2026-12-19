@@ -109,3 +109,51 @@ export function gradeCatwalks(g, h, runs) {
   g.computeVertexNormals()
   return [best]
 }
+
+// Where a catwalk meets a run the cat does not stop square: it swings down
+// or up the run, so each end gets two turning arcs (fillets) whose passes
+// curve from the catwalk heading into the run's. Returns GLSL that gives the
+// strongest arc under a point as (across, along, weight, 0).
+export function turnArcs(links, runs) {
+  const arcs = []
+  for (const link of links) {
+    for (const [s, id, back] of [[0, link.from, 1], [link.length, link.to, -1]]) {
+      const run = runs.find(r => r.id === id)
+      if (!run) continue
+      const p = link.at(s)
+      const r1 = [back * p.dx, back * p.dz]
+      let best = Infinity, tangent
+      for (let t = 0; t <= run.length; t += .02) {
+        const q = run.at(t), d = (q.x - p.x) ** 2 + (q.z - p.z) ** 2
+        if (d < best) { best = d; tangent = [q.dx, q.dz] }
+      }
+      for (const sign of [1, -1]) {
+        const r2 = [sign * tangent[0], sign * tangent[1]]
+        const theta = Math.acos(Math.max(-1, Math.min(1, r1[0] * r2[0] + r1[1] * r2[1])))
+        if (theta < .35 || theta > Math.PI - .2) continue
+        // Tighter where the cat would have to reach far up the run to turn.
+        const radius = Math.min(.34, .46 * Math.tan(theta / 2))
+        const reach = radius / Math.tan(theta / 2), offset = radius / Math.sin(theta / 2)
+        const bx = r1[0] + r2[0], bz = r1[1] + r2[1], bl = Math.hypot(bx, bz)
+        const cx = p.x + bx / bl * offset, cz = p.z + bz / bl * offset
+        const t1 = [p.x + r1[0] * reach - cx, p.z + r1[1] * reach - cz]
+        const t2 = [p.x + r2[0] * reach - cx, p.z + r2[1] * reach - cz]
+        const turn = Math.sign(t1[0] * t2[1] - t1[1] * t2[0]) || 1
+        arcs.push({cx, cz, radius, ax: t1[0] / radius, az: t1[1] / radius, turn, sweep: Math.PI - theta})
+      }
+    }
+  }
+  const f = v => `(${v.toFixed(5)})`
+  return `
+  vec4 catTurn(vec2 q){
+    vec4 best=vec4(0.);
+    ${arcs.map(a => `{
+      vec2 d=q-vec2(${f(a.cx)},${f(a.cz)});
+      float ang=atan(${f(a.turn)}*(${f(a.ax)}*d.y-${f(a.az)}*d.x),${f(a.ax)}*d.x+${f(a.az)}*d.y);
+      float u=length(d)-${f(a.radius)};
+      float w=(1.-smoothstep(.11,.15,abs(u)))*smoothstep(-.02,${f(.3 * a.sweep)},ang)*(1.-smoothstep(${f(.7 * a.sweep)},${f(a.sweep + .02)},ang));
+      if(w>best.z)best=vec4(u,ang*${f(a.radius)},w,0.);
+    }`).join('\n')}
+    return best;
+  }`
+}
