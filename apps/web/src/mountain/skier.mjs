@@ -414,7 +414,7 @@ export function createMountainSkier({
   // Powder in the air is one soft body, not separate lumps: big overlapping puffs with dissolved edges that
   // leave fast, stall, swell and thin out, over a shade on the snow. shadow: how dark that shade is.
   const WAKE = { size: [0.2, 0.5], life: [0.4, 0.9], grow: 1.5, alpha: 0.8, weight: 0.6, drag: 2.2, up: [0.2, 1], jitter: 0.35, soft: 0.45, vary: [0.6, 1], shadow: 0.1 }; // powder parting round the legs
-  const BILLOW = { size: [0.5, 1.3], life: [0.9, 1.9], grow: 1.5, alpha: 0.8, weight: 0.32, drag: 2.7, up: [0.3, 1.8], jitter: 0.6, soft: 0.55, vary: [0.4, 1], shadow: 0.2 }; // the wall a powder turn throws
+  const BILLOW = { size: [0.5, 1.3], life: [0.9, 1.9], grow: 1.5, alpha: 0.8, weight: 0.32, drag: 2.7, up: [0.3, 1.8], jitter: 0.6, soft: 0.55, vary: [0.4, 1], shadow: 0.15 }; // the wall a powder turn throws
   const CREST = { size: [0.25, 0.6], life: [0.5, 1.1], grow: 1.6, alpha: 0.9, weight: 0.5, drag: 2.2, up: [0.8, 2.6], jitter: 0.4, soft: 0.3, vary: [0.6, 1.15] }; // the bright leading edge of it
   const CLUMP = { size: [0.07, 0.15], life: [0.4, 0.9], grow: 0.2, alpha: 0.95, weight: 1, drag: 0.8, up: [0.5, 2.2], jitter: 0.4, vary: [0.5, 1] }; // lumps of it
   const HANG = { size: [1.0, 2.2], life: [1.8, 3.4], grow: 1.5, alpha: 0.26, weight: 0.015, drag: 3, up: [0.1, 0.9], jitter: 1.0, soft: 0.9, shadow: 0.07 }; // what stays in the air

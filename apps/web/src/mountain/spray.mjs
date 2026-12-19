@@ -51,8 +51,8 @@ export function createSpray({ metre, max: MAX = 5200, order = 3 }) {
       if(body<.02)discard;
       // Lit from the upper right, as the mountain is; two flat tones and a thin rim.
       // Mist is thin enough for the light to come through, so it is nearly all the bright tone.
-      float lit=smoothstep(-.08,.16+.5*mist,-c.y*.8+c.x*.45+.1*sin(a*2.+seed));
-      vec3 snow=mix(mix(vec3(.62,.75,.92),vec3(.74,.83,.96),mist),vec3(1.,.992,.965),lit);
+      float lit=smoothstep(-.08-.3*mist,.16+.3*mist,-c.y*.8+c.x*.45+.1*sin(a*2.+seed)+.16*mist);
+      vec3 snow=mix(mix(vec3(.62,.75,.92),vec3(.79,.87,.97),mist),vec3(1.,.992,.965),lit);
       snow=mix(snow,vec3(.80,.87,.96),smoothstep(.45,.62,r)*.5*(1.-mist));
       // A crystal: white, and now and then it turns its face to the sun.
       float glint=pow(.5+.5*sin(look.x*(30.+seed)+seed*9.),6.);
