@@ -27,6 +27,7 @@ const COLORS = {
   right: 0xffd400,
   ski: 0xf2d14b,
   pole: 0x999999,
+  hat: 0x2f6fd0,
   block: 0xff5a1f,
 };
 
@@ -115,6 +116,7 @@ export function createSkier() {
     feet: [part("boot"), part("boot")],
     skis: [part("ski"), part("ski")],
     poles: [part("pole"), part("pole")],
+    hat: part("hat"),
     block: part("block"),
   };
   // The single box changes size with every pose, so it stays a unit box
@@ -141,6 +143,8 @@ export function createSkier() {
 
   let mode = "segments";
   let skisVisible = [true, true];
+  // Gear that can come off: poles, and a hat nobody wears unless asked.
+  let polesVisible = true, hatVisible = false;
 
   // `settled`: the ankle->toe directions are already the skis as they should
   // lie (the pose layer in ./pose/ has dealt with them), so use them as given
@@ -157,6 +161,7 @@ export function createSkier() {
     place(parts.hips, v().copy(pelvis).addScaledVector(up, -0.08), v().copy(pelvis).addScaledVector(up, 0.08), 0.32, 0.2, hipsAxis);
     const head = J("head"), headUp = v().subVectors(head, neck).normalize();
     place(parts.head, v().copy(head).addScaledVector(headUp, -0.12), v().copy(head).addScaledVector(headUp, 0.12), 0.22, 0.24, shoulders);
+    place(parts.hat, v().copy(head).addScaledVector(headUp, 0.07), v().copy(head).addScaledVector(headUp, 0.2), 0.25, 0.27, shoulders);
     LIMBS.forEach(([a, b, w, d], i) => place(parts.limbs[i], J(a), J(b), w, d, shoulders));
     // Joint boxes sit square to the bone above them.
     JOINTS.forEach(([name, above, , size], i) => {
@@ -232,7 +237,15 @@ export function createSkier() {
     if (mode !== "block") {
       parts.skis[0].visible = skisVisible[0];
       parts.skis[1].visible = skisVisible[1];
+      parts.poles[0].visible = parts.poles[1].visible = polesVisible;
+      parts.hat.visible = hatVisible;
     }
+  }
+
+  function showGear({ poles = polesVisible, hat = hatVisible } = {}) {
+    polesVisible = !!poles;
+    hatVisible = !!hat;
+    setMode(mode);
   }
 
   function showSkis(left = true, right = left) {
@@ -264,5 +277,5 @@ export function createSkier() {
     return min;
   }
 
-  return { group, pose, setMode, showSkis, showSkeleton, floor };
+  return { group, pose, setMode, showSkis, showGear, showSkeleton, floor, colors: COLORS };
 }

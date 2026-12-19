@@ -25,6 +25,32 @@
     #hint-left { left:14px; }
     #hint-right { right:14px; }
     .ld-chip[aria-pressed="true"] { background:#fff; color:#000; border-color:#fff; }
+    #wipeout { pointer-events:auto; }
+    #wipeout .ld-chip { margin:8px 3px 0; flex:none; }
+    #trick { position:absolute; top:22%; left:50%; transform:translateX(-50%); color:#fff; font-size:1.15em; letter-spacing:.04em; text-transform:uppercase; text-shadow:0 1px 6px rgba(12,18,28,.8); pointer-events:none; z-index:3; white-space:nowrap; }
+    #skis { position:absolute; top:12px; right:12px; z-index:3; width:250px; color:#fff; }
+    .ski-chips { display:flex; gap:4px; }
+    .ski-chips .ld-chip { flex:1 1 0; min-width:0; min-height:28px; padding:3px 4px; font-size:11px; background:rgba(12,18,28,.72); color:#fff; }
+    .ski-chips .ld-chip[aria-pressed="true"] { background:#fff; color:#000; }
+    .ski-card { margin-top:4px; padding:8px 10px; background:rgba(12,18,28,.72); backdrop-filter:blur(4px); -webkit-backdrop-filter:blur(4px); font-size:12px; line-height:1.5; }
+    .ski-model { opacity:.75; margin-bottom:4px; }
+    .ski-stat { display:grid; grid-template-columns:64px 1fr; align-items:center; gap:6px; text-transform:capitalize; }
+    .ski-stat i { height:5px; background:linear-gradient(90deg,#fff calc(var(--n)*100%),rgba(255,255,255,.18) 0); }
+    .ski-blurb { margin-top:6px; opacity:.75; }
+    #feel { position:absolute; top:0; bottom:0; right:0; width:min(330px,88vw); overflow-y:auto; z-index:5; background:rgba(12,18,28,.9); color:#fff; padding:10px 12px 24px; font-size:12px; backdrop-filter:blur(6px); -webkit-backdrop-filter:blur(6px); }
+    #feel[hidden] { display:none; }
+    .feel-head { display:flex; gap:6px; align-items:center; margin-bottom:6px; }
+    .feel-head strong { flex:1; letter-spacing:.06em; text-transform:uppercase; }
+    .feel-head .ld-chip { flex:none; min-height:26px; padding:2px 8px; font-size:11px; }
+    #feel summary { cursor:pointer; padding:7px 0 3px; letter-spacing:.06em; text-transform:uppercase; opacity:.8; }
+    .feel-row { display:grid; grid-template-columns:1fr auto 18px; align-items:center; column-gap:6px; padding:3px 0; }
+    .feel-row input { grid-column:1 / -1; height:18px; min-width:0; }
+    .feel-row small { grid-column:1 / -1; opacity:.5; line-height:1.3; }
+    .feel-value { font-variant-numeric:tabular-nums; opacity:.8; }
+    .feel-reset { visibility:hidden; background:none; border:0; color:#fff; cursor:pointer; padding:0; font-size:13px; }
+    .feel-row.changed .feel-reset { visibility:visible; }
+    .feel-row.changed .feel-name, .feel-row.changed .feel-value { color:#ffd400; opacity:1; }
+    @media (max-width:640px) { #skis { width:200px; } .ski-blurb, .ski-model { display:none; } }
     footer { padding-bottom:max(12px,env(safe-area-inset-bottom)); }
     nav { display:flex; gap:6px; overflow-x:auto; }
     .ld-chip { min-height:38px; flex:1; padding:6px 10px; white-space:nowrap; }
@@ -40,15 +66,19 @@
     <span>Ski</span>
     <div class="actions">
       <button id="mode" class="ld-chip" style="flex:none" aria-pressed="true">Ski</button>
+      <button id="feel-toggle" class="ld-chip" style="flex:none" aria-pressed="false" title="Every number behind how the skier feels (F)">Feel</button>
       <button id="copy" class="ld-chip" style="flex:none">Copy link</button>
     </div>
   </header>
   <main>
-    <canvas tabindex="0" aria-label="Snow mountain. Hold left or right to carve downhill, both to tuck, Space to hop."></canvas>
+    <canvas tabindex="0" aria-label="Snow mountain. Hold left or right to carve, drag down to slide, hold both then let go to jump."></canvas>
     <div id="hud" hidden></div>
+    <div id="trick" hidden></div>
+    <div id="skis" hidden></div>
     <div id="wipeout" hidden></div>
-    <div id="hint-left" class="touch-hint">← Push left</div>
-    <div id="hint-right" class="touch-hint">Push right →</div>
+    <div id="hint-left" class="touch-hint">← Carve</div>
+    <div id="hint-right" class="touch-hint">Carve →</div>
+    <aside id="feel" hidden aria-label="Feel settings"></aside>
     <output>Loading mountain…</output>
   </main>
   <footer>
@@ -59,8 +89,9 @@
       <span id="value"></span>
       <button class="ld-chip" style="flex:none" id="reset">Reset</button>
     </div>
-    <p id="help" class="ld-meta">Hold left/right (←/→ or A/D) to slalom carve, ↓/S to brake, ↑/W to tuck, Space to hop, R to restart.</p>
+    <p id="help" class="ld-meta"></p>
   </footer>
+  <script src="/tools/_sdk/tool-state.js"></script>
   <script defer src="./bundle.js"></script>
 </body>
 </html>

@@ -20,6 +20,22 @@ One main game, and a lab of sub-tools it is built from. None of them save state 
 The game (`src/mountain/skier.mjs`) is built from the lab's modules, so a change in a lab module changes the game.
 New ski tools go under `static/tools/ski/<name>/`; a new unrelated tool gets its own `/tools/<tool>/`.
 
+### How the skier feels (`ski`)
+
+Riding is an authored model, not a physics engine: `src/skier/ride/rider.mjs` owns speed, turning, air and
+landings; `animate.mjs` draws the body from the pose library; the Jolt ragdoll only takes over on a crash.
+Every number behind the feel is one entry in `src/skier/ride/feel.mjs` (value, range, what it does), and each
+ski is a stat block in `src/skier/ride/skis.mjs`.
+
+- The game's Feel panel (F) is a slider per entry. It saves to tool `ski`: `state` is
+  `{ v: 1, feel: { key: value, ... only what differs from the defaults }, ski, savedAt }`, and `moves` logs each
+  slider Lasse moved (`how: "lever"`, `"reset"` or `"preset:<ski>"`). Read both to see where the feel ended up
+  and how it got there; fold settled values back into `feel.mjs` as the new defaults.
+- `node apps/web/scripts/ski-feel.mjs [key=value ...]` prints what the numbers do without playing: cruise and
+  tuck speeds by slope, flat glide, skating, carve radius, slide braking, kicker airtime, which landings and
+  spins crash, for each ski. Run it before and after a change.
+- In the page, `window.__ski` is the skier (`rider.state`, `setFeel({...})`, `setSki(id)`, `telemetry()`).
+
 ## Read saved settings (no secret needed)
 
 API base: `https://lassenordahl-api.lasseanordahl.workers.dev/tools`

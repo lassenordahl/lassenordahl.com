@@ -1,419 +1,291 @@
-// Persistent writable snowpack deformation field for /tools/ski/.
+// The snow the skier has moved, for /tools/ski/.
 //
-// Connects the real ski-snow contact physics (snow/index.mjs) to both:
-//   1. The mountain terrain shader (real 3D carved trenches, darker recessed
-//      compacted troughs, and raised sunlit/shaded outer snow berms), and
-//   2. Physics read-back (crossing or riding inside an existing compacted track
-//      sees reduced soft depth and firmer snow).
+// One field, and everything writes to it: skis, boots, a tumbling body, loose
+// gear. Each texel holds how far the snow surface now sits above or below
+// where it fell (metres, signed), so marks add up: a ski presses a trench, the
+// snow it pushed aside piles beside it, a second track cuts through the first
+// one's pile, and a body landing in a trench deepens it. The terrain shader
+// lights the result and moves the ground's depth with it, so a ski in a trench
+// is seen in the trench. The rider reads the same field back (packed snow is
+// firmer; old ruts jolt).
 //
-// Channels (RGBA8, 1024 x 1024 rolling world-space window):
-//   R: trench depth below undisturbed surface (0..MAX_TRENCH_M)
-//   G: raised berm height of displaced snow   (0..MAX_BERM_M)
-//   B: compaction / subsurface darkness       (0..1)
-//   A: disturbance mask (suppresses corduroy) (0..1)
+// The field covers the whole mountain as sparse tiles, made when first
+// written, so tracks last until the page is reloaded. The GPU sees a window of
+// tiles around the skier. The window texture wraps: a tile always lands in the
+// same slot (its coordinates modulo the window), so moving the window uploads
+// only the tiles that came into view.
+//
+// Channels (RGBA8):
+//   R  surface offset: (R - 128) / 127 * RANGE_M metres. 128 is untouched.
+//   G  how packed the snow is, 0..1
+//   B  how disturbed it is, 0..1 (hides corduroy, marks thrown snow)
 
 import * as THREE from 'three';
 
-export const SNOWFIELD_SIZE = 1024;
-export const SNOWFIELD_SPAN = 16.0; // mountain units across (covers full view at cam distance 11)
-export const MAX_TRENCH_M = 0.60;
-export const MAX_BERM_M = 0.35;
+export const TILE = 128; // texels across one tile
+export const RANGE_M = 0.6; // deepest trench and highest pile, metres
+const ZERO = 128;
+const MAX_TILES = 2500; // about 160 MB; the oldest tiles outside the window go first
 
 const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
 
-export function createSnowfield({ size = SNOWFIELD_SIZE, span = SNOWFIELD_SPAN } = {}) {
-  const data = new Uint8Array(size * size * 4);
-  const texture = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
-  texture.magFilter = THREE.LinearFilter;
-  texture.minFilter = THREE.LinearFilter;
-  texture.wrapS = THREE.ClampToEdgeWrapping;
-  texture.wrapT = THREE.ClampToEdgeWrapping;
+/**
+ * @param metre         mountain units per metre
+ * @param texelM        metres across one texel
+ * @param windowTiles   tiles across the GPU window (even)
+ */
+export function createSnowfield({ metre, texelM = 0.04, windowTiles = 24 } = {}) {
+  const texelU = texelM * metre;
+  const W = windowTiles;
+  const size = W * TILE;
+  const half = (W / 2) * TILE * texelU; // window half-width, mountain units
+
+  const blank = new Uint8Array(TILE * TILE * 4);
+  for (let i = 0; i < blank.length; i += 4) blank[i] = ZERO;
+  const initial = new Uint8Array(size * size * 4);
+  for (let i = 0; i < initial.length; i += 4) initial[i] = ZERO;
+  const texture = new THREE.DataTexture(initial, size, size, THREE.RGBAFormat);
+  texture.magFilter = texture.minFilter = THREE.LinearFilter;
+  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
   texture.generateMipmaps = false;
   texture.flipY = false;
   texture.needsUpdate = true;
 
-  const texelU = span / size; // mountain units per texel
-  const frame = new THREE.Vector4(0, 0, span, texelU);
+  /** (window centre x, z, window half-width, units per texel) */
+  const frame = new THREE.Vector4(0, 0, half, texelU);
+  /** (texels across the window texture, metres per unit) */
+  const info = new THREE.Vector2(size, 1 / metre);
 
-  let cx = 0;
-  let cz = 0;
-  let fullUpload = true;
-  let dirtyY0 = size;
-  let dirtyY1 = -1;
-
-  // Previous mountain-space footprints for continuous capsule stamping
-  const prevSkiPts = [null, null]; // each: array of [mx, mz] per sampled station
+  const tiles = new Map(); // key -> { data, tx, tz, y0, y1 }
+  const slotOwner = new Float64Array(W * W).fill(-1); // key of the tile uploaded to each slot, or -1 for blank
+  let wtx = 0, wtz = 0; // tile under the window centre
+  let windowMoved = true;
+  const dirty = new Set();
   const prevBodyPts = new Map();
 
-  function markDirtyRow(iy) {
-    if (iy < dirtyY0) dirtyY0 = iy;
-    if (iy > dirtyY1) dirtyY1 = iy;
+  const keyOf = (tx, tz) => (tx + 32768) * 65536 + (tz + 32768);
+  const mod = (a) => ((a % W) + W) % W;
+  const slotOf = (tx, tz) => mod(tz) * W + mod(tx);
+  const inWindow = (tx, tz) => tx >= wtx - W / 2 && tx < wtx + W / 2 && tz >= wtz - W / 2 && tz < wtz + W / 2;
+
+  let lastTile = null;
+  function tileAt(tx, tz, make) {
+    if (lastTile && lastTile.tx === tx && lastTile.tz === tz) return lastTile;
+    const key = keyOf(tx, tz);
+    let t = tiles.get(key);
+    if (!t) {
+      if (!make) return null;
+      t = { key, data: blank.slice(), tx, tz, y0: TILE, y1: -1 };
+      tiles.set(key, t);
+      if (tiles.size > MAX_TILES) evict();
+    }
+    lastTile = t;
+    return t;
   }
-
-  function worldToTexel(mx, mz) {
-    return [
-      ((mx - cx) / span + 0.5) * size,
-      ((mz - cz) / span + 0.5) * size,
-    ];
-  }
-
-  function stampDisc(tx, ty, radTex, rVal, gVal, bVal, aVal, mode = 'trench') {
-    const rCeil = Math.ceil(radTex + 0.5);
-    const ix0 = Math.max(0, Math.floor(tx - rCeil));
-    const ix1 = Math.min(size - 1, Math.ceil(tx + rCeil));
-    const iy0 = Math.max(0, Math.floor(ty - rCeil));
-    const iy1 = Math.min(size - 1, Math.ceil(ty + rCeil));
-    if (ix0 > ix1 || iy0 > iy1) return;
-
-    const invR2 = 1 / Math.max(0.25, radTex * radTex);
-    for (let iy = iy0; iy <= iy1; iy++) {
-      const dy = iy + 0.5 - ty;
-      const dy2 = dy * dy;
-      let rowDirty = false;
-      for (let ix = ix0; ix <= ix1; ix++) {
-        const dx = ix + 0.5 - tx;
-        const d2 = (dx * dx + dy2) * invR2;
-        if (d2 >= 1) continue;
-        // Smooth flat-bottomed profile for trenches, rounded ridge for berms
-        const w = mode === 'trench'
-          ? (1 - d2 * d2)
-          : (1 - d2) * (1 - d2);
-        const idx = (iy * size + ix) * 4;
-        if (mode === 'trench') {
-          const nr = (rVal * w) | 0;
-          const nb = (bVal * w) | 0;
-          const na = (aVal * w) | 0;
-          if (nr > data[idx]) { data[idx] = nr; rowDirty = true; }
-          // Cutting a trench removes any pre-existing berm inside the cut
-          const ng = (data[idx + 1] * (1 - w * 0.85)) | 0;
-          if (ng !== data[idx + 1]) { data[idx + 1] = ng; rowDirty = true; }
-          if (nb > data[idx + 2]) { data[idx + 2] = nb; rowDirty = true; }
-          if (na > data[idx + 3]) { data[idx + 3] = na; rowDirty = true; }
-        } else {
-          // Berm accumulates gently along shoulders without overriding an active deep trough
-          const existingTrench = data[idx] / 255;
-          const scale = Math.max(0, 1 - existingTrench * 1.35);
-          const addG = (gVal * w * scale) | 0;
-          if (addG > data[idx + 1]) {
-            data[idx + 1] = addG > 255 ? 255 : addG;
-            rowDirty = true;
-          }
-          const na = (aVal * w * 0.7) | 0;
-          if (na > data[idx + 3]) { data[idx + 3] = na; rowDirty = true; }
-        }
-      }
-      if (rowDirty) markDirtyRow(iy);
+  function evict() {
+    for (const t of tiles.values()) {
+      if (inWindow(t.tx, t.tz)) continue;
+      tiles.delete(t.key);
+      dirty.delete(t);
+      if (lastTile === t) lastTile = null;
+      if (tiles.size <= MAX_TILES - 50) break;
     }
   }
+  function touch(t, ly) {
+    if (ly < t.y0) t.y0 = ly;
+    if (ly > t.y1) t.y1 = ly;
+    dirty.add(t);
+  }
 
-  /**
-   * Stamp a continuous snow trench + optional displaced snow berm between two
-   * mountain-space points (x0, z0) -> (x1, z1).
-   */
-  function stampSegment(x0, z0, x1, z1, opts = {}) {
-    const {
-      radiusU = 0.018,
-      trenchM = 0.14,
-      bermM = 0.06,
-      bermDirX = 0,
-      bermDirZ = 0,
-      bermSymmetric = false,
-      compaction = 0.65,
-      disturb = 0.9,
-    } = opts;
-
-    const [tx0, ty0] = worldToTexel(x0, z0);
-    const [tx1, ty1] = worldToTexel(x1, z1);
-    const distTex = Math.hypot(tx1 - tx0, ty1 - ty0);
-    // Reject teleport jumps across reset/recenter
-    if (distTex > size * 0.25) return;
-
-    const radTex = Math.max(1.05, radiusU / texelU);
-    const steps = Math.max(1, Math.ceil(distTex / Math.max(0.55, radTex * 0.45)));
-    const rByte = clamp(Math.round((trenchM / MAX_TRENCH_M) * 255), 0, 255);
-    const gByte = clamp(Math.round((bermM / MAX_BERM_M) * 255), 0, 255);
-    const bByte = clamp(Math.round(compaction * 255), 0, 255);
-    const aByte = clamp(Math.round(disturb * 255), 0, 255);
-
-    const hasBermDir = Math.hypot(bermDirX, bermDirZ) > 0.1;
-    const bermOffsetTex = radTex * 1.35;
-    const bermRadTex = radTex * 1.05;
-
-    for (let s = 0; s <= steps; s++) {
-      const f = steps === 0 ? 1 : s / steps;
-      const tx = tx0 + (tx1 - tx0) * f;
-      const ty = ty0 + (ty1 - ty0) * f;
-      stampDisc(tx, ty, radTex, rByte, 0, bByte, aByte, 'trench');
-      if (gByte > 4 && hasBermDir) {
-        stampDisc(
-          tx + bermDirX * bermOffsetTex,
-          ty + bermDirZ * bermOffsetTex,
-          bermRadTex,
-          0, gByte, 0, aByte, 'berm',
-        );
-        if (bermSymmetric) {
-          stampDisc(
-            tx - bermDirX * bermOffsetTex,
-            ty - bermDirZ * bermOffsetTex,
-            bermRadTex,
-            0, (gByte * 0.7) | 0, 0, aByte, 'berm',
-          );
-        }
+  /** Visit every texel within `reach` texels of the segment a->b (texel coords). */
+  function sweep(ax, az, bx, bz, reach, fn) {
+    const x0 = Math.floor(Math.min(ax, bx) - reach), x1 = Math.ceil(Math.max(ax, bx) + reach);
+    const z0 = Math.floor(Math.min(az, bz) - reach), z1 = Math.ceil(Math.max(az, bz) + reach);
+    if ((x1 - x0) * (z1 - z0) > 400000) return; // a teleport, not a stroke
+    const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz;
+    for (let gz = z0; gz <= z1; gz++) {
+      const pz = gz + 0.5 - az;
+      for (let gx = x0; gx <= x1; gx++) {
+        const px = gx + 0.5 - ax;
+        const along = l2 > 1e-9 ? (px * dx + pz * dz) / l2 : 0;
+        const t = clamp(along, 0, 1);
+        const d = Math.hypot(px - dx * t, pz - dz * t);
+        if (d < reach) fn(gx, gz, d, along);
       }
     }
   }
 
   /**
-   * Stamp real per-station ski contact from createSnow() output.
-   * Uses a handful of representative stations along the ski (tail, waist, shovel)
-   * so carving, skidding, and ploughing deep powder all produce physically
-   * proportional trenches and displaced outer berms.
+   * Press the snow down under a footprint swept from (x0, z0) to (x1, z1), mountain units.
+   * The floor ends up `depthM` below the fallen surface: pressing the same place twice
+   * changes nothing, a pile in the way is flattened.
    */
-  function stampSki(skiIndex, skiOut, origin, METRE) {
-    if (!skiOut || !skiOut.stations || skiOut.contacts === 0 || skiOut.load < 15) {
-      prevSkiPts[skiIndex] = null;
-      return;
-    }
-
-    const stations = skiOut.stations;
-    const N = stations.length;
-    // Sample 3 stations (tail, underfoot, shovel) for smooth wide footprints when skidding
-    const picks = [Math.floor(N * 0.18), Math.floor(N * 0.5), Math.floor(N * 0.82)];
-    const prev = prevSkiPts[skiIndex];
-    const next = new Array(picks.length);
-
-    const skidMag = clamp(Math.abs(skiOut.lateralSpeed) / 4.5, 0, 1);
-    const speedMag = clamp(Math.hypot(skiOut.forwardSpeed, skiOut.lateralSpeed) / 10, 0.25, 1.3);
-
-    for (let k = 0; k < picks.length; k++) {
-      const st = stations[picks[k]];
-      if (!st || (st.normalForce + st.softForce + st.firmForce) < 5) {
-        next[k] = null;
-        continue;
-      }
-      const mx = origin.x + st.point[0] * METRE;
-      const mz = origin.z + st.point[2] * METRE;
-      next[k] = [mx, mz];
-
-      // Real snow-depth displacement from Bekker sinkage + edge cut + firm pressure
-      const softDepth = st.softDepth || 0;
-      const edgeDepth = st.edgeDepth || 0;
-      const isSoft = softDepth > 0.015;
-      const firmCut = clamp(st.normalForce / 140, 0, 1) * 0.14;
-      const trenchM = clamp(
-        softDepth * 1.15 + edgeDepth * 5.0 + firmCut * (1 + skidMag * 0.6),
-        0.04,
-        MAX_TRENCH_M,
-      );
-
-      // Lateral plough pushes displaced snow outward onto a raised berm
-      const latSign = skiOut.lateralSpeed >= 0 ? 1 : -1;
-      const lx = (st.lateral?.[0] || 0) * latSign;
-      const lz = (st.lateral?.[2] || 0) * latSign;
-      const lLen = Math.hypot(lx, lz);
-      const bermDirX = lLen > 1e-3 ? lx / lLen : 0;
-      const bermDirZ = lLen > 1e-3 ? lz / lLen : 0;
-
-      const bermM = clamp(
-        (softDepth * 0.72 + skidMag * 0.16 + firmCut * 0.35) * speedMag,
-        0.02,
-        MAX_BERM_M,
-      );
-      const compaction = clamp(
-        0.35 + (softDepth / 0.45) * 0.55 + skidMag * 0.25 + clamp(st.normalForce / 180, 0, 0.25),
-        0.25,
-        1.0,
-      );
-
-      // Ski track half-width scales up smoothly in deep powder or wide skids
-      const baseHalfW = (0.14 + softDepth * 0.55 + skidMag * 0.16) * METRE;
-
-      const p0 = prev && prev[k] ? prev[k] : [mx, mz];
-      stampSegment(p0[0], p0[1], mx, mz, {
-        radiusU: baseHalfW,
-        trenchM,
-        bermM,
-        bermDirX,
-        bermDirZ,
-        bermSymmetric: isSoft && skidMag < 0.35,
-        compaction,
-        disturb: 1.0,
-      });
-    }
-
-    prevSkiPts[skiIndex] = next;
+  function press(x0, z0, x1, z1, { halfU, depthM, compaction = 0.6, rough = 1 }) {
+    const rad = Math.max(0.8, halfU / texelU);
+    const wall = Math.min(1.6, 0.5 + rad * 0.35); // texels of sloping side
+    const floor = ZERO - (clamp(depthM, 0, RANGE_M) / RANGE_M) * 127;
+    const gByte = compaction * 255, bByte = rough * 255;
+    sweep(x0 / texelU, z0 / texelU, x1 / texelU, z1 / texelU, rad + wall, (gx, gz, d) => {
+      let w = clamp((rad + wall - d) / (2 * wall), 0, 1);
+      w = w * w * (3 - 2 * w);
+      const t = tileAt(gx >> 7, gz >> 7, true);
+      const ly = gz & 127, i = (ly * TILE + (gx & 127)) * 4, data = t.data;
+      const cur = data[i];
+      const target = floor * w + (cur > ZERO ? cur : ZERO) * (1 - w);
+      let changed = false;
+      if (target < cur - 0.5) { data[i] = Math.round(target); changed = true; }
+      const g = gByte * w, b = bByte * w;
+      if (g > data[i + 1] + 0.5) { data[i + 1] = g; changed = true; }
+      if (b > data[i + 2] + 0.5) { data[i + 2] = b; changed = true; }
+      if (changed) touch(t, ly);
+    });
   }
 
   /**
-   * Stamp body / boot / ragdoll snow plough trench (continuous per body key).
+   * Pile snow along the path from (x0, z0) to (x1, z1): one pass adds `heightM` at the middle
+   * of the pile, a second pass adds it again. Standing still adds nothing.
    */
-  function stampBody(key, mx, mz, radiusM, depthM, METRE, active = true) {
+  function pile(x0, z0, x1, z1, { halfU, heightM, capM = RANGE_M }) {
+    const rad = Math.max(1.3, halfU / texelU);
+    const add = (heightM / RANGE_M) * 127;
+    const cap = ZERO + (clamp(capM, 0, RANGE_M) / RANGE_M) * 127; // a pile slumps past this height
+    if (add < 0.5 || Math.hypot(x1 - x0, z1 - z0) < 1e-7) return;
+    sweep(x0 / texelU, z0 / texelU, x1 / texelU, z1 / texelU, rad, (gx, gz, d, along) => {
+      if (along < 0 || along >= 1) return; // each stretch of path is paid out once
+      const q = 1 - (d / rad) * (d / rad);
+      const t = tileAt(gx >> 7, gz >> 7, true);
+      const ly = gz & 127, i = (ly * TILE + (gx & 127)) * 4, data = t.data;
+      const next = Math.min(cap, Math.round(data[i] + add * q * q));
+      if (next > data[i]) {
+        data[i] = next;
+        if (data[i + 2] < 150 * q) data[i + 2] = 150 * q;
+        touch(t, ly);
+      }
+    });
+  }
+
+  /**
+   * A trench with the snow from it thrown to one side (or both).
+   * radiusU: half-width of the footprint. bermDir: unit direction the snow goes, in xz.
+   */
+  function stampSegment(x0, z0, x1, z1, {
+    radiusU = 0.018, trenchM = 0.14, bermM = 0.06, bermCapM = RANGE_M, bermDirX = 0, bermDirZ = 0, bermSymmetric = false, compaction = 0.65, disturb = 0.9,
+  } = {}) {
+    press(x0, z0, x1, z1, { halfU: radiusU, depthM: trenchM, compaction, rough: disturb });
+    if (bermM < 0.005 || Math.hypot(bermDirX, bermDirZ) < 0.1) return;
+    const halfU = Math.max(radiusU * 1.1, 1.6 * texelU);
+    const off = radiusU + halfU * 0.9;
+    pile(x0 + bermDirX * off, z0 + bermDirZ * off, x1 + bermDirX * off, z1 + bermDirZ * off, { halfU, heightM: bermM, capM: bermCapM });
+    if (bermSymmetric) pile(x0 - bermDirX * off, z0 - bermDirZ * off, x1 - bermDirX * off, z1 - bermDirZ * off, { halfU, heightM: bermM * 0.7, capM: bermCapM });
+  }
+
+  /** The dent a body part or a loose object leaves: as wide as the thing, as deep as it sits. */
+  function stampBody(key, mx, mz, radiusM, depthM, active = true) {
     if (!active || depthM <= 0.01) {
       prevBodyPts.delete(key);
       return;
     }
     const prev = prevBodyPts.get(key) || [mx, mz];
-    const dx = mx - prev[0];
-    const dz = mz - prev[1];
-    const d = Math.hypot(dx, dz);
-    // Lateral direction perpendicular to motion for symmetric body wake berms
-    const bermDirX = d > 1e-4 ? -dz / d : 1;
-    const bermDirZ = d > 1e-4 ? dx / d : 0;
+    const dx = mx - prev[0], dz = mz - prev[1], d = Math.hypot(dx, dz);
     stampSegment(prev[0], prev[1], mx, mz, {
-      radiusU: Math.max(0.018, radiusM * METRE),
-      trenchM: clamp(depthM * 1.25, 0.06, MAX_TRENCH_M),
-      bermM: clamp(depthM * 0.65, 0.04, MAX_BERM_M),
-      bermDirX,
-      bermDirZ,
+      radiusU: Math.max(texelU, radiusM * metre),
+      trenchM: clamp(depthM, 0.02, RANGE_M),
+      bermM: clamp(depthM * 0.45, 0.01, 0.3),
+      bermCapM: clamp(depthM * 0.6, 0.03, 0.3),
+      bermDirX: d > 1e-5 ? -dz / d : 1,
+      bermDirZ: d > 1e-5 ? dx / d : 0,
       bermSymmetric: true,
-      compaction: clamp(0.55 + depthM, 0.5, 1.0),
-      disturb: 1.0,
+      compaction: clamp(0.5 + depthM, 0.5, 1),
+      disturb: 1,
     });
     prevBodyPts.set(key, [mx, mz]);
   }
 
-  /**
-   * Physics read-back: sample snowpack deformation at mountain coords (mx, mz).
-   */
+  /** What the snow at (mx, mz) is like now: heightM (signed), trenchM, bermM, compaction, disturbed. */
   function sample(mx, mz) {
-    const u = ((mx - cx) / span + 0.5) * size - 0.5;
-    const v = ((mz - cz) / span + 0.5) * size - 0.5;
-    if (u < 0 || v < 0 || u >= size - 1 || v >= size - 1) {
-      return { trenchM: 0, bermM: 0, compaction: 0, disturbed: 0 };
-    }
-    const ix = u | 0;
-    const iy = v | 0;
-    const fu = u - ix;
-    const fv = v - iy;
-    const i00 = (iy * size + ix) * 4;
-    const i10 = i00 + 4;
-    const i01 = i00 + size * 4;
-    const i11 = i01 + 4;
-    const bilerp = (ch) => {
-      const a = data[i00 + ch] + (data[i10 + ch] - data[i00 + ch]) * fu;
-      const b = data[i01 + ch] + (data[i11 + ch] - data[i01 + ch]) * fu;
-      return (a + (b - a) * fv) / 255;
-    };
-    return {
-      trenchM: bilerp(0) * MAX_TRENCH_M,
-      bermM: bilerp(1) * MAX_BERM_M,
-      compaction: bilerp(2),
-      disturbed: bilerp(3),
-    };
+    const gx = Math.floor(mx / texelU), gz = Math.floor(mz / texelU);
+    const t = tileAt(gx >> 7, gz >> 7, false);
+    if (!t) return { heightM: 0, trenchM: 0, bermM: 0, compaction: 0, disturbed: 0 };
+    const i = ((gz & 127) * TILE + (gx & 127)) * 4;
+    const h = ((t.data[i] - ZERO) / 127) * RANGE_M;
+    return { heightM: h, trenchM: Math.max(0, -h), bermM: Math.max(0, h), compaction: t.data[i + 1] / 255, disturbed: t.data[i + 2] / 255 };
   }
 
-  /**
-   * Shift rolling window by an exact integer number of texels when the skier
-   * nears the border, preserving all existing tracks without resampling blur.
-   */
+  /** Keep the GPU window around (mx, mz). Returns true when it moved. */
   function recenter(mx, mz, force = false) {
-    const margin = span * 0.24;
-    if (!force && Math.abs(mx - cx) < span * 0.5 - margin && Math.abs(mz - cz) < span * 0.5 - margin) {
-      return false;
-    }
-    const shiftX = Math.round((mx - cx) / texelU);
-    const shiftY = Math.round((mz - cz) / texelU);
-    if (!force && shiftX === 0 && shiftY === 0) return false;
-
-    if (Math.abs(shiftX) >= size || Math.abs(shiftY) >= size) {
-      data.fill(0);
-    } else {
-      const next = new Uint8Array(size * size * 4);
-      const srcY0 = Math.max(0, shiftY);
-      const srcY1 = Math.min(size, size + shiftY);
-      const srcX0 = Math.max(0, shiftX);
-      const srcX1 = Math.min(size, size + shiftX);
-      const copyCols = (srcX1 - srcX0) * 4;
-      if (copyCols > 0) {
-        for (let sy = srcY0; sy < srcY1; sy++) {
-          const dy = sy - shiftY;
-          const srcOff = (sy * size + srcX0) * 4;
-          const dstOff = (dy * size + (srcX0 - shiftX)) * 4;
-          next.set(data.subarray(srcOff, srcOff + copyCols), dstOff);
-        }
-      }
-      data.set(next);
-    }
-
-    cx += shiftX * texelU;
-    cz += shiftY * texelU;
-    frame.set(cx, cz, span, texelU);
-    fullUpload = true;
-    dirtyY0 = size;
-    dirtyY1 = -1;
+    const tx = Math.floor(mx / (texelU * TILE)), tz = Math.floor(mz / (texelU * TILE));
+    if (!force && Math.abs(tx - wtx) < 3 && Math.abs(tz - wtz) < 3) return false;
+    wtx = tx;
+    wtz = tz;
+    frame.set((wtx + 0.5) * TILE * texelU, (wtz + 0.5) * TILE * texelU, half - 0.5 * TILE * texelU, texelU);
+    windowMoved = true;
     return true;
   }
 
-  function clear(newCx = cx, newCz = cz) {
-    data.fill(0);
-    cx = newCx;
-    cz = newCz;
-    frame.set(cx, cz, span, texelU);
-    prevSkiPts[0] = null;
-    prevSkiPts[1] = null;
+  function clear() {
+    tiles.clear();
+    dirty.clear();
+    lastTile = null;
     prevBodyPts.clear();
-    fullUpload = true;
-    dirtyY0 = size;
-    dirtyY1 = -1;
+    windowMoved = true;
   }
 
   function resetStrokes() {
-    prevSkiPts[0] = null;
-    prevSkiPts[1] = null;
     prevBodyPts.clear();
   }
 
-  /**
-   * Upload only modified rows to WebGL2 (zero-copy subarray, ~0.02 ms/frame).
-   */
-  function flush(renderer) {
-    if (fullUpload) {
-      texture.needsUpdate = true;
-      fullUpload = false;
-      dirtyY0 = size;
-      dirtyY1 = -1;
-      return;
-    }
-    if (dirtyY1 < dirtyY0) return;
+  function upload(gl, slot, data, y0, rows) {
+    const sx = (slot % W) * TILE, sy = Math.floor(slot / W) * TILE;
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, sx, sy + y0, TILE, rows, gl.RGBA, gl.UNSIGNED_BYTE, data.subarray(y0 * TILE * 4, (y0 + rows) * TILE * 4));
+  }
 
-    const props = renderer?.properties?.get?.(texture);
-    const glTex = props?.__webglTexture;
+  /** Send what changed to the GPU: the rows written since last time, and any tile new to the window. */
+  function flush(renderer) {
+    if (!windowMoved && !dirty.size) return;
+    const glTex = renderer?.properties?.get?.(texture)?.__webglTexture;
     const gl = renderer?.getContext?.();
-    if (gl && glTex) {
-      const y0 = dirtyY0;
-      const rows = dirtyY1 - dirtyY0 + 1;
-      const slice = data.subarray(y0 * size * 4, (dirtyY1 + 1) * size * 4);
-      gl.bindTexture(gl.TEXTURE_2D, glTex);
-      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
-      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, y0, size, rows, gl.RGBA, gl.UNSIGNED_BYTE, slice);
-      gl.bindTexture(gl.TEXTURE_2D, null);
-    } else {
-      texture.needsUpdate = true;
+    if (!gl || !glTex) return; // not drawn yet; everything stays queued
+    renderer.state.activeTexture(gl.TEXTURE0);
+    renderer.state.bindTexture(gl.TEXTURE_2D, glTex);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    if (windowMoved) {
+      for (let tz = wtz - W / 2; tz < wtz + W / 2; tz++) {
+        for (let tx = wtx - W / 2; tx < wtx + W / 2; tx++) {
+          const slot = slotOf(tx, tz);
+          const t = tiles.get(keyOf(tx, tz));
+          const want = t ? t.key : -1;
+          if (slotOwner[slot] === want) continue;
+          upload(gl, slot, t ? t.data : blank, 0, TILE);
+          slotOwner[slot] = want;
+          if (t) { t.y0 = TILE; t.y1 = -1; dirty.delete(t); }
+        }
+      }
+      windowMoved = false;
     }
-    dirtyY0 = size;
-    dirtyY1 = -1;
+    for (const t of dirty) {
+      if (inWindow(t.tx, t.tz)) {
+        const slot = slotOf(t.tx, t.tz);
+        if (slotOwner[slot] !== t.key) {
+          upload(gl, slot, t.data, 0, TILE);
+          slotOwner[slot] = t.key;
+        } else if (t.y1 >= t.y0) upload(gl, slot, t.data, t.y0, t.y1 - t.y0 + 1);
+      }
+      t.y0 = TILE;
+      t.y1 = -1;
+    }
+    dirty.clear();
   }
 
   function dispose() {
     texture.dispose();
+    tiles.clear();
   }
 
   return {
-    texture,
-    frame,
-    data,
-    size,
-    span,
-    texelU,
-    stampSegment,
-    stampSki,
-    stampBody,
-    sample,
-    recenter,
-    clear,
-    resetStrokes,
-    flush,
-    dispose,
+    texture, frame, info, size, texelU, texelM,
+    press, pile, stampSegment, stampBody, sample, recenter, clear, resetStrokes, flush, dispose,
+    tileCount: () => tiles.size,
   };
 }

@@ -7,10 +7,12 @@ import {stream} from './stream.mjs'
 import {aim,coordinates,landmark,presets,railHeight} from './rail.mjs'
 import {createMountainSkier} from './skier.mjs'
 import {buildLibrary} from '../skier/pose/index.mjs'
+import {mountFeel} from './feel-panel.js'
 
 const $=s=>document.querySelector(s)
 const canvas=$('canvas'),status=$('output'),hud=$('#hud'),wipeoutEl=$('#wipeout')
 const hintLeft=$('#hint-left'),hintRight=$('#hint-right'),modeBtn=$('#mode'),helpEl=$('#help')
+const trickEl=$('#trick'),skisEl=$('#skis')
 const TILT=55.7*Math.PI/180
 const SKI_DISTANCE=11
 
@@ -50,7 +52,7 @@ async function start(){
     worker.postMessage({core,seed},[core])
   })
   const {geometry,axis}=unpack(buffer)
-  const {surface,ground,trees:sites,animate,landmarks,runs,links,ramps}=await build(renderer,scene,geometry,seed)
+  const {surface,ground,trees:sites,animate,landmarks,runs,links,ramps,structures}=await build(renderer,scene,geometry,seed)
   const groves=new Map([['core',sites]])
   const trees=plantBatches(scene,groves,sites.length)
   const height=railHeight(axis,surface,seed)
@@ -59,7 +61,11 @@ async function start(){
     if(p)views[name]=[p.x,p.z,presets[name][2]]
     else delete views[name]
   }
-  const skier=createMountainSkier({scene,renderer,ground,axis,surface,groves,runs,links,ramps,library,seed})
+  const skier=createMountainSkier({scene,renderer,ground,axis,surface,groves,runs,links,ramps,structures,library,seed})
+  const feelUI=mountFeel({panel:$('#feel'),picker:skisEl,toggle:$('#feel-toggle'),skier})
+  if(window.ToolState)window.ToolState.mountBadge()
+  // For tuning from the console or by an agent: the skier, its rider state and its feel.
+  window.__ski=skier
 
   let frame=0,last=0,failed=false,idleTimer,idleFrame
   let mode='explore'
@@ -124,28 +130,35 @@ async function start(){
     return {x,z,speed:4.8}
   }
 
-  // --- Controls (Ski mode: left/right screen taps + keyboard) ---
+  // --- Controls ---
+  // Keyboard: ←/→ (A/D) carve; hold Shift or ↓ (S) with them to slide and check speed;
+  // ↑ (W) tuck; hold Space to crouch and let go to pop. In the air ←/→ spin and ↑/↓ flip.
+  // Touch: hold a side to carve; drag that thumb down to slide (further is harder);
+  // hold both to crouch, let go to pop. In the air, drag up or down to flip.
   const keys=new Set()
-  const skiTouches=new Map() // pointerId -> 'left' | 'right'
-  let jumpQueued=false
+  const skiTouches=new Map() // pointerId -> {side, y0, y}
 
   function readSkiInput(){
-    // Camera is downhill looking uphill:
-    //   screen LEFT  = skier's own RIGHT -> controller.right = 1
-    //   screen RIGHT = skier's own LEFT  -> controller.left  = 1
+    // The camera sits downhill looking up, so screen left is the skier's right.
     let screenLeft=keys.has('ArrowLeft')||keys.has('KeyA')
     let screenRight=keys.has('ArrowRight')||keys.has('KeyD')
-    const tuckKey=keys.has('ArrowUp')||keys.has('KeyW')
-    const brakeKey=keys.has('ArrowDown')||keys.has('KeyS')
-    for(const side of skiTouches.values()){
-      if(side==='left')screenLeft=true
-      if(side==='right')screenRight=true
+    const up=keys.has('ArrowUp')||keys.has('KeyW'),down=keys.has('ArrowDown')||keys.has('KeyS')
+    let slide=down||keys.has('ShiftLeft')||keys.has('ShiftRight')?1:0
+    let flip=down?1:up?-1:0
+    let touchLeft=false,touchRight=false
+    for(const t of skiTouches.values()){
+      if(t.side==='left')touchLeft=true
+      else touchRight=true
+      const dy=t.y-t.y0
+      slide=Math.max(slide,Math.min(1,Math.max(0,(dy-14)/70)))
+      if(Math.abs(dy)>34)flip=dy>0?1:-1
     }
-    const jump=jumpQueued
-    jumpQueued=false
+    const both=touchLeft&&touchRight
+    screenLeft=screenLeft||(touchLeft&&!both)
+    screenRight=screenRight||(touchRight&&!both)
     hintLeft.classList.toggle('on',mode==='ski'&&screenLeft)
     hintRight.classList.toggle('on',mode==='ski'&&screenRight)
-    return {left:screenRight?1:0,right:screenLeft?1:0,tuck:tuckKey,brake:brakeKey,jump}
+    return {steer:(screenLeft?1:0)-(screenRight?1:0),slide,tuck:up,crouch:keys.has('Space')||both,flip}
   }
 
   function updateModeUI(){
@@ -154,13 +167,15 @@ async function start(){
     modeBtn.setAttribute('aria-pressed',skiing?'true':'false')
     canvas.classList.toggle('skiing',skiing)
     hud.hidden=!skiing
+    skisEl.hidden=!skiing
     if(!skiing){
+      trickEl.hidden=true
       wipeoutEl.hidden=true
       hintLeft.classList.remove('on')
       hintRight.classList.remove('on')
     }
     helpEl.textContent=skiing
-      ?'Hold left/right side of screen (or ←/→) to carve, both to tuck, Space to hop, R to restart.'
+      ?'←/→ carve · Shift or ↓ with them to slide and check speed · ↑ tuck · hold Space, let go to pop · in the air ←/→ spin, ↑/↓ flip · 1 2 3 skis · R restart · T summit · F feel. Touch: hold a side to carve, drag down to slide, both thumbs to crouch and let go to pop.'
       :'Swipe up or scroll down to descend. Drag sideways to circle the summit. Pinch to set distance.'
   }
 
@@ -169,7 +184,7 @@ async function start(){
     spawning=true
     activeLandmark=name
     status.hidden=false
-    status.textContent='Loading physics…'
+    status.textContent='Dropping in…'
     wipeoutEl.hidden=true
     wipeoutShownAt=0
     try{
@@ -216,29 +231,36 @@ async function start(){
     }
   }
 
+  const REASONS={tree:'Clipped a tree',wall:'Hit something solid',speed:'Too fast to hold',spun:'Spun out',sideways:'Landed sideways',backslap:'Landed on your back',faceplant:'Over the tips',slam:'Landed flat',stumble:'Could not save it'}
   function updateHud(now){
     if(now-hudLastUpdate<90)return
     hudLastUpdate=now
     const tel=skier.telemetry()
     if(!tel)return
-    const kmh=Math.round(tel.speed*3.6)
-    const distM=Math.round(skier.distanceM())
-    const air=tel.airborne?' · AIR':''
-    const tuckTag=tel.tuck>.5?' · tuck':''
-    hud.textContent=`${kmh} km/h · ${tel.snowType}${tuckTag}${air} · ${distM} m`
+    const tags=[tel.snowType]
+    if(tel.tuck>.5)tags.push('tuck')
+    if(tel.airborne)tags.push('air')
+    if(tel.stumble)tags.push('sketchy')
+    else if(tel.wobble>.35)tags.push('chatter')
+    hud.textContent=`${Math.round(tel.kmh)} km/h · ${tags.join(' · ')} · ${Math.round(skier.distanceM())} m`
+    trickEl.hidden=!tel.trick||tel.wipedOut
+    if(tel.trick)trickEl.textContent=tel.trick
 
     if(tel.wipedOut){
-      if(!wipeoutShownAt)wipeoutShownAt=now
-      const reason=tel.wipeoutReason==='tree'?'Clipped a tree'
-        :tel.wipeoutReason==='binding'?'Bindings popped'
-        :tel.wipeoutReason==='impact'?'Hard slam'
-        :'Wipeout'
-      wipeoutEl.hidden=false
-      wipeoutEl.innerHTML=`<strong>${reason}</strong>Tap or press Space to stand up · R to restart`
+      if(!wipeoutShownAt){
+        wipeoutShownAt=now
+        wipeoutEl.hidden=false
+        wipeoutEl.innerHTML=`<strong>${tel.yardsale?'Yardsale':'Wipeout'}</strong>${REASONS[tel.wipeoutReason]||'Down'}<br><button class="ld-chip" data-do="up">Stand up here · Space</button><button class="ld-chip" data-do="summit">Summit · T</button>`
+      }
     }else{
       wipeoutShownAt=0
       wipeoutEl.hidden=true
     }
+  }
+  wipeoutEl.onclick=e=>{
+    const what=e.target.closest('button')?.dataset.do
+    if(what==='up')skier.standUp()
+    if(what==='summit')dropSkier('Summit')
   }
 
   function draw(now){
@@ -394,18 +416,19 @@ async function start(){
   canvas.onpointerdown=e=>{
     canvas.setPointerCapture(e.pointerId)
     if(mode==='ski'){
-      if(skier.isWipedOut()&&wipeoutShownAt&&performance.now()-wipeoutShownAt>400){
+      if(skier.isWipedOut()&&wipeoutShownAt&&performance.now()-wipeoutShownAt>600){
         skier.standUp()
         return
       }
-      skiTouches.set(e.pointerId,screenSide(e))
+      skiTouches.set(e.pointerId,{side:screenSide(e),y0:e.clientY,y:e.clientY})
       return
     }
     pointers.set(e.pointerId,e)
   }
   canvas.onpointermove=e=>{
     if(mode==='ski'){
-      if(skiTouches.has(e.pointerId))skiTouches.set(e.pointerId,screenSide(e))
+      const t=skiTouches.get(e.pointerId)
+      if(t)t.y=e.clientY
       return
     }
     const prev=pointers.get(e.pointerId)
@@ -430,18 +453,19 @@ async function start(){
 
   window.addEventListener('keydown',e=>{
     if(mode==='ski'){
-      if(document.activeElement===slider&&(e.key==='ArrowLeft'||e.key==='ArrowRight'))return
+      // Sliders and buttons keep their own keys.
+      if(document.activeElement?.tagName==='INPUT')return
+      if(e.metaKey||e.ctrlKey||e.altKey)return
       if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Space'].includes(e.code)){
         e.preventDefault()
       }
-      if(e.code==='KeyR'&&!e.repeat){
-        dropSkier(activeLandmark)
-        return
-      }
-      if((e.code==='Space'||e.code==='ArrowUp'||e.code==='KeyW')&&!e.repeat){
-        if(skier.isWipedOut())skier.standUp()
-        else jumpQueued=true
-        return
+      if(!e.repeat){
+        if(e.code==='KeyR')return void dropSkier(activeLandmark)
+        if(e.code==='KeyT')return void dropSkier('Summit')
+        if(e.code==='KeyF')return void feelUI.toggle()
+        const n=['Digit1','Digit2','Digit3'].indexOf(e.code)
+        if(n>=0)return void feelUI.pick(feelUI.skiIds[n])
+        if(e.code==='Space'&&skier.isWipedOut())return void skier.standUp()
       }
       keys.add(e.code)
       return

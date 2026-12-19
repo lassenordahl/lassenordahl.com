@@ -148,6 +148,50 @@ export const PRESETS = {
     binding: { clamp: 0.16, mass: 1.25, standHeight: 0.03 }, // Look Pivot 15 ~1245 g [S]
     bevel: { base: 1, side: 1 }, // [R] detuned freeride
   },
+  // The all-mountain pair in the game (../ride/skis.mjs).
+  enforcer94: {
+    name: "All-mountain charger",
+    model: "Nordica Enforcer 94, 179 cm",
+    length: 1.79,
+    mountOffset: -0.069, // factory line -6.9 cm from centre, 24/25 [S] Blister
+    width: { tip: 0.1275, waist: 0.094, tail: 0.1155 }, // stated 127.5/94/115.5 [S] Nordica, Blister
+    sidecut: { radius: 17.5 }, // 17.5 m at 179 [S] Nordica (17.1 on older charts)
+    tailWidest: 0.06, // [R]
+    tipShape: 2.2,
+    tailShape: 3.2, // partial twin, squared off [R]
+    camber: 0.004, // [R]
+    camberPeak: 0,
+    tip: { contact: 0.3, rise: 0.06, rocker: 0.02 }, // tip rocker, low splay [R]
+    tail: { contact: 0.14, rise: 0.022, rocker: 0.008 }, // shallow tail rocker [R]
+    thickness: { max: 0.0145, plateau: 0.5, taper: 1.3, tip: 0.004, tail: 0.005 }, // [D]
+    layup: LAYUPS.titanal, // wood core between two titanal sheets [R]
+    stiffness: null,
+    mass: 2.1, // ~2.0-2.2 kg at 179-186 [R]
+    binding: { clamp: 0.16, mass: 1.2, standHeight: 0.03 }, // [R]
+    bevel: { base: 1, side: 2 }, // [R]
+  },
+  // The powder pair in the game (../ride/skis.mjs).
+  bent110: {
+    name: "Powder twin",
+    model: "Atomic Bent 110, 180 cm",
+    length: 1.8,
+    mountOffset: -0.03, // factory line -3 cm from centre [S] Blister (188 cm)
+    width: { tip: 0.133, waist: 0.11, tail: 0.124 }, // 133/110/124 at 180 [S] Atomic
+    sidecut: { radius: 18 }, // 18 m at 180 [S] Atomic
+    tailWidest: 0.28, // [R]
+    tipShape: 2.2,
+    tailShape: 2.2, // twin tip
+    camber: 0.003, // [R]
+    camberPeak: 0,
+    tip: { contact: 0.38, rise: 0.068, rocker: 0.035 }, // splay 68 mm [S] Blister (188 cm); rocker length [R]
+    tail: { contact: 0.31, rise: 0.064, rocker: 0.028 }, // splay 64 mm [S] Blister (188 cm)
+    thickness: { max: 0.013, plateau: 0.5, taper: 1.3, tip: 0.004, tail: 0.004 }, // [D] light poplar build
+    layup: LAYUPS.glass,
+    stiffness: null,
+    mass: 1.75, // 1750 g at 180 [S] Atomic
+    binding: { clamp: 0.16, mass: 1.25, standHeight: 0.03 }, // [R]
+    bevel: { base: 1, side: 1 }, // [R]
+  },
 };
 
 export const DEFAULT_PRESET = "allMountain";

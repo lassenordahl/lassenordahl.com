@@ -159,12 +159,16 @@ export async function build(r,scene,g,seed=178){
  const axis=Float32Array.from({length:gridSize},(_,i)=>mesh.attributes.position.getX(i))
  const cover=apronCover(mesh.attributes.snow.array,axis,axis,(x,z)=>H.layers(x,z).depth)
  const horizon=horizonShadow(r,mesh,axis,H)
- const emptyTrack=new T.DataTexture(new Uint8Array(4),1,1,T.RGBAFormat)
+ // Until the skier attaches its snow field and powder map: untouched snow, no depth map.
+ const emptyTrack=new T.DataTexture(new Uint8Array([128,0,0,0]),1,1,T.RGBAFormat)
  emptyTrack.needsUpdate=true
+ const emptyPowder=new T.DataTexture(new Uint8Array([128,0,0,0]),1,1,T.RGBAFormat)
+ emptyPowder.needsUpdate=true
  ground.material=new T.ShaderMaterial({
  uniforms:Object.fromEntries(Object.entries({occ,light,relief,sun,roots,rootFrame:new T.Vector3(0,0,64),
    gateShade:gates.texture,gateFrame:gates.frame,
-   trackMap:emptyTrack,trackFrame:new T.Vector4(0,0,1,1),
+   trackMap:emptyTrack,trackFrame:new T.Vector4(0,0,0,1),trackInfo:new T.Vector2(1,1),trackVP:new T.Matrix4(),
+   powderMap:emptyPowder,powderFrame:new T.Vector4(0,0,0,1),
    coverMap:coverTexture(cover.grid,cover.w,cover.h),coverSize:new T.Vector2(cover.w,cover.h),
    coverX:new T.Vector4(1,-1,0,0),coverZ:new T.Vector4(1,-1,0,0),coverOn:1,
    horizon,horizonFrame:new T.Vector2(axis[0],axis.at(-1))}).map(([k,value])=>[k,{value}])),
@@ -173,7 +177,7 @@ export async function build(r,scene,g,seed=178){
  void main(){piste=groom;hollow=shelter;frost=glacier;cover=snow;n=normal;p=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);}`,
  fragmentShader:`varying vec4 piste;
  varying float hollow;varying float frost;varying float cover;varying vec3 n,p;
- uniform sampler2D occ,relief,roots,gateShade,trackMap,coverMap,horizon; uniform vec2 horizonFrame; uniform vec3 rootFrame; uniform vec4 gateFrame,trackFrame,coverX,coverZ;
+ uniform sampler2D occ,relief,roots,gateShade,trackMap,powderMap,coverMap,horizon; uniform vec2 horizonFrame,trackInfo; uniform vec3 rootFrame; uniform vec4 gateFrame,trackFrame,powderFrame,coverX,coverZ; uniform mat4 trackVP;
  uniform vec2 coverSize; uniform float coverOn; uniform mat4 light,sun;
  float hash(vec2 a){return fract(sin(dot(a,vec2(37.51,71.17)))*4567.89);}
  float noise2(vec2 v){vec2 i=floor(v),u=smoothstep(0.,1.,fract(v));return mix(mix(hash(i),hash(i+vec2(1,0)),u.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),u.x),u.y);}
@@ -315,9 +319,42 @@ export async function build(r,scene,g,seed=178){
  vec4 turn=catTurn(p.xz);
  float managed=max(smoothstep(.02,.96,piste.z+.18*(noise2(p.xz*31.)-.5)*(1.-piste.z)*piste.z*4.),turn.z);
  root*=1.-smoothstep(.0,.23,max(piste.z,turn.z));
- vec2 tq=(p.xz-trackFrame.xy)/max(trackFrame.z,1e-6)+.5;
- float inTrack=step(.01,tq.x)*step(.01,tq.y)*step(tq.x,.99)*step(tq.y,.99);
- vec4 tr=inTrack>.5?texture2D(trackMap,tq):vec4(0.);
+ // How deep the loose snow lies (powder.mjs). Deep snow is smooth, bright and
+ // pillowed, lit on the sun side of each drift; thin snow is duller and
+ // wind-rippled. Groomed runs, rock and ice are left alone.
+ if(powderFrame.z>0.){
+  vec2 pq=(p.xz-powderFrame.xy)*powderFrame.z;
+  float pe=powderFrame.w;
+  float deep=texture2D(powderMap,pq).r;
+  vec2 pg=vec2(texture2D(powderMap,pq+vec2(pe,0.)).r-texture2D(powderMap,pq-vec2(pe,0.)).r,
+               texture2D(powderMap,pq+vec2(0.,pe)).r-texture2D(powderMap,pq-vec2(0.,pe)).r);
+  float open=(1.-bare)*(1.-managed)*(1.-smoothstep(0.,.3,frost))*step(abs(pq.x-.5),.5)*step(abs(pq.y-.5),.5);
+  float soft=smoothstep(.28,.78,deep);
+  float pillow=clamp(-dot(pg,normalize(Ld.xz))*5.,-1.,1.);
+  vec2 wind=vec2(dot(p.xz,vec2(.8,.6)),dot(p.xz,vec2(-.6,.8)));
+  float near=1.-smoothstep(.25,1.,length(fwidth(p.xz))*30.);
+  float ripple=(noise2(vec2(wind.x*30.+2.*noise2(wind*3.),wind.y*5.))-.5)*near;
+  base=mix(base,base*vec3(.94,.96,.99)+.04*ripple,open*(1.-soft)*.7);
+  base=mix(base,min(base*1.03+.012,vec3(1.045,1.03,1.01)),open*soft);
+  base+=open*(.35+.65*soft)*pillow*vec3(.075,.07,.055);
+  fleck*=1.-.8*open*soft;
+ }
+ // The snow the skier has moved (snowfield.mjs): the surface's offset in
+ // metres, how packed and how disturbed it is.
+ float th=0.,tPack=0.,tRough=0.; vec2 tSlope=vec2(0.);
+ float tw=1.-smoothstep(trackFrame.z-.6,trackFrame.z-.1,max(abs(p.x-trackFrame.x),abs(p.z-trackFrame.y)));
+ if(tw>0.){
+  vec2 tq=p.xz/(trackFrame.w*trackInfo.x);
+  float te=1./trackInfo.x,tk=.6*255./127.;
+  vec4 tc=texture2D(trackMap,tq);
+  float hE=texture2D(trackMap,tq+vec2(te,0.)).r,hW=texture2D(trackMap,tq-vec2(te,0.)).r;
+  float hS=texture2D(trackMap,tq+vec2(0.,te)).r,hN=texture2D(trackMap,tq-vec2(0.,te)).r;
+  // Past a few texels to the pixel the walls of a track alias; let them fade to tone alone.
+  float fine=1.-smoothstep(1.5,6.,length(fwidth(p.xz))/trackFrame.w);
+  th=(tc.r-128./255.)*tk*tw;
+  tSlope=vec2(hE-hW,hS-hN)*tk/(2.*trackFrame.w*trackInfo.y)*tw*fine;
+  tPack=tc.g*tw; tRough=tc.b*tw;
+ }
  bool moguls=abs(piste.w-2.)<.25&&turn.z==0.;
  if(managed>0.&&!moguls){
   float walk=abs(piste.w-3.)<.25?1.:0.;
@@ -333,17 +370,38 @@ export async function build(r,scene,g,seed=178){
   base=mix(base,compact,managed);
   fleck*=1.-.7*managed;
  }
+ float touched=clamp(max(max(tRough,tPack),abs(th)*14.),0.,1.)*(1.-bare);
+ if(touched>.004){
+  float tl=length(tSlope);
+  if(tl>3.)tSlope*=3./tl;
+  vec3 Nt=normalize(vec3(N.x-tSlope.x,N.y,N.z-tSlope.y));
+  float lit=smoothstep(-.36,.83,dot(Nt,Ld))*(1.-.86*terrainShade);
+  vec3 snowT=mix(mix(vec3(.24,.36,.56),vec3(.61,.73,.88),.31+.69*Nt.y),vec3(1.022,.993,.931),lit);
+  // Packed snow is a little bluer and duller; the floor of a deep trench sees less sky.
+  float sunk=smoothstep(0.,.3,-th);
+  snowT=mix(snowT,snowT*vec3(.79,.865,.97),min(1.,.42*tPack+.45*sunk));
+  // Thrown snow sits bright and loose on top.
+  snowT+=.035*smoothstep(0.,.1,th);
+  base=mix(base,snowT,touched);
+  fleck*=1.-.6*tPack;
+ }
  base=raceDye(base,piste);
  vec2 gq=(p.xz-gateFrame.xy)/max(gateFrame.zw,vec2(1e-6));
  float gate=gateFrame.z>0.&&gq.x>0.&&gq.y>0.&&gq.x<1.&&gq.y<1.?texture2D(gateShade,gq).r:0.;
  float sh=max(max(root,contact*.82),gate*.9);
  gl_FragColor=vec4(mix(base,vec3(.235,.38,.605),sh*(.55+.38*bright)*(1.+.44*fleck))+fleck*.031,1.);
+ // Moved snow moves the surface: what sits in a trench is seen in it, what is behind a pile is hidden.
+ if(abs(th)>.003){vec4 cq=trackVP*vec4(p.x,p.y+th/trackInfo.y,p.z,1.);gl_FragDepth=cq.z/cq.w*.5+.5;}
+ else gl_FragDepth=gl_FragCoord.z;
  }`
  })
  stone.material=new T.ShaderMaterial({vertexShader:ground.material.vertexShader,fragmentShader:ground.material.fragmentShader,
    uniforms:{...ground.material.uniforms,coverOn:{value:0}}})
+ ground.onBeforeRender=stone.onBeforeRender=(_r,_s,camera)=>ground.material.uniforms.trackVP.value.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse)
+ // What stands on the mountain, for the skier to run into (solids.mjs).
+ const structures={objects:assets.children.slice(),soft:courses,skip:chairs}
  const key=new T.DirectionalLight(0xfff3de,2.16)
  key.position.set(.9,.81,-.44)
  scene.add(new T.HemisphereLight(0xe0efff,0x9bb7d7,1.65),key,...assets.children.slice())
- return {surface,ground,trees,animate,landmarks,runs,links,ramps}
+ return {surface,ground,trees,animate,landmarks,runs,links,ramps,structures}
 }

@@ -9,7 +9,7 @@ const near = (a, b, tol, msg) => assert.ok(Math.abs(a - b) <= tol, `${msg}: ${a}
 const between = (a, b, n) => Array.from({ length: n + 1 }, (_, i) => a + ((b - a) * i) / n);
 
 test("presets name a real ski and resolve without warnings", () => {
-  assert.deepEqual(PRESET_NAMES, ["gs", "slalom", "allMountain", "freerideTwin"]);
+  assert.deepEqual(PRESET_NAMES, ["gs", "slalom", "allMountain", "freerideTwin", "enforcer94", "bent110"]);
   for (const name of PRESET_NAMES) {
     const ski = createSki(name);
     assert.ok(PRESETS[name].model, name);
