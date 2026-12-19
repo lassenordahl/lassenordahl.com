@@ -3,6 +3,7 @@ import {BufferAttribute,CatmullRomCurve3,Vector3} from 'three'
 const clamp=t=>Math.max(0,Math.min(1,t))
 const ease=t=>clamp(t)**2*(3-2*clamp(t))
 const mix=(a,b,t)=>a+(b-a)*t
+const INSET=.03 // about 40 cm
 
 // Arc distance in the ground plane, so gates and tiller passes share one frame.
 export function makeRun(id,points,width=.465){
@@ -95,7 +96,9 @@ function shape(g,profiles){
    groom.setXYZW(i,across,s,pack,id)
    if(!cut)continue
    const bed=mix(a.y,b.y,t)-.016*across**2
-   p.setY(i,mix(p.getY(i),bed,cut))
+   // The cat cuts the run a little into the slope: the bed sits below the snow either side,
+   // behind a short bank at its edge (the windrow on top of that bank is berms.mjs).
+   p.setY(i,mix(p.getY(i),bed,cut)-INSET*w*(1-ease((edge+.02)/.13)))
    snow.setX(i,Math.max(snow.getX(i),.052*cut))
   }
  }

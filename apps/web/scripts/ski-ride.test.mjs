@@ -169,3 +169,16 @@ test("ride: a double-pole push shoves a slow skier forward; rock throws everythi
   const crash = r.log.events.find((e) => e.type === "crash");
   assert.ok(crash && crash.reason === "rock" && crash.yardsale, JSON.stringify(crash));
 });
+
+test("ride: holding hike from a standstill turns up the hill and climbs it, steep or deep", () => {
+  // Parked pointing down a 25° slope: held, the skier steps round and walks back up.
+  const up = run(plane(25), { seconds: 8, input: () => ({ hike: true }) }).s;
+  assert.ok(up.p[2] < -6, `climbed ${-up.p[2]} m back up the fall line`);
+  assert.ok(up.speed > 1.5 && up.speed < FEEL.hikeSpeed.v + 0.5 && !up.crashed, `at a walk: ${up.speed}`);
+  // Let go and the hill takes over again.
+  const down = run(plane(25), { seconds: 12, input: (t) => ({ hike: t < 4 }) }).s;
+  assert.ok(down.hiking < 0.1 && down.p[2] > up.p[2], "released, the skier goes back down");
+  // At speed the same input does nothing: it only starts from nearly stopped.
+  const fast = run(plane(25), { seconds: 3, start: { speed: 12 }, input: () => ({ hike: true }) }).s;
+  assert.ok(fast.hiking < 0.1 && fast.p[2] > 20);
+});

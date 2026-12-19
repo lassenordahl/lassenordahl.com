@@ -63,6 +63,7 @@ export function createRider({ terrain, feel = feelDefaults(), ski = SKIS[DEFAULT
     load: 1, // g-load through the legs
     sink: 0, // metres the skis sit under the surface
     pushing: 0, // 0..1 skating
+    hiking: 0, // 0..1 stepping up the hill
     skatePhase: 0,
     wobble: 0, // 0..1 chatter; 1 falls
     stumble: 0, // seconds of reduced control left
@@ -120,7 +121,7 @@ export function createRider({ terrain, feel = feelDefaults(), ski = SKIS[DEFAULT
     if (hit.soft) {
       // Something small enough to ski through: it costs speed and balance, once.
       if (!brushed && into > 1) {
-        const keep = hit.keep ?? 0.72;
+        const keep = hit.keep ?? 1; // a sapling, a buried top, a stick: skied through
         s.v = [s.v[0] * keep, s.v[1] * keep, s.v[2] * keep];
         if (s.grounded && keep < 0.9) s.stumble = Math.max(s.stumble, F.stumbleTime * 0.6);
         events.push({ type: "brush", kind: hit.kind });
@@ -203,7 +204,7 @@ export function createRider({ terrain, feel = feelDefaults(), ski = SKIS[DEFAULT
         // on skis that land switch), wound a little harder when it is tight. With no room for
         // either it is a shifty: the skis are thrown out and come back.
         const rate = F.flickSpin * K.ride.spin * (0.6 + 0.4 * power), reach = rate * 1.3 * T;
-        const goal = reach > TAU * 0.7 ? TAU : K.ride.switchOk && reach > Math.PI * 0.7 ? Math.PI : 0;
+        const goal = reach > TAU * 0.9 ? TAU : K.ride.switchOk && reach > Math.PI * 0.9 ? Math.PI : 0;
         if (goal) {
           s.spinMomentum = -side * clamp(goal / (0.8 * T) / 1.3, rate * 0.5, rate * 1.5);
           s.spinRate = s.spinMomentum;
@@ -235,7 +236,16 @@ export function createRider({ terrain, feel = feelDefaults(), ski = SKIS[DEFAULT
     const rolling = Math.abs(edgeTarget) > Math.abs(s.edge) && edgeTarget * s.edge >= 0;
     s.edge = toward(s.edge, edgeTarget, h, rolling ? F.edgeIn / K.ride.edgeQuick : F.edgeOut);
     const engage = smooth(0.04, 0.3, Math.abs(s.edge));
-    const radius = Math.max(2.5, K.radius * F.radiusScale * Math.cos(Math.abs(s.edge) * F.edgeMaxDeg * DEG));
+    // A race ski is laid further over than a wide one can be, so its arc tightens further below its sidecut.
+    const edgeDeg = Math.min(80, F.edgeMaxDeg * (K.ride.edgeMax ?? 1));
+    const radius = Math.max(2.5, K.radius * F.radiusScale * Math.cos(Math.abs(s.edge) * edgeDeg * DEG));
+    // Hiking: held on purpose when nearly stopped. Lasts while it is held and the skier stays slow.
+    const hiking = !!input.hike && s.stumble <= 0 && s.slide < 0.3 && speed < (s.hiking > 0.5 ? F.hikeSpeed + 2.5 : 2.2);
+    // Letting go ends the climb: no skating on up the hill until the skis have come back round.
+    if (!hiking && s.wasHiking) s.rest = true;
+    if (f[1] <= 0) s.rest = false;
+    s.wasHiking = hiking;
+    s.hiking = toward(s.hiking, hiking ? 1 : 0, h, 0.12);
 
     // --- which way the skis turn ---
     const softness = clamp(s.sink / 0.35, 0, 1);
@@ -243,7 +253,7 @@ export function createRider({ terrain, feel = feelDefaults(), ski = SKIS[DEFAULT
     const wPivot = -s.steer * control * F.pivotRate * K.ride.pivot * (1 - 0.45 * softness * (1 - 0.6 * K.ride.float))
       / (1 + (speed / F.pivotFade) ** 2)
       // Slow skis are not twisted round to point up the hill: only a carve with speed behind it climbs.
-      * (1 - smooth(0.02, 0.22, f[1]) * (1 - smooth(4, 8, speed)) * (s.steer * wrap(Math.atan2(n[0], n[2]) - s.yaw) < 0 ? 0 : 1));
+      * (hiking ? 1 : 1 - smooth(0.02, 0.22, f[1]) * (1 - smooth(4, 8, speed)) * (s.steer * wrap(Math.atan2(n[0], n[2]) - s.yaw) < 0 ? 0 : 1));
     const idle = (1 - Math.abs(s.steer)) * (1 - s.slide);
     let wAlign = speed > 0.5 ? beta * F.alignRate * idle * smooth(0.5, 3, speed) : 0;
     // Just landed close to straight: pulled into line.
@@ -251,7 +261,11 @@ export function createRider({ terrain, feel = feelDefaults(), ski = SKIS[DEFAULT
     let wFall = 0;
     const slope = Math.hypot(n[0], n[2]);
     // Nearly stopped and not pointed uphill: let the skis swing down the fall line.
-    if (speed < 1.2 && slope > 0.03 && ((idle > 0.5 && f[1] <= 0.03) || s.stallT > 0.7)) {
+    if (hiking) {
+      // Step round to face straight up the hill; holding a side aims somewhere else for as long as it is held.
+      const off = wrap(Math.atan2(-n[0], -n[2]) - s.yaw);
+      if (slope > 0.03 && Math.abs(s.steer) < 0.1) wFall = Math.sign(off) * Math.min(2.4, Math.abs(off) * 3);
+    } else if (speed < 1.2 && slope > 0.03 && ((idle > 0.5 && f[1] <= 0.03) || s.stallT > 0.7 || s.rest)) {
       wFall = wrap(Math.atan2(n[0], n[2]) - s.yaw) * F.fallLineSeek * (1 - speed / 1.2) * Math.min(1, slope * 4);
     }
     const side = Math.abs(s.steer) > 0.1 ? Math.sign(s.steer) : s.turnSign;
@@ -278,9 +292,9 @@ export function createRider({ terrain, feel = feelDefaults(), ski = SKIS[DEFAULT
 
     // Sideways: an edged ski pulls travel into line; past its hold it drifts.
     const gripSnow = snow.ice ? 0.45 : lerp(0.82, 1, snow.firm);
-    const capCarve = lerp(F.gripFlat, F.gripCarve * K.ride.grip * gripSnow, engage);
+    const capCarve = lerp(F.gripFlat, F.gripCarve * K.ride.grip * gripSnow * lerp(1, K.ride.groomGrip ?? 1, snow.firm), engage);
     const capSlide = F.slideBrake * (snow.ice ? 0.4 : 1 + 0.9 * softness);
-    const cap = lerp(capCarve, capSlide, s.slide) * load * (s.stumble > 0 ? 0.6 : 1);
+    const cap = Math.max(lerp(capCarve, capSlide, s.slide) * load * (s.stumble > 0 ? 0.6 : 1), hiking ? 20 : 0); // steps hold the hill
     const want = -vl / F.gripTau;
     const aL = clamp(want, -cap, cap);
     const over = clamp((Math.abs(want) - cap) / (cap + 1e-6), 0, 1);
@@ -298,7 +312,7 @@ export function createRider({ terrain, feel = feelDefaults(), ski = SKIS[DEFAULT
 
     // A clean carve drives the skis forward out of the turn, as a pumped arc does.
     if (F.carveDrive > 0 && speed > 2) {
-      const drive = F.carveDrive * Math.abs(s.edge) * engage * (1 - rub) * clamp(load, 0, 1.6);
+      const drive = F.carveDrive * lerp(1, K.ride.groomDrive ?? 1, snow.firm) * Math.abs(s.edge) * engage * (1 - rub) * clamp(load, 0, 1.6);
       a[0] += f[0] * drive; a[1] += f[1] * drive; a[2] += f[2] * drive;
     }
 
@@ -309,14 +323,21 @@ export function createRider({ terrain, feel = feelDefaults(), ski = SKIS[DEFAULT
     // Skating when gravity is not doing the work.
     const gf = dot(gt, f);
     // Pointed up something too steep to skate: give up and let the skis swing round.
-    s.stallT = f[1] > 0.03 && vf < 0.3 ? s.stallT + h : f[1] > 0.03 ? Math.max(0, s.stallT - h) : 0;
-    const pushing = !input.crouch && s.slide < 0.2 && s.stumble <= 0 && vf < F.skateSpeed && gf < 0.6 && s.stallT < 0.7;
+    s.stallT = hiking ? 0 : f[1] > 0.03 && vf < 0.3 ? s.stallT + h : f[1] > 0.03 ? Math.max(0, s.stallT - h) : 0;
+    if (hiking) {
+      // Herringbone steps: a steady walk the way the skis point, whatever the pitch. Deep snow is slower going.
+      s.skatePhase += h * TAU / 0.7;
+      const pace = F.hikeSpeed * (1 - 0.45 * softness) * (0.75 + 0.25 * Math.abs(Math.sin(s.skatePhase)));
+      const step = clamp((pace - vf) / 0.25, -14, 14) - gf;
+      a[0] += f[0] * step; a[1] += f[1] * step; a[2] += f[2] * step;
+    }
+    const pushing = !hiking && !s.rest && !input.crouch && s.slide < 0.2 && s.stumble <= 0 && vf < F.skateSpeed && gf < 0.6 && s.stallT < 0.7;
     if (pushing) {
       s.skatePhase += h * TAU / 0.8;
       const push = F.skatePush * (1 - Math.max(0, vf) / F.skateSpeed) * (0.55 + 0.45 * Math.abs(Math.sin(s.skatePhase)));
       a[0] += f[0] * push; a[1] += f[1] * push; a[2] += f[2] * push;
     }
-    s.pushing = toward(s.pushing, pushing ? 1 : 0, h, 0.15);
+    s.pushing = toward(s.pushing, pushing || hiking ? 1 : 0, h, 0.15);
     // A double-pole push: both poles planted and driven back, a shove forward that fades with speed.
     if (input.pole && s.poleT <= 0 && s.slide < 0.3 && s.stumble <= 0) { s.poleT = 0.6; events.push({ type: "pole" }); }
     if (s.poleT > 0) {
@@ -334,7 +355,7 @@ export function createRider({ terrain, feel = feelDefaults(), ski = SKIS[DEFAULT
     const mu = F.glideMu * (snow.ice ? 0.6 : lerp(1.6, 1, snow.firm)) * g * n[1];
     let sp = len(vt);
     if (sp <= mu * h) {
-      if (!pushing && len(gt) < mu + (s.slide > 0.5 ? capSlide : 0.2)) vt = [0, 0, 0];
+      if (!pushing && !hiking && len(gt) < mu + (s.slide > 0.5 ? capSlide : 0.2)) vt = [0, 0, 0];
     } else {
       const k = 1 - (mu * h) / sp;
       vt = [vt[0] * k, vt[1] * k, vt[2] * k];
@@ -552,7 +573,7 @@ export function createRider({ terrain, feel = feelDefaults(), ski = SKIS[DEFAULT
       t: 0, p: [x, footprint(x, z, yaw), z], v: [f[0] * speed, f[1] * speed, f[2] * speed],
       yaw, yawRate: 0, grounded: true, crashed: false, crashReason: null,
       steer: 0, slide: 0, tuck: 0, edge: 0, skid: 0, beta: 0, speed, load: 1, sink: 0,
-      pushing: 0, wobble: 0, stumble: 0, backseat: 0, crouchTime: 0, rockT: 0, poleT: 0, poling: 0, spinMomentum: 0, landT: 9, revertT: 0, spinOutT: 0, stallT: 0,
+      pushing: 0, hiking: 0, wobble: 0, stumble: 0, backseat: 0, crouchTime: 0, rockT: 0, poleT: 0, poling: 0, spinMomentum: 0, rest: false, wasHiking: false, landT: 9, revertT: 0, spinOutT: 0, stallT: 0,
       airTime: 0, pitch: 0, spinRate: 0, pitchRate: 0, spinTotal: 0, flipTotal: 0, n,
     });
     acc = 0;

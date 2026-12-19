@@ -20,7 +20,8 @@ const objects=[
   ...guards.map(([x,z])=>({kind:'guard',x,z})),
   ...cabins.map(([x,z])=>({kind:'cabin',x,z})),
   ...routes.flat().map(({x,z})=>({kind:'lift',x,z})),
-  ...ramps.map(({x,z})=>({kind:'ramp',x,z}))
+  // The park's kickers are built on its own lane on purpose; every other ramp must be off the runs.
+  ...ramps.filter(r=>!r.park).map(({x,z})=>({kind:'ramp',x,z}))
 ]
 let tightest,steepest,closest
 const profiles=[...runs,...links].map(run=>{

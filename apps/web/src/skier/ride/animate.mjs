@@ -76,6 +76,7 @@ export function createAnimator(library) {
   let release = 0;
   let lastEdge = 0;
   let airPick = 0;
+  let airSide = false;
   let landPick = 0;
   let wasGrounded = true;
 
@@ -89,7 +90,10 @@ export function createAnimator(library) {
     const moving = smooth(1.2, 5, s.speed);
 
     if (!s.grounded) {
-      const pop = get(KEY.takeoff, false), air = get(pick(KEY.air, airPick), s.spinRate < 0);
+      // The side is chosen once per jump (and again only for a real spin): following the sign of a
+      // spin rate that hovers round zero swapped the legs back and forth, a walk in mid-air.
+      if (Math.abs(s.spinRate) > 1.5) airSide = s.spinRate < 0;
+      const pop = get(KEY.takeoff, false), air = get(pick(KEY.air, airPick), airSide);
       const t = smooth(0.05, 0.3, s.airTime);
       let pose = blend(pop, air, t);
       if (s.tuck > 0.05) pose = blend(pose, get(KEY.air[0], false), s.tuck * 0.8);
@@ -140,7 +144,7 @@ export function createAnimator(library) {
     lastEdge = s.edge;
     release = Math.max(0, release - dt * 3.2);
     if (s.grounded !== wasGrounded) {
-      if (!s.grounded) airPick++;
+      if (!s.grounded) { airPick++; airSide = s.spinRate < 0; }
       else landPick++;
       wasGrounded = s.grounded;
     }

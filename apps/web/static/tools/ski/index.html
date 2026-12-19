@@ -32,6 +32,7 @@
     #wipeout { pointer-events:auto; }
     #wipeout .ld-chip { margin:8px 3px 0; flex:none; }
     #trick { position:absolute; top:22%; left:50%; transform:translateX(-50%); color:#fff; font-size:1.15em; letter-spacing:.04em; text-transform:uppercase; text-shadow:0 1px 6px rgba(12,18,28,.8); pointer-events:none; z-index:3; white-space:nowrap; }
+    #hike { position:absolute; bottom:18%; left:50%; transform:translateX(-50%); background:rgba(12,18,28,.72); color:#fff; padding:6px 12px; font-size:12px; letter-spacing:.04em; text-transform:uppercase; pointer-events:none; z-index:3; white-space:nowrap; backdrop-filter:blur(4px); -webkit-backdrop-filter:blur(4px); }
     #skis { position:absolute; top:12px; right:12px; z-index:3; width:250px; color:#fff; }
     .ski-chips { display:flex; gap:4px; }
     .ski-chips .ld-chip { flex:1 1 0; min-width:0; min-height:28px; padding:3px 4px; font-size:11px; background:rgba(12,18,28,.72); color:#fff; }
@@ -100,6 +101,7 @@
     <div id="hud" hidden></div>
     <button id="menu" class="ld-chip" aria-expanded="false">Menu</button>
     <div id="trick" hidden></div>
+    <div id="hike" hidden></div>
     <div id="skis" hidden></div>
     <div id="wipeout" hidden></div>
     <div id="hint-left" class="touch-hint">← Carve</div>

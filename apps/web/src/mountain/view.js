@@ -54,26 +54,40 @@ async function start(){
     worker.postMessage({core,seed},[core])
   })
   const {geometry,axis}=unpack(buffer)
-  const {surface,ground,trees:sites,animate,landmarks,runs,links,ramps,structures,cover}=await build(renderer,scene,geometry,seed)
-  const groves=new Map([['core',sites]])
-  const trees=plantBatches(scene,groves,sites.length)
+  const {surface,ground,trees:sites,animate,landmarks,runs,links,ramps,structures,cover,berm,tips,features,setNight}=await build(renderer,scene,geometry,seed)
+  const groves=new Map([['core',sites],['tips',tips]])
+  const trees=plantBatches(scene,groves,sites.length+tips.length)
   const height=railHeight(axis,surface,seed)
   const views={...presets}
   if(seed!==178)for(const [name,p] of Object.entries(landmarks)){
+    if(!presets[name])continue
     if(p)views[name]=[p.x,p.z,presets[name][2]]
     else delete views[name]
   }
-  const skier=createMountainSkier({scene,renderer,ground,axis,surface,groves,runs,links,ramps,structures,cover,library,seed})
+  // The park and the first tarn are found on every mountain, the authored one included.
+  for(const [name,d] of [['Park',5],['Pond',4.5]])if(landmarks[name])views[name]=[landmarks[name].x,landmarks[name].z,d]
+  const skier=createMountainSkier({scene,renderer,ground,axis,surface,groves,runs,links,ramps,structures,cover,berm,library,seed,features})
   const feelUI=mountFeel({panel:$('#feel'),picker:skisEl,toggle:$('#feel-toggle'),skier})
   if(window.ToolState)window.ToolState.mountBadge()
   // For tuning from the console or by an agent: the skier, its rider state and its feel.
   window.__ski=skier
 
   let frame=0,last=0,failed=false,idleTimer,idleFrame
+  // Night follows the clock here (dark from five until seven), unless ?night=1 or ?night=0 says otherwise; N flips it.
+  const hour=new Date().getHours()
+  let night=query.has('night')?query.get('night')!=='0':hour>=17||hour<7
+  setNight(night?1:0)
+  function toggleNight(){
+    night=!night
+    setNight(night?1:0)
+    request()
+  }
   let mode='explore'
   let activeLandmark='Course'
   let skiCamAngle=0,skiCamY=0,skiCamInit=false
-  let wipeoutShownAt=0,hudLastUpdate=0,spawning=false
+  let wipeoutShownAt=0,hudLastUpdate=0,spawning=false,slowSince=0
+  const hikeEl=$('#hike')
+  const riderU=ground.material.uniforms.rider,riderTimeU=ground.material.uniforms.riderTime
 
   function request(){
     clearTimeout(idleTimer)
@@ -115,9 +129,10 @@ async function start(){
     }
     if(name==='Ramp'&&landmarks.Ramp){
       const r=landmarks.Ramp
-      const runIn=.65
-      return {x:r.x-r.dx*runIn,z:r.z-r.dz*runIn,heading:Math.atan2(r.dx,r.dz),speed:8.0}
+      const runIn=2.1 // near the top of its packed in-run
+      return {x:r.x-r.dx*runIn,z:r.z-r.dz*runIn,heading:Math.atan2(r.dx,r.dz),speed:6.0}
     }
+    if(name==='Park'&&landmarks.ParkEntry)return {...landmarks.ParkEntry,speed:4.5}
     if(name==='Summit'){
       const a=247*Math.PI/180
       return {x:.55*Math.sin(a),z:.55*Math.cos(a),heading:a,speed:3.8}
@@ -151,6 +166,7 @@ async function start(){
   let flicks=[] // [{side, at, power}] waiting to see if the other thumb joins
   let jumpTuck=false, wasAir=false
   let poleArmed=true, poleKeyWas=false
+  let hikeLatch=false, upWas=false // holding up (or a thumb pushed up) from a near standstill hikes; from speed it tucks
 
   // Which way the skier must turn (+1 their right) to come round toward a screen side (+1 right).
   function steerFor(screen){
@@ -180,6 +196,12 @@ async function start(){
       if(dy<-34)touchTuck=true
       if(dy>30)downs++
     }
+    // Hiking: up pressed when nearly stopped. Kept until it is let go, however the hill then runs.
+    const upHeld=up||touchTuck
+    if(upHeld&&!upWas&&st.grounded&&st.speed<2.2&&!skier.isWipedOut())hikeLatch=true
+    if(!upHeld||!st.grounded||st.speed>7)hikeLatch=false
+    upWas=upHeld
+    if(hikeLatch)flip=0
     const both=touchLeft&&touchRight
     screenLeft=screenLeft||(touchLeft&&!both)
     screenRight=screenRight||(touchRight&&!both)
@@ -219,7 +241,7 @@ async function start(){
     else if(wasAir){wasAir=false;jumpTuck=false}
     else if(jumpTuck&&!jump&&st.landT>.3)jumpTuck=false
 
-    return {steer,slide,tuck:up||touchTuck||jumpTuck,crouch:keys.has('Space')||(both&&!sweep),flip:jumpTuck&&Math.abs(flip)<1?0:flip,jump,pole}
+    return {steer,slide,hike:hikeLatch,tuck:(!hikeLatch&&(up||touchTuck))||jumpTuck,crouch:keys.has('Space')||(both&&!sweep),flip:jumpTuck&&Math.abs(flip)<1?0:flip,jump,pole}
   }
 
   function updateModeUI(){
@@ -232,11 +254,13 @@ async function start(){
     if(!skiing){
       trickEl.hidden=true
       wipeoutEl.hidden=true
+      hikeEl.hidden=true
+      riderU.value.set(0,0,0,0)
       hintLeft.classList.remove('on')
       hintRight.classList.remove('on')
     }
     helpEl.textContent=skiing
-      ?'←/→ turn toward that side of the screen · Shift or ↓ with them to slide and check speed · ↓ alone when slow: pole push · ↑ tuck · hold Space, let go to pop · in the air ←/→ spin, ↑/↓ flip · 1 2 3 skis · R restart · T summit · F feel.'
+      ?'←/→ turn toward that side of the screen · Shift or ↓ with them to slide and check speed · ↓ alone when slow: pole push · ↑ tuck; from a standstill hold ↑ to hike up the hill (←/→ aim) · hold Space, let go to pop · in the air ←/→ spin, ↑/↓ flip · 1 2 3 skis · R restart · T summit · F feel · N night.'
       :'Swipe up or scroll down to descend. Drag sideways to circle the summit. Pinch to set distance.'
   }
 
@@ -292,7 +316,7 @@ async function start(){
     }
   }
 
-  const REASONS={rock:'Skied onto rock',tree:'Clipped a tree',wall:'Hit something solid',speed:'Too fast to hold',spun:'Spun out',sideways:'Landed sideways',backslap:'Landed on your back',faceplant:'Over the tips',slam:'Landed flat',stumble:'Could not save it'}
+  const REASONS={rock:'Skied onto rock',tree:'Clipped a tree',wall:'Hit something solid',speed:'Too fast to hold',spun:'Spun out',sideways:'Landed sideways',backslap:'Landed on your back',faceplant:'Over the tips',slam:'Landed flat',stumble:'Could not save it',water:'Went for a swim'}
   function updateHud(now){
     if(now-hudLastUpdate<90)return
     hudLastUpdate=now
@@ -301,9 +325,16 @@ async function start(){
     const tags=[tel.snowType]
     if(tel.tuck>.5)tags.push('tuck')
     if(tel.airborne)tags.push('air')
+    if(tel.hiking)tags.push('hiking')
     if(tel.stumble)tags.push('sketchy')
     else if(tel.wobble>.35)tags.push('chatter')
     hud.textContent=`${Math.round(tel.kmh)} km/h · ${tags.join(' · ')} · ${Math.round(skier.distanceM())} m`
+    // Stopped or nearly: say how to get back up the hill.
+    const stuck=tel.slow&&!tel.hiking&&!tel.wipedOut&&!tel.airborne
+    if(stuck&&!slowSince)slowSince=now
+    if(!stuck)slowSince=0
+    hikeEl.hidden=!(tel.hiking||(stuck&&now-slowSince>700))
+    hikeEl.textContent=tel.hiking?(PHONE?'Hiking · hold a side to aim · let go to stop':'Hiking · ←/→ aim · let go of ↑ to stop'):(PHONE?'Push a thumb up and hold to hike uphill':'Hold ↑ to hike uphill')
     trickEl.hidden=!tel.trick||tel.wipedOut
     if(tel.trick)trickEl.textContent=tel.trick
 
@@ -336,6 +367,14 @@ async function start(){
       skier.step(dtMs/1000,input)
       const wp=skier.worldPosition()
       const r=Math.hypot(wp.x,wp.z)
+      {
+        // For the uphill chevrons on the snow: where the skier is and which way they are going.
+        const st=skier.rider.state,vh=Math.hypot(st.v[0],st.v[2])
+        const dx=vh>1.2?st.v[0]/vh:Math.sin(st.yaw),dz=vh>1.2?st.v[2]/vh:Math.cos(st.yaw)
+        if(skier.isWipedOut())riderU.value.set(0,0,0,0)
+        else riderU.value.set(wp.x,wp.z,dx,dz)
+        riderTimeU.value=(now/1000)%1000
+      }
       if(!skiCamInit){
         skiCamAngle=Math.atan2(wp.x,wp.z)
         skiCamY=wp.y
@@ -447,7 +486,7 @@ async function start(){
   if(matchMedia('(pointer:coarse)').matches){
     const how=document.createElement('div')
     how.id='howto'
-    how.innerHTML='<b>Hold a side</b> to turn that way<br><b>Drag down</b> to slide and check speed<br><b>Flick up</b> to jump: both thumbs straight, one to spin<br><b>Both thumbs down</b> when slow: pole push<br>In the air: press a side to spin, drag to flip'
+    how.innerHTML='<b>Hold a side</b> to turn that way<br><b>Drag down</b> to slide and check speed<br><b>Flick up</b> to jump: both thumbs straight, one to spin<br><b>Both thumbs down</b> when slow: pole push<br><b>Push a thumb up</b> when stopped: hike uphill<br>In the air: press a side to spin, drag to flip'
     document.querySelector('main').append(how)
     const gone=()=>how.remove()
     setTimeout(gone,6000)
@@ -556,6 +595,7 @@ async function start(){
         if(e.code==='KeyR')return void dropSkier(activeLandmark)
         if(e.code==='KeyT')return void dropSkier('Summit')
         if(e.code==='KeyF')return void feelUI.toggle()
+        if(e.code==='KeyN')return void toggleNight()
         const n=['Digit1','Digit2','Digit3'].indexOf(e.code)
         if(n>=0)return void feelUI.pick(feelUI.skiIds[n])
         if(e.code==='Space'&&skier.isWipedOut())return void skier.standUp()

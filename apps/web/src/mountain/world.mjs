@@ -9,7 +9,7 @@ import {gradeCatwalks,turnArcs} from './catwalks.mjs'
 import {shapeMoguls} from './moguls.mjs'
 import {raceCourse,racePaint,gateShadows} from './race.mjs'
 import {snowcat} from './snowcat.mjs'
-import {gradeRuns,onRun} from './groom.mjs'
+import {gradeRuns,planRuns,onRun} from './groom.mjs'
 import {shapeWindLip} from './wind-lip.mjs'
 import {settle,outcrops} from './benches.mjs'
 import * as T from 'three'
@@ -17,6 +17,15 @@ import {smoothNormals,rimNormals,coverTexture,apronCover,coverScale,axisIndex,gr
 import {lifts,fitSupports} from './lifts.mjs'
 import {cabin} from './pigment.mjs'
 import {guardGroups,originalGuards} from './guard.mjs'
+import {buildBerms,bermTexture} from './berms.mjs'
+import {debrisSites,debrisMeshes} from './debris.mjs'
+import {deckAt} from './ramps.mjs'
+import {inIce} from './chute.mjs'
+import {pondSites,shapePonds,pondField,pondMeshes,shoreRing} from './ponds.mjs'
+import {planPark,buildPark} from './park.mjs'
+import {painter,netFence,ropeLine,runEdge,crossedPoles} from './fences.mjs'
+import {lightMasts,nightLights} from './lights.mjs'
+import {animalTracks} from './tracks.mjs'
 
 export function sampler(g){
  const p=g.attributes.position.array, idx=g.index.array
@@ -107,36 +116,79 @@ export async function prepareWorld(g,seed,load){
  shapeWindLip(g,h,original?undefined:lip)
  const {routes,blocked}=original?{routes:await load('routes.json'),blocked:()=>false}:liftPlan(h,seed,lip,chute)
  settle(g,h,routes)
- const runs=gradeRuns(g,h,original?undefined:seedRuns(h,seed,blocked))
+ // The park and the tarns take what room is left: clear of the runs, the lifts and what is already built.
+ const huts=original?await load('huts.json'):null
+ const baseRuns=original?planRuns():seedRuns(h,seed,blocked)
+ const nearLift=(x,z,pad=0)=>routes.some(line=>{
+  const a=line[0],b=line.at(-1),dx=b.x-a.x,dz=b.z-a.z
+  const t=Math.max(0,Math.min(1,((x-a.x)*dx+(z-a.z)*dz)/(dx*dx+dz*dz)))
+  return Math.hypot(x-a.x-t*dx,z-a.z-t*dz)<pad+.3
+ })
+ const keepOut=[...(huts??[]),...(original?originalGuards:[]),[lip.x,lip.z],[site(3).x,site(3).z]]
+ const powder=site(2) // the park stays off the powder field
+ const parkRun=planPark(h,seed,(x,z,pad)=>blocked(x,z,pad)||onRun(baseRuns,x,z,pad)||nearLift(x,z,pad)||
+   (powder&&Math.hypot(x-powder.x,z-powder.z)<4+pad),keepOut)
+ const runs=gradeRuns(g,h,parkRun?[...baseRuns,parkRun]:baseRuns)
  const links=gradeCatwalks(g,h,runs)
  const managed=runs.concat(links)
  const excluded=(x,z,pad)=>onRun(managed,x,z,pad)
+ const ponds=pondField(pondSites(h,seed,(x,z,pad)=>blocked(x,z,pad)||excluded(x,z,pad)||nearLift(x,z,pad),keepOut))
+ shapePonds(g,ponds.sites)
  const {mesh,surface:carved}=incise(g,h,chute)
- const surface=shapeMoguls(mesh,runs,carved)
+ // The ground itself, then what is stood on: lake ice and water at their level, the park's box decks.
+ const bare=shapeMoguls(mesh,runs,carved)
+ const lakeLevel=(x,z)=>ponds.cap(bare(x,z),x,z)
+ const park=parkRun?buildPark(parkRun,lakeLevel):null
+ const surface=park?(x,z)=>park.cap(lakeLevel(x,z),x,z):lakeLevel
  for(const route of routes)for(const p of route)p.y=surface(p.x,p.z)
  if(!original)fitSupports(routes,surface)
- const reserved=(x,z,pad)=>blocked(x,z,pad)||excluded(x,z,pad)
- const cabins=original?await load('huts.json'):seedCabins(surface,routes,seed,reserved)
+ const reserved=(x,z,pad)=>blocked(x,z,pad)||excluded(x,z,pad)||ponds.inside(x,z,pad)
+ const cabins=huts??seedCabins(surface,routes,seed,reserved)
  const structures=(x,z,pad)=>reserved(x,z,pad)||cabins.some(([u,v])=>Math.hypot(x-u,z-v)<.34+pad)
  const guards=original?originalGuards:guardSites(surface,seed,structures)
  const occupied=(x,z,pad)=>structures(x,z,pad)||guards.some(([u,v])=>Math.hypot(x-u,z-v)<.52+pad)
  const candidates=original?await load('clear.json'):forestSites(g,seed,occupied)
- const trees=plantCore(candidates,surface,excluded,chute)
+ const trees=plantCore(candidates,surface,(x,z,pad)=>excluded(x,z,pad)||ponds.inside(x,z,pad-.1),chute)
  const roots=contacts(trees)
- const ramps=coreRamps(g,candidates,routes,cabins,(x,z)=>original?excluded(x,z,.22):occupied(x,z,.22),{lip,chute,guards})
+ // Kickers keep off the runs, but their packed in-runs may come off one.
+ const beside=runs.flatMap(run=>Array.from({length:40},(_,i)=>run.at(i*run.length/39)))
+ const ramps=coreRamps(g,candidates,routes,cabins,
+  (x,z)=>ponds.inside(x,z,.4)||(!original&&(blocked(x,z,.22)||cabins.some(([u,v])=>Math.hypot(x-u,z-v)<.56)||guards.some(([u,v])=>Math.hypot(x-u,z-v)<.74))),
+  {lip,chute,guards,beside,piste:(x,z)=>excluded(x,z,.22)})
+ if(park)ramps.push(...park.ramps)
  const {group,animate,chairs}=lifts(surface,seed,routes)
  const assets=new T.Scene()
  const courses=runs.slice(0,2).map(run=>raceCourse(surface,run))
  assets.add(group,...guardGroups(surface,excluded,guards),snowcat(surface,runs),...courses)
  for(const [x,z,yaw,variant] of cabins)assets.add(cabin(surface,x,z,yaw,variant))
+ // Floodlight masts and orange netting along the race pistes; rope lines round open water.
+ const edging=painter(431),roping=painter(432)
+ const offPiste=(x,z,pad)=>onRun(links,x,z,pad)||nearLift(x,z,pad)
+ const lamps=lightMasts(edging,surface,runs.slice(0,2),{blocked:offPiste})
+ for(const run of runs.slice(0,2))for(let s=1.7,side=run.id%2?-1:1;s<run.length-2.6;s+=2.6,side=-side){
+  const line=runEdge(run,s,s+1.3,side,.05)
+  if(!line.some(([x,z])=>offPiste(x,z,.12)))netFence(edging,surface,line)
+ }
+ for(const tarn of ponds.sites){
+  if(tarn.kind==='frozen')continue
+  const ring=shoreRing(tarn,1.24)
+  ropeLine(roping,surface,ring)
+  for(const k of [3,12,21])crossedPoles(roping,surface,...shoreRing(tarn,1.36)[k],k)
+ }
+ const ropes=roping.mesh('Rope lines')
+ assets.add(edging.mesh('Piste netting and floodlights'),ropes)
+ if(park)assets.add(park.group)
+ const wild=(x,z,pad)=>excluded(x,z,pad+.05)||ponds.inside(x,z,pad)||cabins.some(([u,v])=>Math.hypot(x-u,z-v)<.3+pad)
+ const resort={ponds,park,lamps,soft:[ropes,...(park?.soft??[])],skip:park?.skip??[],
+   tarns:pondMeshes(ponds.sites,bare),tracks:animalTracks(surface,trees,wild,seed)}
  const landmarks={Course:runs[0].at(3),Moguls:mesh.userData.moguls,
    Ramp:ramps.reduce((a,b)=>!a||Math.hypot(b.x,b.z)<Math.hypot(a.x,a.z)?b:a,null),
-   Catwalk:links[0]?.at(links[0].length/2),Chute:site(3),Lip:lip,Lifts:routes.at(-1)?.[0],Powder:site(2)}
- return {h,surface,mesh,runs,links,trees,roots,assets,chairs,animate,routes,ramps,guards,cabins,courses,landmarks}
+   Catwalk:links[0]?.at(links[0].length/2),Chute:site(3),Lip:lip,Lifts:routes.at(-1)?.[0],Powder:site(2),Park:park?.middle,ParkEntry:park?.entry,Pond:ponds.sites[0]}
+ return {h,surface,mesh,runs,links,trees,roots,assets,chairs,animate,routes,ramps,guards,cabins,courses,landmarks,resort,chute}
 }
 
 export async function build(r,scene,g,seed=178){
- const {h,surface,mesh,runs,links,trees,roots,assets,chairs,animate,routes,ramps,courses,landmarks}=
+ const {h,surface,mesh,runs,links,trees,roots,assets,chairs,animate,routes,ramps,courses,landmarks,resort,cabins,guards,chute}=
    await prepareWorld(g,seed,file=>fetch(file).then(r=>r.json()))
  const size=Math.min(r.capabilities.maxTextureSize,2048)
  // Only fixed structures belong in the baked shadow map.
@@ -167,18 +219,21 @@ export async function build(r,scene,g,seed=178){
  ground.material=new T.ShaderMaterial({
  uniforms:Object.fromEntries(Object.entries({occ,light,relief,sun,roots,rootFrame:new T.Vector3(0,0,64),
    gateShade:gates.texture,gateFrame:gates.frame,
+   bermMap:emptyPowder,bermFrame:new T.Vector4(0,0,0,0),bermInfo:new T.Vector4(1,1,0,1),
    trackMap:emptyTrack,trackFrame:new T.Vector4(0,0,0,1),trackInfo:new T.Vector2(1,1),trackVP:new T.Matrix4(),
    powderMap:emptyPowder,powderFrame:new T.Vector4(0,0,0,1),
    coverMap:coverTexture(cover.grid,cover.w,cover.h),coverSize:new T.Vector2(cover.w,cover.h),
    coverX:new T.Vector4(1,-1,0,0),coverZ:new T.Vector4(1,-1,0,0),coverOn:1,
+   rider:new T.Vector4(0,0,0,0),riderTime:0,
    horizon,horizonFrame:new T.Vector2(axis[0],axis.at(-1))}).map(([k,value])=>[k,{value}])),
  vertexShader:`attribute vec4 groom; varying vec4 piste;
  attribute float snow,glacier,shelter; varying float hollow; varying float frost;varying float cover;varying vec3 n,p;
  void main(){piste=groom;hollow=shelter;frost=glacier;cover=snow;n=normal;p=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);}`,
  fragmentShader:`varying vec4 piste;
  varying float hollow;varying float frost;varying float cover;varying vec3 n,p;
+ uniform sampler2D bermMap; uniform vec4 bermFrame,bermInfo;
  uniform sampler2D occ,relief,roots,gateShade,trackMap,powderMap,coverMap,horizon; uniform vec2 horizonFrame,trackInfo; uniform vec3 rootFrame; uniform vec4 gateFrame,trackFrame,powderFrame,coverX,coverZ; uniform mat4 trackVP;
- uniform vec2 coverSize; uniform float coverOn; uniform mat4 light,sun;
+ uniform vec2 coverSize; uniform float coverOn,riderTime; uniform vec4 rider; uniform mat4 light,sun;
  float hash(vec2 a){return fract(sin(dot(a,vec2(37.51,71.17)))*4567.89);}
  float noise2(vec2 v){vec2 i=floor(v),u=smoothstep(0.,1.,fract(v));return mix(mix(hash(i),hash(i+vec2(1,0)),u.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),u.x),u.y);}
  ${racePaint(runs,surface)}
@@ -355,6 +410,18 @@ export async function build(r,scene,g,seed=178){
   tSlope=vec2(hE-hW,hS-hN)*tk/(2.*trackFrame.w*trackInfo.y)*tw*fine;
   tPack=tc.g*tw; tRough=tc.b*tw;
  }
+ // The snowcat's windrow along each run (berms.mjs) is snow that has been moved, like a ski's pile:
+ // its slope joins the track's, so the one piece of code lights both and it stays part of the snow.
+ float bermH=0.;
+ if(bermFrame.z>0.){
+  vec2 bq=(p.xz-bermFrame.xy)*bermFrame.zw;
+  if(bq.x>0.&&bq.y>0.&&bq.x<1.&&bq.y<1.){
+   vec2 be=1.5*bermInfo.xy;
+   bermH=texture2D(bermMap,bq).r*bermInfo.z;
+   tSlope+=1.7*vec2(texture2D(bermMap,bq+vec2(be.x,0.)).r-texture2D(bermMap,bq-vec2(be.x,0.)).r,
+    texture2D(bermMap,bq+vec2(0.,be.y)).r-texture2D(bermMap,bq-vec2(0.,be.y)).r)*bermInfo.z/(3.*bermInfo.w);
+  }
+ }
  bool moguls=abs(piste.w-2.)<.25&&turn.z==0.;
  if(managed>0.&&!moguls){
   float walk=abs(piste.w-3.)<.25?1.:0.;
@@ -370,7 +437,7 @@ export async function build(r,scene,g,seed=178){
   base=mix(base,compact,managed);
   fleck*=1.-.7*managed;
  }
- float touched=clamp(max(max(tRough,tPack),abs(th)*14.),0.,1.)*(1.-bare);
+ float touched=clamp(max(max(max(tRough,tPack),abs(th)*14.),smoothstep(0.,.005,bermH)),0.,1.)*(1.-bare);
  if(touched>.004){
   float tl=length(tSlope);
   if(tl>3.)tSlope*=3./tl;
@@ -381,11 +448,29 @@ export async function build(r,scene,g,seed=178){
   float sunk=smoothstep(0.,.3,-th);
   snowT=mix(snowT,snowT*vec3(.79,.865,.97),min(1.,.42*tPack+.45*sunk));
   // Thrown snow sits bright and loose on top.
-  snowT+=.035*smoothstep(0.,.1,th);
+  snowT+=.035*smoothstep(0.,.1,th)+.02*smoothstep(.012,.03,bermH);
   base=mix(base,snowT,touched);
   fleck*=1.-.6*tPack;
  }
  base=raceDye(base,piste);
+ // Where the snow ahead of the skier climbs the way they are going, faint chevrons point up it:
+ // a counter-slope, the face of a roller, a bank to jump off. They sit still on the snow and
+ // a slow pulse runs up them. rider = (x, z, travel direction); all zero when nobody is skiing.
+ if(rider.z!=0.||rider.w!=0.){
+  vec2 rel=p.xz-rider.xy,up=-N.xz/max(.25,N.y);
+  float climb=dot(up,rider.zw),dist=length(rel);
+  float show=smoothstep(.1,.3,climb)*smoothstep(-.2,.25,dot(rel,rider.zw))*smoothstep(.12,.3,dist)*(1.-smoothstep(1.8,3.4,dist))*(1.-bare);
+  if(show>.01){
+   vec2 g=normalize(up+vec2(1e-5)),q=p.xz/.17,f=fract(q)-.5;
+   // Offset alternate rows so the marks do not line up into a grid.
+   f.x=fract(q.x+.5*mod(floor(q.y),2.))-.5;
+   float along=dot(f,g),across=dot(f,vec2(g.y,-g.x));
+   float arm=abs(along-(.17-abs(across)*.95));
+   float mark=(1.-smoothstep(.035,.075,arm))*(1.-smoothstep(.24,.3,abs(across)));
+   float pulse=.62+.38*sin(6.2831853*(dot(p.xz,g)/.9-riderTime*.9));
+   base=mix(base,vec3(.27,.5,.93),.34*show*mark*pulse);
+  }
+ }
  vec2 gq=(p.xz-gateFrame.xy)/max(gateFrame.zw,vec2(1e-6));
  float gate=gateFrame.z>0.&&gq.x>0.&&gq.y>0.&&gq.x<1.&&gq.y<1.?texture2D(gateShade,gq).r:0.;
  float sh=max(max(root,contact*.82),gate*.9);
@@ -421,10 +506,37 @@ export async function build(r,scene,g,seed=178){
   }
   return v
  }
+ // The windrow along each groomed run. Not on the mogul run, not across another run or a kicker's in-run.
+ const cut=runs.filter(run=>run.id!==2)
+ const onDeck=(x,z)=>ramps.some(site=>{const d=deckAt(site,x,z,0);return d&&(d.lane>.02||d.blend>.02)})
+ const berms=buildBerms(cut,surface,(x,z,run)=>!onDeck(x,z)&&!onRun(runs.concat(links).filter(r=>r!==run),x,z,.05))
+ const windrow=bermTexture(berms)
+ ground.material.uniforms.bermMap.value=windrow.texture
+ ground.material.uniforms.bermFrame.value=windrow.frame
+ ground.material.uniforms.bermInfo.value=windrow.info
+ // Things lying in the open snow: buried tree tops, branches, brush, logs (debris.mjs).
+ const managed=runs.concat(links)
+ const posts=routes.flat()
+ const debris=debrisSites(surface,coverAtJS,(x,z)=>onRun(managed,x,z,.14)||onDeck(x,z)||inIce(x,z,chute)||resort.ponds.inside(x,z,.15)
+   ||cabins.some(([u,v])=>Math.hypot(x-u,z-v)<.5)||posts.some(p=>Math.hypot(x-p.x,z-p.z)<.3)||guards.some(([u,v])=>Math.hypot(x-u,z-v)<.6),
+   {reach:Math.min(24,axis.at(-1)-1,-axis[0]-1)})
+ scene.add(debrisMeshes(debris.items))
  // What stands on the mountain, for the skier to run into (solids.mjs).
- const structures={objects:assets.children.slice(),soft:courses,skip:chairs}
+ const structures={objects:assets.children.slice(),soft:[...courses,...resort.soft],skip:[...chairs,...resort.skip]}
+ // Lakes, animal tracks and the night are drawn but never stood on, hit or baked into the shadows.
+ for(const m of resort.tarns.userData.materials){
+  m.uniforms.horizon.value=horizon
+  m.uniforms.horizonFrame.value.set(axis[0],axis.at(-1),1)
+ }
+ const night=nightLights(resort.lamps,surface,cabins.map(([x,z])=>[x,surface(x,z)+.045,z]))
+ scene.add(resort.tarns,resort.tracks,night)
+ const features={
+  at:(x,z)=>resort.park?.onBox(x,z)?'box':resort.ponds.at(x,z),
+  exit:resort.ponds.exit,
+ }
+ const tick=t=>{animate(t);resort.tarns.userData.tick(t)}
  const key=new T.DirectionalLight(0xfff3de,2.16)
  key.position.set(.9,.81,-.44)
  scene.add(new T.HemisphereLight(0xe0efff,0x9bb7d7,1.65),key,...assets.children.slice())
- return {surface,ground,trees,animate,landmarks,runs,links,ramps,structures,cover:coverAtJS}
+ return {surface,ground,trees,animate:tick,landmarks,runs,links,ramps,structures,cover:coverAtJS,berm:berms.heightAt,tips:debris.tips,features,setNight:night.userData.setNight}
 }

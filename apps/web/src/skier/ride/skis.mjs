@@ -28,14 +28,17 @@ const def = (id, preset, o) => {
 export const SKIS = {
   race: def("race", "slalom", {
     name: "Race",
-    blurb: "Short, narrow, full camber. Hooks up hard and holds at speed; sinks in anything soft.",
+    blurb: "Short, narrow, full camber. A 12 m sidecut laid right over: quick, tight arcs that grip groomed snow hardest of all. Sinks in anything soft.",
     stats: { carve: 10, float: 2, stability: 9, playful: 3, pop: 5 },
     ride: {
       grip: 1.3, // edge hold
-      edgeQuick: 1.35, // how fast it rolls onto edge
+      groomGrip: 1.35, // more hold again on groomed snow, where a race edge bites
+      groomDrive: 1.6, // and more push out of a clean arc there
+      edgeMax: 1.34, // laid over further than the feel table's edge angle: 67° at 50°, a 4.8 m arc from 12.4 m
+      edgeQuick: 1.7, // how fast it rolls onto edge
       stability: 1.25, // chatter-free speed
       pivot: 0.7, // how easily it is thrown sideways
-      swing: 0.8, // rotational inertia: lower is snappier
+      swing: 0.68, // rotational inertia: lower is snappier
       float: 0.22, // share of deep snow it rides on top of, at planing speed
       pop: 0.85,
       spin: 0.9,
