@@ -1,4 +1,5 @@
 const CopyWebpackPlugin = require("copy-webpack-plugin");
+const BUILD = Date.now().toString(36);
 const HtmlWebpackPlugin = require("html-webpack-plugin");
 const MiniCSSExtractPlugin = require("mini-css-extract-plugin");
 const path = require("path");
@@ -50,7 +51,17 @@ module.exports = {
     new webpack.IgnorePlugin({ resourceRegExp: /^node:/ }),
     new CopyWebpackPlugin({
       patterns: [
-        { from: path.resolve(__dirname, "../static") },
+        {
+          from: path.resolve(__dirname, "../static"),
+          // A tool page's bundle.js keeps its name from one build to the next, and browsers hold on to it
+          // for hours, while the hashed chunks it loads are replaced by every deploy: an old bundle then asks
+          // for chunks that are gone and the tool fails to start. The page itself is always fetched fresh,
+          // so it names the bundle with this build's stamp and a new build is a new address.
+          transform(content, file) {
+            if (!/[\\/]static[\\/]tools[\\/].*\.html$/.test(file)) return content;
+            return content.toString().replace(/(src="\.\/bundle\.js)(")/g, `$1?v=${BUILD}$2`);
+          },
+        },
         { from: path.resolve(__dirname, "../content"), to: "content" }
       ],
     }),
