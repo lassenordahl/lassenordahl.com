@@ -14,8 +14,10 @@ test('turns alternate on a curved slope and finish before the fade',()=>{
   assert.equal(position.count,color.count)
   assert(position.array.every(Number.isFinite))
   assert(mesh.geometry.index.array.every(i=>i<position.count))
-  const {gates}=mesh.userData
+  const {gates,swing}=mesh.userData
   assert(gates.length>=8)
+  // The line uses the piste: most of the way to the narrowest edge.
+  assert(swing>.25&&swing<.41-.1)
   assert(gates.at(-1).s<run.length-2)
   const cat=run.at(3)
   for(const [i,gate] of gates.entries()){
@@ -25,14 +27,14 @@ test('turns alternate on a curved slope and finish before the fade',()=>{
     assert.equal(gate.poles.length,4)
     for(const p of gate.poles){
       assert.equal(Math.sign(lateral(p)),i%2?1:-1)
-      assert(Math.abs(lateral(p))<.27)
+      assert(Math.abs(lateral(p))<.41)
       assert.equal(p.y,height(p.x,p.z))
       assert(Math.hypot(p.x-cat.x-cat.dz*.27,p.z-cat.z+cat.dx*.27)>.19)
     }
     // The line at the apex passes between the turning and outside panels.
     const [turning,outside]=gate.panels
-    assert(Math.max(...turning.map(p=>Math.abs(lateral(p))))<.143)
-    assert(Math.min(...outside.map(p=>Math.abs(lateral(p))))>.143)
+    assert(Math.max(...turning.map(p=>Math.abs(lateral(p))))<swing)
+    assert(Math.min(...outside.map(p=>Math.abs(lateral(p))))>swing)
     // Shadows fall away from the sun, onto the snow beside each pole.
     for(const {poles} of gate.shadows)for(const [[bx,bz],[tx,tz]] of poles){
       assert((tx-bx)*.9+(tz-bz)*-.44<0)

@@ -2,9 +2,11 @@ import * as T from 'three'
 import {inIce} from './chute.mjs'
 import {winterLip} from './wind-lip.mjs'
 
-// Two .25-wide crowns scaled to the typical .38 high spruce.
-export const rampWidth=.19
-const length=.21
+// Show-sized kickers: roughly three crowns of the typical .38 high spruce
+// across. K scales the deck and the clearance survey together.
+const K=1.8
+export const rampWidth=.19*K
+const length=.21*K
 const ease=t=>T.MathUtils.smoothstep(t,0,1)
 
 // The core has a fifth vertex in each cell; outer tiles use two triangles.
@@ -47,20 +49,20 @@ function fit(sample,x,z,trees,blocked){
  const d=Math.hypot(dx,dz),grade=d/.32
  if(grade<.14||grade>.66)return
  const site={x,z,dx:dx/d,dz:dz/d,grade,y:sample(x,z).y}
- for(const q of [0,-.09,.09]){
+ for(const q of [0,-.09*K,.09*K]){
   let prev
   for(let i=-9;i<=10;i++){
-   const s=.05*i,[u,v]=point(site,s,q)
+   const s=.05*K*i,[u,v]=point(site,s,q)
    const {y,snow}=sample(u,v)
    if(snow<.018||blocked(u,v))return
-   if(prev!==undefined&&(prev-y<0||prev-y>.048))return
-   if(s>=-.3&&s<=.15&&Math.abs(y-site.y+grade*s)>.022)return
+   if(prev!==undefined&&(prev-y<0||prev-y>.048*K))return
+   if(s>=-.3*K&&s<=.15*K&&Math.abs(y-site.y+grade*s)>.022*K)return
    prev=y
   }
  }
  for(const [tx,,tz,h] of trees){
   const a=tx-x,b=tz-z
-  if(Math.abs(a*site.dz-b*site.dx)<.19+.2*h&&Math.abs(a*site.dx+b*site.dz)<.81)return
+  if(Math.abs(a*site.dz-b*site.dx)<.19*K+.2*h&&Math.abs(a*site.dx+b*site.dz)<.81*K)return
  }
  return site
 }
@@ -73,12 +75,12 @@ export function rampSites(g,trees,blocked=()=>false,core=false){
  for(let i=0;i<cols;i++)for(let j=0;j<cols;j++){
   const w=(x1-x0)/cols,h=(z1-z0)/cols
   const left=x0+i*w,top=z0+j*h
-  if(Math.min(w,h)<1.8)continue
+  if(Math.min(w,h)<1.8*K)continue
   let seed=Math.imul(Math.round(left*100),374761393)^Math.imul(Math.round(top*100),668265263)
   const next=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296)
   if(next()>.65)continue
   for(let k=0;k<95;k++){
-   const x=left+.9+next()*(w-1.8),z=top+.9+next()*(h-1.8)
+   const x=left+.9*K+next()*(w-1.8*K),z=top+.9*K+next()*(h-1.8*K)
    const site=fit(sample,x,z,trees,blocked)
    if(site){sites.push(site);break}
   }
@@ -88,7 +90,7 @@ export function rampSites(g,trees,blocked=()=>false,core=false){
 
 export function coreRamps(g,trees,routes,cabins,blocked=()=>false,{lip=winterLip,chute,guards=[[-1.64,-2.85],[-4.24,-.12]]}={}){
  const obstacles=[...routes.flat(),...cabins.map(([x,z])=>({x,z})),lip,...guards.map(([x,z])=>({x,z}))]
- return rampSites(g,trees,(x,z)=>inIce(x,z,chute)||blocked(x,z)||obstacles.some(p=>(x-p.x)**2+(z-p.z)**2<.64),true)
+ return rampSites(g,trees,(x,z)=>inIce(x,z,chute)||blocked(x,z)||obstacles.some(p=>(x-p.x)**2+(z-p.z)**2<(.8+.1*K)**2),true)
 }
 
 // Paint directly into the deck UVs, not a separate decal above the snow.
@@ -145,16 +147,16 @@ export function rampGeometry(g,sites,core=false){
  const pos=[],uv=[],weights=[],indices=[]
  for(const site of sites){
   for(let j=0;j<=42;j++)for(let i=0;i<=20;i++){
-   const s=(j-24)*.01,q=(i-10)*rampWidth/20
+   const s=(j-24)*.01*K,q=(i-10)*rampWidth/20
    const [x,z]=point(site,s,q)
    const ground=sample(x,z).y
    const t=Math.min(1,1+s/length)
    const rise=length*(site.grade+.22)*.5*t*t
    const face=site.y-site.grade*s+rise
    // Roll the shoulders into the slope and taper the apron past the crest.
-   const back=ease(1-s/.18)
-   const margin=rampWidth/2-.024*(1-back)-.01*(1-t)+.002*Math.sin(58*s+60*q)
-   const blend=ease(t*2)*back*ease((margin-Math.abs(q))/.046)
+   const back=ease(1-s/(.18*K))
+   const margin=rampWidth/2-.024*K*(1-back)-.01*K*(1-t)+.002*K*Math.sin(58/K*s+60/K*q)
+   const blend=ease(t*2)*back*ease((margin-Math.abs(q))/(.046*K))
    weights.push(blend)
    const y=ground-.002+blend*(Math.max(ground+.001,face)-ground+.002)
    const a=pos.length/3

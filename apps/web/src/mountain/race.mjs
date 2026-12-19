@@ -3,8 +3,17 @@ import {brush} from './pigment.mjs'
 
 // Horizontal world distances, shared with the dye shader. Turn three passes
 // left of the parked cat at station 3. Leave the whole runout ungated.
-const start=1.24, spacing=.88, swing=.143
+const start=1.24, spacing=.88
 const count=run=>Math.max(0,1+Math.floor((run.length-2.15-start)/spacing))
+// Set the course across the whole piste: the line reaches out to where the
+// outside panel still stands inside the narrowest gated stretch.
+const reach=.13
+function swingOf(run){
+  let narrow=Infinity
+  for(let s=start;s<=start+Math.max(0,count(run)-1)*spacing+.01;s+=.04)
+    narrow=Math.min(narrow,run.at(s).halfWidth)
+  return Math.max(.143,narrow-reach)
+}
 const red=[0x861f39,0xe62e36,0xff6946,0xffb583]
 const blue=[0x162b66,0x164ec3,0x2588ef,0x94d6ff]
 
@@ -31,6 +40,7 @@ export function raceCourse(heightAt,run){
   let seed=178+run.id
   const jitter=a=>a*((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/2147483648-1)
   const mark=brush(jitter,pos,rgb,indices)
+  const swing=swingOf(run)
   for(let i=0;i<count(run);i++){
     const s=start+i*spacing, side=i%2?1:-1
     const {x,z,dx,dz}=run.at(s)
@@ -89,6 +99,7 @@ export function raceCourse(heightAt,run){
   const mesh=new T.Mesh(geometry,new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide,toneMapped:false}))
   mesh.name='Race gates '+run.id
   mesh.userData.gates=gates
+  mesh.userData.swing=swing
   return mesh
 }
 
@@ -179,12 +190,13 @@ function rolls(run,heightAt,end){
 export function racePaint(runs,heightAt){
   const courses=runs.filter(run=>(run.id===0||run.id===1)&&count(run)>0).map(run=>{
     const end=start+(count(run)-1)*spacing
+    const swing=swingOf(run)
     const data=[end,...rolls(run,heightAt,end)].map(x=>x.toFixed(5))
-    return `if(abs(track.w-${run.id}.)<.01) course=vec3(${data.join(',')});`
+    return `if(abs(track.w-${run.id}.)<.01){course=vec3(${data.join(',')});swing=${swing.toFixed(5)};}`
   })
   return `
   float sprayLadder(float across,float along,float pixel,float seed){
-    float W=.026,P=.021;
+    float W=.036,P=.026;
     float lod=smoothstep(P*.22,P*.6,pixel);
     float k0=floor(along/P);
     float rungs=0.;
@@ -215,16 +227,17 @@ export function racePaint(runs,heightAt){
     float u=track.x,s=track.y;
     float pixel=max(fwidth(u),fwidth(s));
     vec3 course=vec3(-1.);
+    float swing=0.;
     ${courses.join('\n')}
-    if(course.x<0. || track.z<.3 || abs(u)>.29) return snowColor;
+    if(course.x<0. || track.z<.3 || abs(u)>swing+.12) return snowColor;
     float phase=(s-${start})*${Math.PI/spacing};
     float grain=noise2(track.xy*480.);
     float drift=.003*(noise2(track.xy*36.)-.5)+.002*(grain-.5);
-    float du=u+${swing}*cos(phase)+drift;
-    float slope=${swing*Math.PI/spacing}*sin(phase);
+    float du=u+swing*cos(phase)+drift;
+    float slope=swing*${(Math.PI/spacing).toFixed(6)}*sin(phase);
     float norm=sqrt(1.+slope*slope);
     float line=sprayLadder(du/norm,s+slope*du/norm,pixel,track.w*13.+1.);
-    float edge=1.-smoothstep(.17,.27,abs(u));
+    float edge=1.-smoothstep(swing,swing+.1,abs(u));
     float crest=0.;
     for(int i=0;i<2;i++){
       float c=i==0?course.y:course.z;

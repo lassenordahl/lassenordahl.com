@@ -13,7 +13,7 @@ import {gradeRuns,onRun} from './groom.mjs'
 import {shapeWindLip} from './wind-lip.mjs'
 import {settle,outcrops} from './benches.mjs'
 import * as T from 'three'
-import {smoothNormals} from './core.mjs'
+import {smoothNormals,rimNormals,coverTexture,apronCover,coverScale,axisIndex,gridSize} from './core.mjs'
 import {lifts,fitSupports} from './lifts.mjs'
 import {cabin} from './pigment.mjs'
 import {guardGroups,originalGuards} from './guard.mjs'
@@ -95,6 +95,8 @@ export async function build(r,scene,g,seed=178){
  chairs.forEach(seat=>seat.visible=false)
  const [occ,light]=bake(r,assets,size,13,2.2)
  chairs.forEach(seat=>seat.visible=true)
+ const H=winter(seed)
+ rimNormals(mesh,H)
  smoothNormals(mesh,2)
  const ground=new T.Mesh(mesh,new T.MeshBasicMaterial())
  const stone=new T.Mesh(outcrops(h,routes),ground.material)
@@ -103,19 +105,42 @@ export async function build(r,scene,g,seed=178){
  if(ramps.length)scene.add(rampMesh(g,ramps,true))
  const [relief,sun]=bake(r,scene,size,28,.81)
  const gates=gateShadows(courses)
+ const axis=Float32Array.from({length:gridSize},(_,i)=>mesh.attributes.position.getX(i))
+ const cover=apronCover(mesh.attributes.snow.array,axis,axis,(x,z)=>H.layers(x,z).depth)
  ground.material=new T.ShaderMaterial({
  uniforms:Object.fromEntries(Object.entries({occ,light,relief,sun,roots,rootFrame:new T.Vector3(0,0,64),
-   gateShade:gates.texture,gateFrame:gates.frame}).map(([k,value])=>[k,{value}])),
+   gateShade:gates.texture,gateFrame:gates.frame,
+   coverMap:coverTexture(cover.grid,cover.w,cover.h),coverSize:new T.Vector2(cover.w,cover.h),
+   coverX:new T.Vector4(1,-1,0,0),coverZ:new T.Vector4(1,-1,0,0),coverOn:1}).map(([k,value])=>[k,{value}])),
  vertexShader:`attribute vec4 groom; varying vec4 piste;
  attribute float snow,glacier,shelter; varying float hollow; varying float frost;varying float cover;varying vec3 n,p;
  void main(){piste=groom;hollow=shelter;frost=glacier;cover=snow;n=normal;p=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);}`,
  fragmentShader:`varying vec4 piste;
  varying float hollow;varying float frost;varying float cover;varying vec3 n,p;
- uniform sampler2D occ,relief,roots,gateShade; uniform vec3 rootFrame; uniform vec4 gateFrame; uniform mat4 light,sun;
+ uniform sampler2D occ,relief,roots,gateShade,coverMap; uniform vec3 rootFrame; uniform vec4 gateFrame,coverX,coverZ;
+ uniform vec2 coverSize; uniform float coverOn; uniform mat4 light,sun;
  float hash(vec2 a){return fract(sin(dot(a,vec2(37.51,71.17)))*4567.89);}
  float noise2(vec2 v){vec2 i=floor(v),u=smoothstep(0.,1.,fract(v));return mix(mix(hash(i),hash(i+vec2(1,0)),u.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),u.x),u.y);}
  ${racePaint(runs,surface)}
  ${turnArcs(links,runs)}
+ ${axisIndex(axis)}
+ vec4 bspline(float t){float u=1.-t;return vec4(u*u*u,4.-6.*t*t+3.*t*t*t,1.+3.*t+3.*t*t-3.*t*t*t,t*t*t)/6.;}
+ // Snow cover resampled as a smooth B-spline surface over the grid vertices,
+ // its lookup warped by noise, so the rock edge curves naturally instead of
+ // following triangles or grid rows.
+ float coverAt(vec2 q){
+  q+=.07*vec2(noise2(q*7.3)-.5,noise2(q*7.3+17.)-.5)+.025*vec2(noise2(q*23.)-.5,noise2(q*23.+5.)-.5);
+  float ix=coverX.x>.5?coreIndex(q.x)-coverX.y:(q.x-coverX.z)/coverX.w;
+  float iz=coverZ.x>.5?coreIndex(q.y)-coverZ.y:(q.y-coverZ.z)/coverZ.w;
+  vec2 i=floor(vec2(ix,iz)),t=vec2(ix,iz)-i;
+  vec4 wx=bspline(t.x),wz=bspline(t.y);
+  float v=0.;
+  for(int a=0;a<4;a++)for(int b=0;b<4;b++){
+   vec2 c=clamp(i+vec2(float(a)-1.,float(b)-1.),vec2(0.),coverSize-1.);
+   v+=wx[a]*wz[b]*texture2D(coverMap,(c+.5)/coverSize).r;
+  }
+  return max(v,0.)*${coverScale};
+ }
  // Gradient of a varying across the ground plane, from screen derivatives.
  vec2 groundGradient(float f){
   vec2 a=dFdx(p.xz),b=dFdy(p.xz);
@@ -184,7 +209,8 @@ export async function build(r,scene,g,seed=178){
  vec3 rock=rockFace(p,normalize(mix(N,faceN,.35)),hollow,Ld)*(1.-.3*terrainShade);
  float amount=smoothstep(1.0819,2.6819,length(p.xz));
  float rim=.014*(noise2(p.xz*23.)-.5)+.006*(noise2(p.xz*90.)-.5);
- base=mix(base,rock,amount*(1.-smoothstep(.004,.018,cover+rim))*.92);
+ float snowCover=coverOn>.5?coverAt(p.xz):cover;
+ base=mix(base,rock,amount*(1.-smoothstep(.004,.018,snowCover+rim))*.92);
  if(p.z < -30.56 && frost==0.){
  float patchWeight=smoothstep(30.58,31.23,-p.z)*smoothstep(-37.8,-36.85,p.z)*(1.-smoothstep(2.50,3.35,abs(p.x-4.5)));
  float exposed=1.-smoothstep(.001,.036,cover);
@@ -234,7 +260,8 @@ export async function build(r,scene,g,seed=178){
  gl_FragColor=vec4(mix(base,vec3(.235,.38,.605),sh*(.55+.38*bright)*(1.+.44*fleck))+fleck*.031,1.);
  }`
  })
- stone.material=ground.material
+ stone.material=new T.ShaderMaterial({vertexShader:ground.material.vertexShader,fragmentShader:ground.material.fragmentShader,
+   uniforms:{...ground.material.uniforms,coverOn:{value:0}}})
  const key=new T.DirectionalLight(0xfff3de,2.16)
  key.position.set(.9,.81,-.44)
  scene.add(new T.HemisphereLight(0xe0efff,0x9bb7d7,1.65),key,...assets.children.slice())
