@@ -6,6 +6,7 @@ import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { skiOf } from "./ski/ski.mjs";
 import { skiGeometry } from "./ski/mesh-three.mjs";
+import { paintedMaterial } from "./paint.mjs";
 
 // Edge rounding as a share of a box's thinnest side.
 const ROUND = 0.25;
@@ -99,7 +100,8 @@ export function createSkier() {
   const group = new THREE.Group();
   const box = roundedBox(1, 1, 1);
   const materials = Object.fromEntries(
-    Object.entries(COLORS).map(([k, c]) => [k, new THREE.MeshLambertMaterial({ color: c })]),
+    // Painted, like the mountain's cabins: brush strokes, an ink line, flat tones of light (paint.mjs).
+    Object.entries(COLORS).map(([k, c], i) => [k, paintedMaterial(c, { seed: i + 1 })]),
   );
   const part = (color) => {
     const mesh = new THREE.Mesh(box, materials[color]);

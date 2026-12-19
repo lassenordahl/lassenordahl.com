@@ -23,6 +23,7 @@ import { createSnow, SNOW } from '../skier/physics/snow/index.mjs';
 import { snowSki } from '../skier/ski/index.mjs';
 import { skiGeometry } from '../skier/ski/mesh-three.mjs';
 import { createSkier } from '../skier/rig.mjs';
+import { paintedMaterial, skiMaterial, skiWithArt } from '../skier/paint.mjs';
 import { createRider } from '../skier/ride/rider.mjs';
 import { createAnimator, ANKLE_HEIGHT } from '../skier/ride/animate.mjs';
 import { feelDefaults } from '../skier/ride/feel.mjs';
@@ -126,27 +127,6 @@ function rampHeightAt(mx, mz, groundY, ramps) {
     }
   }
   return { y, onRamp };
-}
-
-// Paint a ski: top sheet, a tip block, a stripe behind it, base and sidewalls.
-function paintSki(geometry, look) {
-  const pos = geometry.getAttribute('position');
-  const nor = geometry.getAttribute('normal');
-  const { min, max } = geometry.boundingBox;
-  const colors = new Float32Array(pos.count * 3);
-  const c = new THREE.Color();
-  for (let i = 0; i < pos.count; i++) {
-    const u = (pos.getX(i) - min.x) / (max.x - min.x); // 0 tail .. 1 tip
-    const ny = nor.getY(i);
-    if (ny < -0.5) c.setHex(look.base);
-    else if (ny < 0.5) c.setHex(look.sidewall);
-    else if (u > 0.8) c.setHex(look.tip);
-    else if (u > 0.72 || (u > 0.1 && u < 0.14)) c.setHex(look.stripe);
-    else c.setHex(look.top);
-    colors.set([c.r, c.g, c.b], i * 3);
-  }
-  geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-  return geometry;
 }
 
 export function createMountainSkier({
@@ -283,12 +263,14 @@ export function createMountainSkier({
   const rig = createSkier();
   rig.showSkis(false); // drawn here instead, one mesh pair per ski model
   rig.showGear({ poles: true, hat: true });
+  rig.showSkeleton(false); // the painted body reads on its own
   rig.group.scale.setScalar(M);
   root.add(rig.group);
 
-  const skiMat = new THREE.MeshLambertMaterial({ vertexColors: true });
-  const skiGeoms = Object.fromEntries(SKI_IDS.map((id) => [id, paintSki(skiGeometry(SKIS[id].preset), SKIS[id].look)]));
-  const skiMeshes = { l: new THREE.Mesh(skiGeoms[skiId], skiMat), r: new THREE.Mesh(skiGeoms[skiId], skiMat) };
+  // Each model has its own painted top sheets and base; the left and right ski show their own half of the art.
+  const skiGeoms = Object.fromEntries(SKI_IDS.map((id) => [id, skiGeometry(SKIS[id].preset)]));
+  const skiArt = Object.fromEntries(SKI_IDS.map((id) => [id, { l: skiWithArt(skiGeoms[id], 'l'), r: skiWithArt(skiGeoms[id], 'r'), material: skiMaterial(id) }]));
+  const skiMeshes = { l: new THREE.Mesh(skiArt[skiId].l, skiArt[skiId].material), r: new THREE.Mesh(skiArt[skiId].r, skiArt[skiId].material) };
   for (const m of Object.values(skiMeshes)) {
     m.matrixAutoUpdate = false;
     m.frustumCulled = false;
@@ -296,7 +278,7 @@ export function createMountainSkier({
   }
 
   // Loose gear after a yardsale: poles and hat, each a small Jolt body.
-  const gearMat = { pole: new THREE.MeshLambertMaterial({ color: rig.colors.pole }), hat: new THREE.MeshLambertMaterial({ color: rig.colors.hat }) };
+  const gearMat = { pole: paintedMaterial(rig.colors.pole), hat: paintedMaterial(rig.colors.hat) };
   const GEAR = [
     { name: 'lpole', kind: 'pole', box: [0.012, 0.575, 0.012], mass: 0.25, radius: 0.05 },
     { name: 'rpole', kind: 'pole', box: [0.012, 0.575, 0.012], mass: 0.25, radius: 0.05 },
@@ -684,7 +666,7 @@ export function createMountainSkier({
       const hx = t[0] - a[0], hz = t[2] - a[2], hl = Math.hypot(hx, hz) || 1;
       const ax = hx / hl, az = hz / hl;
       const at = (d) => [(a[0] + ax * (BOOT_AHEAD + d)) * M, (a[2] + az * (BOOT_AHEAD + d)) * M];
-      const cur = { tail: at(box.min.x * 0.92), tip: at(box.max.x * 0.86), mid: at(0) };
+      const cur = { tail: at(box.min.x), tip: at(box.max.x * 1.02), mid: at(0) }; // the whole ski, so no part of it is under unpressed snow
       const prev = prevSki[side] || cur;
       // A ski moving sideways sweeps an area: fill it in steps no wider than the ski.
       const moved = Math.max(Math.hypot(cur.tail[0] - prev.tail[0], cur.tail[1] - prev.tail[1]), Math.hypot(cur.tip[0] - prev.tip[0], cur.tip[1] - prev.tip[1]));
@@ -1014,7 +996,10 @@ export function createMountainSkier({
     if (!SKIS[id] || id === skiId) return;
     skiId = id;
     rider.setSki(SKIS[id]);
-    skiMeshes.l.geometry = skiMeshes.r.geometry = skiGeoms[id];
+    for (const side of ['l', 'r']) {
+      skiMeshes[side].geometry = skiArt[id][side];
+      skiMeshes[side].material = skiArt[id].material;
+    }
   }
 
   function setFeel(next) {
@@ -1057,7 +1042,6 @@ export function createMountainSkier({
     sprayGeom.dispose();
     sprayMat.dispose();
     shadowTex.dispose();
-    skiMat.dispose();
   }
 
   return {
