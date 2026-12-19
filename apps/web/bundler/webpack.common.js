@@ -13,31 +13,27 @@ module.exports = {
     admin: path.resolve(__dirname, "../src/admin.js"),
     mountain: {
       import: path.resolve(__dirname, "../src/mountain/view.js"),
-      filename: "tools/mountain/bundle.js",
-    },
-    glade: {
-      import: path.resolve(__dirname, "../src/glade/view.js"),
-      filename: "tools/glade/bundle.js",
+      filename: "tools/ski/bundle.js",
     },
     skier: {
       import: path.resolve(__dirname, "../src/skier/view.js"),
-      filename: "tools/skier/bundle.js",
+      filename: "tools/ski/poses/bundle.js",
     },
     "skier-play": {
       import: path.resolve(__dirname, "../src/skier/play.js"),
-      filename: "tools/skier/play/bundle.js",
+      filename: "tools/ski/play/bundle.js",
     },
     "skier-ski": {
       import: path.resolve(__dirname, "../src/skier/ski/view.js"),
-      filename: "tools/skier/ski/bundle.js",
+      filename: "tools/ski/skis/bundle.js",
     },
     "skier-snow": {
       import: path.resolve(__dirname, "../src/skier/physics/snow/view.js"),
-      filename: "tools/skier/snow/bundle.js",
+      filename: "tools/ski/snow/bundle.js",
     },
     "skier-ragdoll": {
       import: path.resolve(__dirname, "../src/skier/physics/body/view.js"),
-      filename: "tools/skier/ragdoll/bundle.js",
+      filename: "tools/ski/ragdoll/bundle.js",
     },
   },
   output: {

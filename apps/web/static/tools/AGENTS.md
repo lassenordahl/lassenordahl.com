@@ -6,16 +6,19 @@ plain HTTP. This file is served at `https://lassenordahl.com/tools/AGENTS.md`.
 
 ## Tools
 
-| Tool | Page | Source of truth |
-|------|------|-----------------|
-| `skigame` | https://lassenordahl.com/tools/skigame/ | github.com/lassenordahl/skigame `lookbook/` |
-| `mountain` | https://lassenordahl.com/tools/mountain/ | This repo: `apps/web/static/tools/mountain/` and `apps/web/src/mountain/` (share links only) |
-| `glade` | https://lassenordahl.com/tools/glade/ | This repo: `apps/web/static/tools/glade/` and `apps/web/src/glade/` (share links only, no saved state) |
-| `skier` | https://lassenordahl.com/tools/skier/ | This repo: `apps/web/static/tools/skier/` (`poses.json` is the pose set) and `apps/web/src/skier/` (`rig.mjs` builds the box character). No saved state |
-| `skier-play` | https://lassenordahl.com/tools/skier/play/ | This repo: `apps/web/static/tools/skier/play/`, `apps/web/src/skier/play.js` (the page) and `apps/web/src/skier/pose/` (the headless pose layer: rotations, mirroring, transition graph, sampler; see its `README.md`). Share links only, no saved state |
-| `skier-ski` | https://lassenordahl.com/tools/skier/ski/ | This repo: `apps/web/static/tools/skier/ski/`, `apps/web/src/skier/ski/view.js` (the page) and `apps/web/src/skier/ski/` (the ski geometry module: presets, shape, EI/GJ, snow stations, mesh; see its `README.md`). Share links only, no saved state |
-| `skier-snow` | https://lassenordahl.com/tools/skier/snow/ | This repo: `apps/web/static/tools/skier/snow/`, `apps/web/src/skier/physics/snow/view.js` (the page) and `apps/web/src/skier/physics/snow/` (the ski–snow contact module: laws, snow types, terrain slices, validation scenarios; see its `README.md`). Share links only, no saved state |
-| `skier-ragdoll` | https://lassenordahl.com/tools/skier/ragdoll/ | This repo: `apps/web/static/tools/skier/ragdoll/`, `apps/web/src/skier/physics/body/view.js` (the page) and `apps/web/src/skier/physics/body/` (the Jolt active ragdoll: boots, ISO bindings, pose tracking, aero, stub/real snow; see its `README.md`). Share links only, no saved state |
+One main game, and a lab of sub-tools it is built from. None of them save state right now.
+
+| Tool | Page | Source |
+|------|------|--------|
+| `ski` (the game) | https://lassenordahl.com/tools/ski/ | `apps/web/static/tools/ski/` and `apps/web/src/mountain/` |
+| `ski/poses` | https://lassenordahl.com/tools/ski/poses/ | `static/tools/ski/poses/` (`poses.json` is the pose set), `src/skier/` (`rig.mjs` builds the box character) |
+| `ski/play` | https://lassenordahl.com/tools/ski/play/ | `src/skier/play.js` and `src/skier/pose/` (headless pose layer; see its `README.md`) |
+| `ski/skis` | https://lassenordahl.com/tools/ski/skis/ | `src/skier/ski/` (ski geometry; see its `README.md`) |
+| `ski/snow` | https://lassenordahl.com/tools/ski/snow/ | `src/skier/physics/snow/` (ski–snow contact; see its `README.md`) |
+| `ski/ragdoll` | https://lassenordahl.com/tools/ski/ragdoll/ | `src/skier/physics/body/` (Jolt active ragdoll; see its `README.md`) |
+
+The game (`src/mountain/skier.mjs`) is built from the lab's modules, so a change in a lab module changes the game.
+New ski tools go under `static/tools/ski/<name>/`; a new unrelated tool gets its own `/tools/<tool>/`.
 
 ## Read saved settings (no secret needed)
 
@@ -25,10 +28,10 @@ serves it at `http://localhost:8787/tools`.
 
 ```bash
 API=https://lassenordahl-api.lasseanordahl.workers.dev/tools
-curl -s $API/skigame                 # current settings + the log of how Lasse moved them, in one read
-curl -s $API/skigame/state           # just the current settings
-curl -s $API/skigame/moves           # just the moves log
-curl -s $API/skigame/snapshots       # named snapshots, newest first
+curl -s $API/mytool                 # current settings + the log of how Lasse moved them, in one read
+curl -s $API/mytool/state           # just the current settings
+curl -s $API/mytool/moves           # just the moves log
+curl -s $API/mytool/snapshots       # named snapshots, newest first
 ```
 
 A tool stores JSON documents at paths `<collection>/<id>` (the collection may
@@ -69,7 +72,7 @@ reaches for, in what order, and what he undoes.
 | GET | `/tools/<tool>/docs/<collection>/<id>` | like `/state`, for any doc |
 
 `value` is whatever JSON the page saved; each tool documents its own shape.
-For skigame: `state` is `{ v: 2, g: { yaw, pitch, zoom, … }, savedAt }`,
+For a tool like the old skigame lookbook: `state` is `{ v: 2, g: { yaw, pitch, zoom, … }, savedAt }`,
 each snapshot is `{ id, name, at, s: { v, g } }`, and `moves` is the log
 above. `g` keys and ranges are the `GROUPS` table in the
 page source.
@@ -82,7 +85,7 @@ body is the value itself: any JSON up to 64 KB. A collection holds at most
 200 docs.
 
 ```bash
-curl -s -X PUT $API/skigame/state \
+curl -s -X PUT $API/mytool/state \
   -H "Authorization: Bearer $TOOLS_TOKEN" -H "Content-Type: application/json" \
   --data '{"v":2,"g":{"yaw":45},"savedAt":1797300000000}'
 ```

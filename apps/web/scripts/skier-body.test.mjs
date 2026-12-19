@@ -15,7 +15,7 @@ import { buildLibrary, CYCLES, sequence, sample } from "../src/skier/pose/index.
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const posesData = JSON.parse(
-  fs.readFileSync(path.join(__dirname, "../static/tools/skier/poses.json"), "utf8"),
+  fs.readFileSync(path.join(__dirname, "../static/tools/ski/poses/poses.json"), "utf8"),
 );
 const library = buildLibrary(posesData);
 

@@ -9,7 +9,7 @@ import {shapeWindLip} from '../src/mountain/wind-lip.mjs'
 import {settle} from '../src/mountain/benches.mjs'
 
 test('contour groups cover the same face and bury both ends of every support',()=>{
-  const read=file=>readFileSync(new URL('../static/tools/mountain/'+file,import.meta.url))
+  const read=file=>readFileSync(new URL('../static/tools/ski/'+file,import.meta.url))
   const {geometry}=unpack(read('winter.bin').buffer)
   const h=sampler(geometry)
   shapeWindLip(geometry,h)

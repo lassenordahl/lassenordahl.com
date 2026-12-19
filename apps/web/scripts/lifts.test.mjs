@@ -19,7 +19,7 @@ function triangles(g,count=g.index.count){
 }
 
 test('seed 178: suspended carriers clear both stations and towers through the wrap',()=>{
-  const read=file=>readFileSync(new URL('../static/tools/mountain/'+file,import.meta.url))
+  const read=file=>readFileSync(new URL('../static/tools/ski/'+file,import.meta.url))
   const {geometry}=unpack(read('winter.bin').buffer)
   const h=sampler(geometry),routes=JSON.parse(read('routes.json'))
   shapeWindLip(geometry,h)

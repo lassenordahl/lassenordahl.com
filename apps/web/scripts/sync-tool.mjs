@@ -4,7 +4,7 @@
 // source of truth: this only copies files and makes a few checked edits
 // (stylesheet path, the state shim, wording), never the page's logic.
 //
-//   node apps/web/scripts/sync-tool.mjs skigame [path/to/source/dir]
+//   node apps/web/scripts/sync-tool.mjs <tool> [path/to/source/dir]
 //   node apps/web/scripts/sync-tool.mjs --design-language [path/to/design-language]
 //
 // With no path, the source repo is cloned or pulled into ~/.cache/ld-tools/.
@@ -20,24 +20,9 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const toolsDir = path.resolve(here, "../static/tools");
 const cacheDir = path.join(os.homedir(), ".cache", "ld-tools");
 
-const TOOLS = {
-  skigame: {
-    repo: "lassenordahl/skigame",
-    dir: "lookbook", // inside the repo
-    skip: ["vendor"], // the repo's own design-language copy; the site serves /tools/_ld/ld.css
-    // The page was written for a claude.ai artifact's db. The shim stores its docs here, renaming
-    // these so agents find them at /tools/skigame/state, /moves and /snapshots; other paths keep their names.
-    shim: { "mountain/current": "state/current", "mountain/moves": "moves/current", "mountain-snapshots": "snapshots" },
-    edits: [
-      ["vendor/design-language/dist/ld.css", "/tools/_ld/ld.css"],
-      ["Saved in this browser and to the artifact", "Saved in this browser and to lassenordahl.com"],
-      ["The artifact copy failed; it retries on the next change.", "The lassenordahl.com copy didn't save (read-only? unlock in the corner); it retries on the next change."],
-      ["Connecting to the artifact…", "Connecting to lassenordahl.com…"],
-      ["The artifact copy isn't answering yet.", "lassenordahl.com isn't answering yet."],
-      ["The artifact copy isn't available.", "lassenordahl.com isn't available."],
-    ],
-  },
-};
+// No tool is synced from another repo right now (skigame was removed in favour of /tools/ski/).
+// An entry looks like: { repo: "owner/name", dir: "subdir", skip: [], shim: {...}, edits: [[from, to], ...] }.
+const TOOLS = {};
 
 const DESIGN_LANGUAGE = { repo: "lassenordahl/design-language" };
 

@@ -1,4 +1,4 @@
-// Skier ragdoll & slope-slice playground (/tools/skier/ragdoll/).
+// Skier ragdoll & slope-slice playground (/tools/ski/ragdoll/).
 // Connects the Jolt active ragdoll (body/index.mjs), the pose library
 // (pose/index.mjs), the real ski-snow contact module (snow/index.mjs) or
 // stub snow, and the box skier renderer (rig.mjs).
@@ -424,7 +424,7 @@ resize();
 // Boot: load poses.json, populate selector, initialize Jolt sim
 (async () => {
   try {
-    const res = await fetch("/tools/skier/poses.json");
+    const res = await fetch("/tools/ski/poses/poses.json");
   const data = await res.json();
   library = buildLibrary(data);
 

@@ -7,7 +7,7 @@ import {unpack} from '../src/mountain/core.mjs'
 import {prepareWorld} from '../src/mountain/world.mjs'
 
 const seed=parseSeed(process.argv[2])
-const read=file=>readFileSync(new URL('../static/tools/mountain/'+file,import.meta.url))
+const read=file=>readFileSync(new URL('../static/tools/ski/'+file,import.meta.url))
 const hash=data=>createHash('sha256').update(data).digest('hex')
 const core=read('winter.bin')
 if(seed!==178)regenerate(core.buffer,seed)
@@ -64,7 +64,7 @@ const clearance=chairs.map(seats=>{
   return {period,worst}
 })
 const forms=Object.fromEntries(Object.entries(Object.groupBy(trees,p=>p.form)).map(([k,v])=>[k,v.length]))
-console.log(JSON.stringify({seed,url:'/tools/mountain/?seed='+seed,terrain,
+console.log(JSON.stringify({seed,url:'/tools/ski/?seed='+seed,terrain,
   final:hash(mesh.attributes.position.array),groom:hash(mesh.attributes.groom.array),
   forest:hash(JSON.stringify(trees)),contacts:hash(roots.image.data),forms,
   landmarks:world.landmarks,routes,clearance,cabins,guards,ramps,gates:courses.map(c=>c.userData.gates),

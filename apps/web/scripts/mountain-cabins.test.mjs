@@ -6,7 +6,7 @@ import {unpack} from '../src/mountain/core.mjs'
 import {sampler} from '../src/mountain/world.mjs'
 import {cabin} from '../src/mountain/pigment.mjs'
 
-const read=file=>readFileSync(new URL('../static/tools/mountain/'+file,import.meta.url))
+const read=file=>readFileSync(new URL('../static/tools/ski/'+file,import.meta.url))
 
 test('the cedar family includes paired gables and an open arcade on snow',()=>{
   const huts=JSON.parse(read('huts.json'))

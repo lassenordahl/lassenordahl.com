@@ -14,7 +14,7 @@ const blocked=(x,z,pad)=>Math.hypot(x+7.6,z-2.8)<1.75+pad||
  Math.hypot(x+7,z+3.6)<1.75+pad||Math.abs(x)<pad+.23&&z<0
 
 for(const seed of [42,31415])test('alternate run network '+seed,()=>{
- const {geometry:g}=unpack(readFileSync(new URL('../static/tools/mountain/winter.bin',import.meta.url)).buffer)
+ const {geometry:g}=unpack(readFileSync(new URL('../static/tools/ski/winter.bin',import.meta.url)).buffer)
  const p=g.attributes.position
  // A repeatable rolling face on the actual mesh spacing.
  for(let i=0;i<p.count;i++){

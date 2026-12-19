@@ -1,4 +1,4 @@
-// Snow lab page (/tools/skier/snow/).
+// Snow lab page (/tools/ski/snow/).
 // Drives a pair of skis under a rigid sled on a small slope slice using the
 // ski <-> snow contact module, draws per-station forces, flex, groove and
 // carve arc, lets the user edit snow numbers live, and runs the validation

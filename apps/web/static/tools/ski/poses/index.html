@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Skier poses · Tools</title>
+<link rel="stylesheet" href="/tools/_ld/ld.css">
+<style>
+  body { margin: 0; background: #000; color: #fff; font: var(--ld-ui) var(--ld-font); }
+  header {
+    position: sticky; top: 0; z-index: 3; background: #000;
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 10px var(--ld-gutter); border-bottom: 1px solid var(--ld-rule);
+  }
+  header h1 { font-size: var(--ld-ui); font-weight: 400; margin: 0; }
+  main { max-width: var(--ld-wide); margin: 0 auto; padding: 0 var(--ld-gutter) 96px; }
+  section { padding: 24px 0; }
+  h2 { font-size: var(--ld-ui); font-weight: 400; text-transform: uppercase; letter-spacing: .02em; margin: 0 0 12px; }
+  p { color: var(--ld-ink-3); line-height: 1.5; margin: 0 0 12px; max-width: var(--ld-column); }
+  .row { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin: 12px 0; }
+  .row .ld-label { color: var(--ld-ink-3); }
+
+  /* One WebGL canvas over the page; every .stage is a window into it. */
+  #gl { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 2; }
+  .stage { position: relative; background: #0b0b0b; }
+
+  #scale .stage { aspect-ratio: 16 / 6; border: 1px solid var(--ld-rule); }
+  #scale .tag {
+    position: absolute; transform: translate(-50%, -100%); color: var(--ld-ink-2);
+    font-size: var(--ld-tiny); white-space: nowrap; pointer-events: none; padding-bottom: 4px;
+  }
+  .panel { display: grid; grid-template-columns: auto 1fr 5ch; gap: 8px 12px; align-items: center; max-width: var(--ld-column); }
+  .panel input[type="range"] { width: 100%; accent-color: #fff; }
+  .panel output { text-align: right; font-variant-numeric: tabular-nums; }
+  select { background: #000; color: #fff; border: 1px solid var(--ld-rule); font: inherit; padding: 4px 6px; border-radius: 0; }
+
+  #grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 24px 16px; }
+  .card { display: flex; flex-direction: column; gap: 6px; }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; border: 1px solid var(--ld-rule); }
+  .pair > * { aspect-ratio: 1; min-width: 0; }
+  .frame { position: relative; overflow: hidden; border-right: 1px solid var(--ld-rule); }
+  .frame img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .frame svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .card .title { display: flex; justify-content: space-between; gap: 8px; }
+  .card .meta { color: var(--ld-ink-3); font-size: var(--ld-tiny); display: flex; gap: 10px; }
+  .card .meta a { color: var(--ld-ink-3); }
+  .hand { color: #ffd400; }
+  .card.is-picked .pair { outline: 1px solid #ffd400; outline-offset: 2px; }
+  .card button.pick { background: none; border: 0; color: var(--ld-ink-3); font: inherit; padding: 0; cursor: pointer; text-decoration: underline; }
+  [hidden] { display: none !important; }
+  @media (max-width: 760px) { main { padding-inline: 16px; } #grid { grid-template-columns: 1fr 1fr; gap: 20px 12px; } }
+  @media (max-width: 560px) { #grid { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <a href="/tools/ski/">← Ski</a>
+  <h1>Skier poses</h1>
+  <span class="ld-meta" id="count"></span>
+</header>
+<canvas id="gl" aria-hidden="true"></canvas>
+<main>
+  <section id="scale">
+    <h2>Size on the map</h2>
+    <p>The box skier next to the mountain's spruce at the heights the map plants them. Drag to set how tall the
+      skier stands in map units; the readout says what that makes a map unit in metres for a 1.8 m skier.</p>
+    <div class="stage" id="scaleStage"></div>
+    <div class="panel" style="margin-top:12px">
+      <label class="ld-label" for="height">Skier</label>
+      <input id="height" type="range" min="0.12" max="0.5" step="0.01" value="0.30">
+      <output id="heightVal">0.30</output>
+      <span class="ld-label">Pose</span>
+      <select id="scalePose"></select>
+      <span></span>
+    </div>
+    <p id="units" style="margin-top:12px"></p>
+  </section>
+
+  <div class="ld-divider"></div>
+
+  <section>
+    <h2>Poses</h2>
+    <p>Frames from Red Bull's <a href="https://www.youtube.com/watch?v=fbqHK8i-HdA">The Ultimate Run</a> with Markus Eder,
+      and Ted Ligety's GS training (<a href="https://www.youtube.com/watch?v=k1fQNiRgzA8">Sölden slow motion</a>,
+      <a href="https://www.youtube.com/watch?v=t36ufnNFSSM">follow cam</a>) for the racing turns. Each one is rigged with a 17-joint skeleton (left side white, right side yellow), then put on one box character
+      so every pose is the same body. <span class="hand">Hand</span> rigs are tricks the detector couldn't read; they
+      were placed by eye and are approximate. Data: <a href="./poses.json">poses.json</a>.</p>
+    <div class="row">
+      <div class="ld-chips" id="filters"></div>
+    </div>
+    <div class="row">
+      <span class="ld-label">Body</span>
+      <div class="ld-chips" id="modes">
+        <button class="ld-chip is-on" data-mode="segments">Boxes</button>
+        <button class="ld-chip" data-mode="block">One box</button>
+        <button class="ld-chip is-on" id="skeleton" aria-pressed="true">Skeleton</button>
+      </div>
+      <span class="ld-label">View</span>
+      <div class="ld-chips" id="views">
+        <button class="ld-chip is-on" data-view="camera">Camera</button>
+        <button class="ld-chip" data-view="side">Side</button>
+        <button class="ld-chip" data-view="spin">Spin</button>
+      </div>
+    </div>
+    <div id="grid"></div>
+  </section>
+</main>
+<script defer src="./bundle.js"></script>
+</body>
+</html>

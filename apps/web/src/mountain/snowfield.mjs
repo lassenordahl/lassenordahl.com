@@ -1,4 +1,4 @@
-// Persistent writable snowpack deformation field for /tools/mountain/.
+// Persistent writable snowpack deformation field for /tools/ski/.
 //
 // Connects the real ski-snow contact physics (snow/index.mjs) to both:
 //   1. The mountain terrain shader (real 3D carved trenches, darker recessed

@@ -8,7 +8,7 @@ import {sampler} from '../src/mountain/world.mjs'
 import {axisStrip,generate} from '../src/mountain/tiles.mjs'
 import {winter} from '../src/mountain/winter.mjs'
 
-const {axis,geometry}=unpack(readFileSync(new URL('../static/tools/mountain/winter.bin',import.meta.url)).buffer)
+const {axis,geometry}=unpack(readFileSync(new URL('../static/tools/ski/winter.bin',import.meta.url)).buffer)
 
 test('managed beds wind downhill and return to unchanged off-piste snow',()=>{
  const h=sampler(geometry),before=geometry.attributes.position.clone()

@@ -1,6 +1,6 @@
 # Skier physics: research and design
 
-Design document for turning the box skier (`../rig.mjs`, `static/tools/skier/poses.json`) into a physically
+Design document for turning the box skier (`../rig.mjs`, `static/tools/ski/poses/poses.json`) into a physically
 simulated character. No simulation code lives here; this is what to build from.
 
 **How to read the numbers.** Every value carries a tag saying how far to trust it:

@@ -35,7 +35,7 @@ async function start(){
   const seed=parseSeed(query.get('seed'))
   const [response,posesResponse]=await Promise.all([
     fetch('./winter.bin'),
-    fetch('/tools/skier/poses.json').catch(()=>null),
+    fetch('/tools/ski/poses/poses.json').catch(()=>null),
   ])
   if(!response.ok)throw Error(response.status)
   const [core,posesJson]=await Promise.all([

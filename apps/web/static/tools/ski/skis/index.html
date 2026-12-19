@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Ski shape · Tools</title>
+<link rel="stylesheet" href="/tools/_ld/ld.css">
+<style>
+  body { margin: 0; background: #000; color: #fff; font: var(--ld-ui) var(--ld-font); }
+  header {
+    position: sticky; top: 0; z-index: 3; background: #000;
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 10px var(--ld-gutter); border-bottom: 1px solid var(--ld-rule);
+  }
+  header h1 { font-size: var(--ld-ui); font-weight: 400; margin: 0; }
+  main { max-width: var(--ld-wide); margin: 0 auto; padding: 0 var(--ld-gutter) 96px; }
+  section { padding: 24px 0; }
+  h2 { font-size: var(--ld-ui); font-weight: 400; text-transform: uppercase; letter-spacing: .02em; margin: 0 0 12px; }
+  p { color: var(--ld-ink-3); line-height: 1.5; margin: 0 0 12px; max-width: var(--ld-column); }
+  .row { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin: 12px 0; }
+  .row .ld-label { color: var(--ld-ink-3); }
+  .stage { position: relative; background: #0b0b0b; border: 1px solid var(--ld-rule); aspect-ratio: 16 / 7; }
+  .stage canvas { display: block; width: 100%; height: 100%; outline: none; touch-action: none; }
+  .plot { border: 1px solid var(--ld-rule); background: #0b0b0b; }
+  .plot svg { display: block; width: 100%; height: auto; }
+  .panel { display: grid; grid-template-columns: auto 1fr 9ch; gap: 6px 12px; align-items: center; }
+  .panel input[type="range"] { width: 100%; accent-color: #fff; }
+  .panel output { text-align: right; font-variant-numeric: tabular-nums; }
+  .panel .group { grid-column: 1 / -1; color: var(--ld-ink-3); margin-top: 10px; }
+  .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 0 32px; }
+  .readout { color: var(--ld-ink-2); line-height: 1.6; font-variant-numeric: tabular-nums; }
+  .readout b { color: #fff; font-weight: 400; }
+  .warn { color: #ffd400; }
+  table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+  th, td { text-align: right; padding: 3px 6px; border-bottom: 1px solid #333; white-space: nowrap; }
+  th { color: var(--ld-ink-3); font-weight: 400; }
+  .scroll { overflow-x: auto; }
+  textarea { width: 100%; box-sizing: border-box; min-height: 180px; background: #000; color: var(--ld-ink-2); border: 1px solid var(--ld-rule); font: var(--ld-tiny) var(--ld-font); padding: 8px; }
+  button.plain { background: none; border: 1px solid var(--ld-rule); color: #fff; font: inherit; padding: 4px 8px; cursor: pointer; }
+  button.plain:hover { background: #fff; color: #000; }
+  .key { display: inline-flex; gap: 6px; align-items: center; color: var(--ld-ink-3); }
+  .key i { display: inline-block; width: 14px; height: 2px; }
+  @media (max-width: 760px) { main { padding-inline: 16px; } .cols { grid-template-columns: 1fr; } .stage { aspect-ratio: 4 / 3; } }
+</style>
+</head>
+<body>
+<header>
+  <a href="/tools/ski/">← Ski</a>
+  <h1>Ski shape</h1>
+  <span class="ld-meta" id="model"></span>
+</header>
+<main>
+  <section>
+    <p>A ski built from a small spec: planform with its sidecut, camber and rocker, a laminate that gives
+      thickness, bending stiffness EI and torsional stiffness GJ along the length, and the stations the snow
+      model reads. Presets are real skis; every number's source is in
+      <code>apps/web/src/skier/ski/README.md</code>. Drag to orbit.</p>
+    <div class="row"><span class="ld-label">Preset</span><div class="ld-chips" id="presets"></div></div>
+    <div class="stage" id="stage"><canvas id="gl"></canvas></div>
+    <div class="panel" style="margin-top:12px; max-width: var(--ld-column)">
+      <label class="ld-label" for="load">Load</label>
+      <input id="load" type="range" min="0" max="3000" step="10" value="0">
+      <output id="loadVal"></output>
+      <label class="ld-label" for="edge">Edge angle</label>
+      <input id="edge" type="range" min="0" max="70" step="1" value="0">
+      <output id="edgeVal"></output>
+    </div>
+    <div class="row">
+      <div class="ld-chips"><button class="ld-chip" id="twist" aria-pressed="false">Torsion</button></div>
+    </div>
+    <p class="readout" id="bendOut"></p>
+    <p class="readout warn" id="warnings" hidden></p>
+  </section>
+
+  <div class="ld-divider"></div>
+
+  <section>
+    <h2>Top view</h2>
+    <div class="row">
+      <span class="ld-label">Width</span>
+      <div class="ld-chips" id="topScale">
+        <button class="ld-chip" data-k="1">×1</button><button class="ld-chip" data-k="3">×3</button><button class="ld-chip" data-k="6">×6</button>
+      </div>
+      <span class="key"><i style="background:#fff"></i>edge</span>
+      <span class="key"><i style="background:#ffd400"></i>sidecut circles</span>
+      <span class="key"><i style="background:#ff5a1f"></i>stations</span>
+    </div>
+    <div class="plot" id="top"></div>
+    <p class="readout" id="topOut" style="margin-top:12px"></p>
+  </section>
+
+  <section>
+    <h2>Side profile</h2>
+    <div class="row">
+      <span class="ld-label">Height</span>
+      <div class="ld-chips" id="sideScale">
+        <button class="ld-chip" data-k="1">×1</button><button class="ld-chip" data-k="5">×5</button><button class="ld-chip" data-k="20">×20</button>
+      </div>
+      <span class="key"><i style="background:#fff"></i>base, unloaded</span>
+      <span class="key"><i style="background:#ffd400"></i>base, loaded</span>
+      <span class="key"><i style="background:#666"></i>top sheet</span>
+    </div>
+    <div class="plot" id="side"></div>
+  </section>
+
+  <section>
+    <h2>Along the ski</h2>
+    <div class="row">
+      <span class="key"><i style="background:#fff"></i>EI</span>
+      <span class="key"><i style="background:#ffd400"></i>GJ</span>
+      <span class="key"><i style="background:#6aa0ff"></i>thickness</span>
+      <span class="key"><i style="background:#666"></i>mass per length</span>
+      <div class="ld-chips"><button class="ld-chip" id="measured" aria-pressed="false">Measured ski</button></div>
+    </div>
+    <div class="plot" id="curves"></div>
+    <p class="readout" id="curvesOut" style="margin-top:12px"></p>
+  </section>
+
+  <div class="ld-divider"></div>
+
+  <section>
+    <h2>Spec</h2>
+    <div class="row">
+      <button class="plain" id="reset">Reset to preset</button>
+      <div class="ld-chips"><button class="ld-chip" id="linkR" aria-pressed="true">One radius</button></div>
+    </div>
+    <div class="cols">
+      <div class="panel" id="specA"></div>
+      <div class="panel" id="specB"></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Stations</h2>
+    <div class="panel" style="max-width: var(--ld-column)">
+      <label class="ld-label" for="nst">Count</label>
+      <input id="nst" type="range" min="5" max="31" step="1" value="13">
+      <output id="nstVal"></output>
+    </div>
+    <p>Cell middles from tail end to tip end, as <code>stations(spec, n)</code> gives them to the snow model. k is the
+      cantilever spring from the binding zone for a load at the station, from EI(x); ∞ under the binding.</p>
+    <div class="scroll"><table id="stations"></table></div>
+  </section>
+
+  <section>
+    <h2>Spec as JSON</h2>
+    <textarea id="json" readonly spellcheck="false"></textarea>
+  </section>
+</main>
+<script defer src="./bundle.js"></script>
+</body>
+</html>

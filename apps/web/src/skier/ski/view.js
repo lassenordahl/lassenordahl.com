@@ -1,4 +1,4 @@
-// /tools/skier/ski/: pick a ski preset, edit its spec, see the shape, the
+// /tools/ski/skis/: pick a ski preset, edit its spec, see the shape, the
 // stiffness along it, the snow stations, and a quasi-static bend under load.
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";

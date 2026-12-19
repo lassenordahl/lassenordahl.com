@@ -11,7 +11,7 @@ import {settle} from '../src/mountain/benches.mjs'
 import {axisStrip,generate} from '../src/mountain/tiles.mjs'
 import {winter} from '../src/mountain/winter.mjs'
 
-const read=file=>readFileSync(new URL('../static/tools/mountain/'+file,import.meta.url))
+const read=file=>readFileSync(new URL('../static/tools/ski/'+file,import.meta.url))
 const {axis,geometry}=unpack(read('winter.bin').buffer)
 const forms=['mature','young','wind','pine','larch']
 

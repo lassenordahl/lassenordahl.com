@@ -5,3 +5,15 @@
 /draw.html  /  302
 /board  https://lassenordahl.github.io/derailed-board/  302
 /board/  https://lassenordahl.github.io/derailed-board/  302
+/tools/mountain  /tools/ski/  301
+/tools/mountain/  /tools/ski/  301
+/tools/skigame  /tools/ski/  301
+/tools/skigame/  /tools/ski/  301
+/tools/glade  /tools/ski/  301
+/tools/glade/  /tools/ski/  301
+/tools/skier  /tools/ski/poses/  301
+/tools/skier/  /tools/ski/poses/  301
+/tools/skier/play/  /tools/ski/play/  301
+/tools/skier/ski/  /tools/ski/skis/  301
+/tools/skier/snow/  /tools/ski/snow/  301
+/tools/skier/ragdoll/  /tools/ski/ragdoll/  301

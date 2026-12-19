@@ -8,7 +8,7 @@ import {coreRamps,rampGeometry,rampSites,rampWidth} from '../src/mountain/ramps.
 import {spruceGeometry} from '../src/glade/sculpted.mjs'
 
 test('show-sized takeoffs on open snow with downhill approaches and landings',()=>{
- const read=file=>readFileSync(new URL('../static/tools/mountain/'+file,import.meta.url))
+ const read=file=>readFileSync(new URL('../static/tools/ski/'+file,import.meta.url))
  const {geometry}=unpack(read('winter.bin').buffer)
  const h=sampler(geometry)
  const trees=JSON.parse(read('clear.json'))

@@ -12,7 +12,7 @@ test('missing seed preserves the authored start; invalid seeds cannot silently s
 })
 
 test('the authored start is an exact cache of regenerated 178 terrain and snow',()=>{
-  const file=readFileSync(new URL('../static/tools/mountain/winter.bin',import.meta.url))
+  const file=readFileSync(new URL('../static/tools/ski/winter.bin',import.meta.url))
   const buffer=file.buffer.slice(0)
   new Float32Array(buffer).fill(NaN,512)
   assert(file.equals(Buffer.from(regenerate(buffer,178))))

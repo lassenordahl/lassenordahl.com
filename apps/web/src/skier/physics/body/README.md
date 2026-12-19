@@ -1,6 +1,6 @@
 # Body ↔ skis physics module (`src/skier/physics/body/`)
 
-Active ragdoll skier in Jolt Physics (`jolt-physics/wasm-compat`), implementing sections 3, 4, 5, 6 and 8 of `../RESEARCH.md`. Runs headless in Node (`node --test scripts/skier-body.test.mjs`) and in the browser (`/tools/skier/ragdoll/`).
+Active ragdoll skier in Jolt Physics (`jolt-physics/wasm-compat`), implementing sections 3, 4, 5, 6 and 8 of `../RESEARCH.md`. Runs headless in Node (`node --test scripts/skier-body.test.mjs`) and in the browser (`/tools/ski/ragdoll/`).
 
 ## Files
 
@@ -13,7 +13,7 @@ Active ragdoll skier in Jolt Physics (`jolt-physics/wasm-compat`), implementing 
 | `aero.mjs` | Posture-dependent drag area (Majerič et al.) while skiing; per-segment box drag when ragdolling |
 | `stub-snow.mjs` | Rigid-plane spring/damper + anisotropic friction stub behind the §8 snow interface |
 | `index.mjs` | `createSkierBody(...)` — builds the Jolt world, runs the 1/60 s × 8 substep loop, manages binding release and ragdoll transitions |
-| `view.js` | Interactive Ragdoll Lab page at `/tools/skier/ragdoll/` |
+| `view.js` | Interactive Ragdoll Lab page at `/tools/ski/ragdoll/` |
 
 ## Skeleton mapping (15 pose bodies → 13 sim bodies)
 

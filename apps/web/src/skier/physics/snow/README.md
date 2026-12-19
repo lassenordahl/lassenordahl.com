@@ -1,6 +1,6 @@
 # Ski ↔ snow contact module (`src/skier/physics/snow/`)
 
-Plain-JS, deterministic contact model between loaded skis and snow, implementing sections 2 and 8 of `../RESEARCH.md`. Runs headless in Node (`node --test scripts/skier-snow.test.mjs`) and in the browser (`/tools/skier/snow/`). No physics engine and no Three.js scene dependencies.
+Plain-JS, deterministic contact model between loaded skis and snow, implementing sections 2 and 8 of `../RESEARCH.md`. Runs headless in Node (`node --test scripts/skier-snow.test.mjs`) and in the browser (`/tools/ski/snow/`). No physics engine and no Three.js scene dependencies.
 
 ## Conventions
 
@@ -20,8 +20,8 @@ Plain-JS, deterministic contact model between loaded skis and snow, implementing
 | `ski.mjs` | Ski geometry seam: `normaliseSki()`, `sidecutStations()`, `DEFAULT_SKI` |
 | `terrain.mjs` | Heightfield/snow-map helpers: `flat`, `plane`, `powderPit`, `bump`, `patchy`, `strip`, `mixed` |
 | `sled.mjs` | Rigid-body sled test harness (symplectic Euler, `RESEARCH.md` §8.5) |
-| `scenarios.mjs` | Shared validation scenarios (`RESEARCH.md` §7 + invariants), used by both Node tests and `/tools/skier/snow/` |
-| `view.js` | Interactive Snow Lab page at `/tools/skier/snow/` |
+| `scenarios.mjs` | Shared validation scenarios (`RESEARCH.md` §7 + invariants), used by both Node tests and `/tools/ski/snow/` |
+| `view.js` | Interactive Snow Lab page at `/tools/ski/snow/` |
 
 ## Station loop (`createSnow`)
 

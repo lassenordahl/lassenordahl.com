@@ -1,7 +1,7 @@
 # Ski geometry
 
 The ski's shape, stiffness and mass along its length, defined by a small spec. The physics (`../physics/snow/`) and
-the renderer (`../rig.mjs`, `/tools/skier/ski/`) both use it. Plain JS, no three.js except `mesh-three.mjs`; runs in
+the renderer (`../rig.mjs`, `/tools/ski/skis/`) both use it. Plain JS, no three.js except `mesh-three.mjs`; runs in
 Node and the browser. Tests: `node --test scripts/skier-ski.test.mjs` from `apps/web`.
 
 | File | What |
@@ -13,7 +13,7 @@ Node and the browser. Tests: `node --test scripts/skier-ski.test.mjs` from `apps
 | `mesh.mjs` | `meshData(spec, opts)`: a closed ski surface, optionally bent and twisted |
 | `bend.mjs` | `bendSki(spec, { load, edgeAngle })`: quasi-static bend onto a flat floor; `cantileverFrequency` |
 | `mesh-three.mjs` | `skiGeometry(spec, opts)` / `updateSkiGeometry(geometry, spec, opts)`: three.js `BufferGeometry` |
-| `view.js` | The `/tools/skier/ski/` page |
+| `view.js` | The `/tools/ski/skis/` page |
 
 Tags on numbers follow `../physics/RESEARCH.md`: **[P]** standard or paper read, **[P2]** quoted second-hand,
 **[S]** search excerpt only, **[W]** manufacturer/retailer/review page read, **[T]** student thesis read, **[Pat]**

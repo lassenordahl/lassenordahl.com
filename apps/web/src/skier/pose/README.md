@@ -1,10 +1,10 @@
 # Skier poses as rotations
 
 The kinematic layer under the skier: the 51 still poses in
-`static/tools/skier/poses.json` turned into a rest pose plus joint rotations,
+`static/tools/ski/poses/poses.json` turned into a rest pose plus joint rotations,
 stood in one body-relative frame, mirrored, measured against each other,
 joined into a graph and blended. No scene code: it imports only three's math
-classes and runs in Node. The playground at `/tools/skier/play/`
+classes and runs in Node. The playground at `/tools/ski/play/`
 (`../play.js`) is the one consumer so far; a physics ragdoll tracking these
 as motor targets is the intended next one.
 
@@ -149,7 +149,7 @@ so that a left turn and a right turn leave from exactly the same place.
 
 ## Tags
 
-`tags.mjs`, by eye from `static/tools/skier/frames/` and checked against
+`tags.mjs`, by eye from `static/tools/ski/poses/frames/` and checked against
 `features()`:
 
 - `phase`: `neutral`, `init` (edge set), `apex`, `release`, `skate`,

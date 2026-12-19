@@ -13,7 +13,7 @@ import {guardGroups} from '../src/mountain/guard.mjs'
 import {raceCourse} from '../src/mountain/race.mjs'
 import {snowcat} from '../src/mountain/snowcat.mjs'
 
-const read=file=>readFileSync(new URL('../static/tools/mountain/'+file,import.meta.url))
+const read=file=>readFileSync(new URL('../static/tools/ski/'+file,import.meta.url))
 
 test('race gates stay on the packed slope, clear of the cat and the exit',()=>{
   const {geometry}=unpack(read('winter.bin').buffer)

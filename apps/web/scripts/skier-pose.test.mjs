@@ -8,7 +8,7 @@ import {
   mirror, mirrorJoints, mirrorKey, mirrorPose, sample, sequence, solveRoot, toPositions, toVectors,
 } from "../src/skier/pose/index.mjs";
 
-const data = JSON.parse(readFileSync(new URL("../static/tools/skier/poses.json", import.meta.url), "utf8"));
+const data = JSON.parse(readFileSync(new URL("../static/tools/ski/poses/poses.json", import.meta.url), "utf8"));
 const library = buildLibrary(data);
 const graph = buildGraph(library);
 const P = library.poses;

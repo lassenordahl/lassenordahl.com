@@ -1,4 +1,4 @@
-// /tools/skier/play/: the box skier moving between poses. All of the motion
+// /tools/ski/play/: the box skier moving between poses. All of the motion
 // comes from ./pose/ (headless); this file is the stage, the transport and
 // the graph picture.
 import * as THREE from "three";
@@ -20,7 +20,7 @@ const other = (name) => (name[0] === "l" ? "r" + name.slice(1) : name[0] === "r"
 const mirrored = (joints) => Object.fromEntries(Object.entries(joints).map(([k, [x, y, z]]) => [other(k), [-x, y, z]]));
 
 async function start() {
-  const data = await (await fetch("../poses.json")).json();
+  const data = await (await fetch("../poses/poses.json")).json();
   const library = buildLibrary(data);
   const graph = buildGraph(library);
   const P = library.poses;

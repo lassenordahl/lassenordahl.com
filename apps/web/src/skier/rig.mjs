@@ -1,6 +1,6 @@
 // The lowest-fidelity skier: a box per bone plus boxes for the head, elbows,
 // knees and feet, driven by the joint positions in
-// static/tools/skier/poses.json. Units are metres on a 1.8 m body; scale the
+// static/tools/ski/poses/poses.json. Units are metres on a 1.8 m body; scale the
 // returned group to place it in a map (the mountain's trees are 0.15-0.43 units).
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";

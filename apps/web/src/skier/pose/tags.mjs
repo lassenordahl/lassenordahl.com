@@ -1,4 +1,4 @@
-// What each pose is, by eye from the frames (static/tools/skier/frames/) and
+// What each pose is, by eye from the frames (static/tools/ski/poses/frames/) and
 // checked against the numbers in frame.mjs `features`. Keyed by the number a
 // pose id starts with ("16-racing" -> "16").
 //
