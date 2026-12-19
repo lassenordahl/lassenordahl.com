@@ -54,6 +54,7 @@ export async function createSkierBody(options = {}) {
     heading = Math.PI / 2, // default facing +x (downhill in snow/terrain.mjs)
     din = 7.0,
     lockBindings = false,
+    bindingHoldTime = 0,
     pinned = false,
     friction = 0.40,
     restitution = 0.05,
@@ -62,6 +63,7 @@ export async function createSkierBody(options = {}) {
     gravity = [0, -9.81, 0],
     velocitySteps = 14,
     positionSteps = 4,
+    maxBodies = 64,
   } = options;
 
   if (!terrain || !terrain.heightAt || !terrain.normalAt) {
@@ -75,7 +77,7 @@ export async function createSkierBody(options = {}) {
     velocitySteps,
     positionSteps,
     groups: 24,
-    maxBodies: 64,
+    maxBodies,
   });
 
   // Terrain heightfield (static layer 0).
@@ -288,6 +290,8 @@ export async function createSkierBody(options = {}) {
       releaseReason: null,
       peakTwist: 0,
       peakForward: 0,
+      overTwistTime: 0,
+      overForwardTime: 0,
     };
     joints[`${s}binding`] = bind;
   }
@@ -316,6 +320,7 @@ export async function createSkierBody(options = {}) {
   let lastSnowOut = null;
   let headImpactMax = 0;
   const softForceBuf = [0, 0, 0];
+  const contactHooks = [];
 
   world.onContact((c) => {
     // Track peak normal-to-slope head impact speed (test 10h)
@@ -325,6 +330,7 @@ export async function createSkierBody(options = {}) {
       const vn = Math.abs(dot(v, c.normal));
       if (vn > headImpactMax) headImpactMax = vn;
     }
+    for (let i = 0; i < contactHooks.length; i++) contactHooks[i](c);
   });
 
   function applyMotorGains() {
@@ -412,7 +418,7 @@ export async function createSkierBody(options = {}) {
     world.setCollide(bodyMap[`${s}thigh`], b.ski, true);
   }
 
-  function checkBindings() {
+  function checkBindings(dt = DT_SUB) {
     for (const s of ["l", "r"]) {
       const b = bindings[s];
       if (b.released) continue;
@@ -424,8 +430,18 @@ export async function createSkierBody(options = {}) {
       if (twist > b.peakTwist) b.peakTwist = twist;
       if (fwd > b.peakForward) b.peakForward = fwd;
       if (!bindingsLocked) {
-        if (twist >= thresh.phiTwist) releaseBinding(s, "twist");
-        else if (fwd >= thresh.phiForward) releaseBinding(s, "forward");
+        if (twist >= thresh.phiTwist) {
+          b.overTwistTime += dt;
+          if (b.overTwistTime >= bindingHoldTime) releaseBinding(s, "twist");
+        } else {
+          b.overTwistTime = Math.max(0, b.overTwistTime - dt * 2);
+        }
+        if (!b.released && fwd >= thresh.phiForward) {
+          b.overForwardTime += dt;
+          if (b.overForwardTime >= bindingHoldTime) releaseBinding(s, "forward");
+        } else {
+          b.overForwardTime = Math.max(0, b.overForwardTime - dt * 2);
+        }
       }
     }
   }
@@ -478,11 +494,19 @@ export async function createSkierBody(options = {}) {
       for (const seg of SEGMENTS) {
         if (seg.isSki && !bindings[seg.side].released) continue;
         const b = bodyMap[seg.name];
+        const pos = b.com();
+        const st = terrain.snowTypeAt ? terrain.snowTypeAt(pos[0], pos[2]) : null;
+        const depth = st && st.depth > 0 ? st.depth : 0;
+        if (depth <= 0) continue;
+        const zRaw = depth - (pos[1] - terrain.heightAt(pos[0], pos[2]));
+        if (zRaw <= 0) continue;
+        const attachedFoot = (seg.name === "lfoot" || seg.name === "rfoot") && !bindings[seg.name[0]].released;
+        const buriedFrac = clamp(zRaw / 0.35, 0, 1);
         const f = snow.bodyInSnow({
-          position: b.com(),
+          position: pos,
           velocity: b.velocity(),
-          frontalArea: b._dragArea,
-          footprintArea: b._dragArea,
+          frontalArea: b._dragArea * buriedFrac * (attachedFoot ? 0.35 : 1),
+          footprintArea: attachedFoot ? 0 : b._dragArea,
           mass: b.mass,
           dt,
         }, softForceBuf);
@@ -501,7 +525,7 @@ export async function createSkierBody(options = {}) {
     applyAero(bodyMap, { ragdoll: ragdollBlend > 0.5, rho: rhoAir });
 
     world.step(dt);
-    checkBindings();
+    checkBindings(dt);
     simTime += dt;
   }
 
@@ -633,6 +657,7 @@ export async function createSkierBody(options = {}) {
     energy,
     contacts: () => world.contacts(),
     recordContacts: (on) => world.recordContacts(on),
+    onContact: (fn) => { contactHooks.push(fn); },
     headImpactMax: () => headImpactMax,
     resetHeadImpact: () => { headImpactMax = 0; },
     lastSnow: () => lastSnowOut,

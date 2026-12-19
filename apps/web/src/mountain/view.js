@@ -5,20 +5,32 @@ import {parseSeed} from "./terrain.mjs"
 import {plantBatches} from './trees.mjs'
 import {stream} from './stream.mjs'
 import {aim,coordinates,landmark,presets,railHeight} from './rail.mjs'
+import {createMountainSkier} from './skier.mjs'
 
 const $=s=>document.querySelector(s)
-const canvas=$('canvas'),status=$('output')
+const canvas=$('canvas'),status=$('output'),hud=$('#hud'),wipeoutEl=$('#wipeout')
+const hintLeft=$('#hint-left'),hintRight=$('#hint-right'),modeBtn=$('#mode'),helpEl=$('#help')
+const TILT=55.7*Math.PI/180
+
 function fail(error){
   console.error(error)
   status.hidden=false
   status.textContent='Mountain unavailable. Reload to retry.'
 }
 
+function wrapAngleDelta(target,current){
+  let d=(target-current)%(2*Math.PI)
+  if(d>Math.PI)d-=2*Math.PI
+  if(d<-Math.PI)d+=2*Math.PI
+  return d
+}
+
 async function start(){
   const renderer=new T.WebGLRenderer({canvas,antialias:true,alpha:true,premultipliedAlpha:false})
   const scene=new T.Scene(),camera=new T.PerspectiveCamera(32,1,.05,150)
   scene.background=new T.Color(0xceddef)
-  const seed=parseSeed(new URLSearchParams(location.search).get('seed'))
+  const query=new URLSearchParams(location.search)
+  const seed=parseSeed(query.get('seed'))
   const response=await fetch('./winter.bin')
   if(!response.ok)throw Error(response.status)
   const core=await response.arrayBuffer()
@@ -29,7 +41,7 @@ async function start(){
     worker.postMessage({core,seed},[core])
   })
   const {geometry,axis}=unpack(buffer)
-  const {surface,ground,trees:sites,animate,landmarks}=await build(renderer,scene,geometry,seed)
+  const {surface,ground,trees:sites,animate,landmarks,runs,links,ramps}=await build(renderer,scene,geometry,seed)
   const groves=new Map([['core',sites]])
   const trees=plantBatches(scene,groves,sites.length)
   const height=railHeight(axis,surface,seed)
@@ -38,7 +50,14 @@ async function start(){
     if(p)views[name]=[p.x,p.z,presets[name][2]]
     else delete views[name]
   }
+  const skier=createMountainSkier({scene,axis,surface,groves,runs,links,ramps,seed})
+
   let frame=0,last=0,failed=false,idleTimer,idleFrame
+  let mode='explore'
+  let activeLandmark='Course'
+  let skiCamAngle=0,skiCamY=0,skiCamInit=false
+  let wipeoutShownAt=0,hudLastUpdate=0,spawning=false
+
   function request(){
     clearTimeout(idleTimer)
     cancelAnimationFrame(idleFrame)
@@ -48,10 +67,13 @@ async function start(){
     failed=true
     fail(error)
   },seed)
+
   let current,goal
   const slider=$('#distance')
   function distance(d){
-    goal.distance=Math.min(14,Math.max(3,d))
+    const minD=mode==='ski'?.8:3
+    goal.distance=Math.min(14,Math.max(minD,d))
+    slider.min=String(minD)
     slider.value=goal.distance
     $('#value').textContent=goal.distance.toFixed(1)
     request()
@@ -67,11 +89,196 @@ async function start(){
     goal.angle-=dx*scale/Math.max(1,goal.radius)
     request()
   }
+
+  // Smart ski drop-in coordinates per landmark (e.g. top of Course, uphill run-in to Ramp).
+  function skiDropFor(name){
+    if(name==='Course'&&runs&&runs[0]){
+      const p=runs[0].at(Math.min(.6,runs[0].length*.1))
+      return {x:p.x,z:p.z,heading:Math.atan2(p.dx,p.dz),speed:5.2}
+    }
+    if(name==='Ramp'&&landmarks.Ramp){
+      const r=landmarks.Ramp
+      const runIn=.65
+      return {x:r.x-r.dx*runIn,z:r.z-r.dz*runIn,heading:Math.atan2(r.dx,r.dz),speed:8.0}
+    }
+    if(name==='Summit'){
+      const a=247*Math.PI/180
+      return {x:.55*Math.sin(a),z:.55*Math.cos(a),heading:a,speed:3.8}
+    }
+    const v=views[name]||views.Course||Object.values(views)[0]
+    let x=v[0],z=v[1]
+    if(name==='Chute'){
+      const r=Math.hypot(x,z)||1
+      x-=(x/r)*.45
+      z-=(z/r)*.45
+    }
+    return {x,z,speed:4.8}
+  }
+
+  // --- Controls (Ski mode: left/right screen taps + keyboard) ---
+  const keys=new Set()
+  const skiTouches=new Map() // pointerId -> 'left' | 'right'
+  let jumpQueued=false
+
+  function readSkiInput(){
+    // Camera is downhill looking uphill:
+    //   screen LEFT  = skier's own RIGHT -> controller.right = 1
+    //   screen RIGHT = skier's own LEFT  -> controller.left  = 1
+    let screenLeft=keys.has('ArrowLeft')||keys.has('KeyA')
+    let screenRight=keys.has('ArrowRight')||keys.has('KeyD')
+    const tuckKey=keys.has('ArrowDown')||keys.has('KeyS')
+    for(const side of skiTouches.values()){
+      if(side==='left')screenLeft=true
+      if(side==='right')screenRight=true
+    }
+    if(tuckKey){screenLeft=true;screenRight=true}
+    const jump=jumpQueued
+    jumpQueued=false
+    hintLeft.classList.toggle('on',mode==='ski'&&screenLeft)
+    hintRight.classList.toggle('on',mode==='ski'&&screenRight)
+    return {left:screenRight?1:0,right:screenLeft?1:0,jump}
+  }
+
+  function updateModeUI(){
+    const skiing=mode==='ski'
+    modeBtn.textContent=skiing?'Ski':'Explore'
+    modeBtn.setAttribute('aria-pressed',skiing?'true':'false')
+    canvas.classList.toggle('skiing',skiing)
+    hud.hidden=!skiing
+    if(!skiing){
+      wipeoutEl.hidden=true
+      hintLeft.classList.remove('on')
+      hintRight.classList.remove('on')
+    }
+    helpEl.textContent=skiing
+      ?'Hold left/right side of screen (or ←/→) to carve, both to tuck, Space to hop, R to restart.'
+      :'Swipe up or scroll down to descend. Drag sideways to circle the summit. Pinch to set distance.'
+  }
+
+  async function dropSkier(name=activeLandmark){
+    if(spawning)return
+    spawning=true
+    activeLandmark=name
+    status.hidden=false
+    status.textContent='Loading physics…'
+    wipeoutEl.hidden=true
+    wipeoutShownAt=0
+    try{
+      const drop=skiDropFor(name)
+      await skier.spawn(drop.x,drop.z,{heading:drop.heading,speed:drop.speed})
+      const wp=skier.worldPosition()
+      skiCamAngle=Math.atan2(wp.x,wp.z)
+      skiCamY=wp.y
+      skiCamInit=true
+      current={radius:Math.hypot(wp.x,wp.z),angle:skiCamAngle,distance:Math.min(14,Math.max(1,goal.distance))}
+      goal={...current}
+      status.hidden=true
+      last=performance.now()
+      request()
+    }catch(err){
+      fail(err)
+    }finally{
+      spawning=false
+    }
+  }
+
+  async function setMode(nextMode,dropName){
+    mode=nextMode
+    updateModeUI()
+    if(mode==='ski'){
+      skier.setVisible(true)
+      const targetDist=goal.distance>5?2.2:Math.max(1,goal.distance)
+      distance(targetDist)
+      if(!skier.isActive()||dropName){
+        await dropSkier(dropName||activeLandmark)
+      }else{
+        const wp=skier.worldPosition()
+        skiCamAngle=Math.atan2(wp.x,wp.z)
+        skiCamY=wp.y
+        skiCamInit=true
+        last=performance.now()
+        request()
+      }
+    }else{
+      skier.setVisible(false)
+      skiTouches.clear()
+      keys.clear()
+      distance(Math.max(3,goal.distance))
+      request()
+    }
+  }
+
+  function updateHud(now){
+    if(now-hudLastUpdate<90)return
+    hudLastUpdate=now
+    const tel=skier.telemetry()
+    if(!tel)return
+    const kmh=Math.round(tel.speed*3.6)
+    const distM=Math.round(skier.distanceM())
+    const air=tel.airborne?' · AIR':''
+    const tuckTag=tel.tuck>.5?' · tuck':''
+    hud.textContent=`${kmh} km/h · ${tel.snowType}${tuckTag}${air} · ${distM} m`
+
+    if(tel.wipedOut){
+      if(!wipeoutShownAt)wipeoutShownAt=now
+      const reason=tel.wipeoutReason==='tree'?'Clipped a tree'
+        :tel.wipeoutReason==='binding'?'Bindings popped'
+        :tel.wipeoutReason==='impact'?'Hard slam'
+        :'Wipeout'
+      wipeoutEl.hidden=false
+      wipeoutEl.innerHTML=`<strong>${reason}</strong>Tap or press Space to stand up · R to restart`
+    }else{
+      wipeoutShownAt=0
+      wipeoutEl.hidden=true
+    }
+  }
+
   function draw(now){
     frame=0
     if(failed)return
-    const dt=Math.min(40,now-last)
+    const dtMs=last?Math.min(40,Math.max(1,now-last)):16.7
     last=now
+
+    if(mode==='ski'){
+      if(spawning)return
+      const input=readSkiInput()
+      skier.step(dtMs/1000,input)
+      const wp=skier.worldPosition()
+      const r=Math.hypot(wp.x,wp.z)
+      if(!skiCamInit){
+        skiCamAngle=Math.atan2(wp.x,wp.z)
+        skiCamY=wp.y
+        skiCamInit=true
+      }else{
+        if(r>.25){
+          const targetA=Math.atan2(wp.x,wp.z)
+          skiCamAngle+=wrapAngleDelta(targetA,skiCamAngle)*(-Math.expm1(-dtMs/120))
+        }
+        skiCamY+=(wp.y-skiCamY)*(-Math.expm1(-dtMs/60))
+      }
+      current.radius=r
+      current.angle=skiCamAngle
+      const dGap=goal.distance-current.distance
+      current.distance=Math.abs(dGap)<1e-4?goal.distance:current.distance+dGap*(-Math.expm1(-dtMs/75))
+
+      const streamRadius=current.distance*Math.max(.87,Math.min(2,.5*camera.aspect))
+      ready(wp.x,wp.z,streamRadius)
+      status.hidden=true
+
+      const offset=current.distance*Math.cos(TILT)
+      camera.position.set(
+        wp.x+offset*Math.sin(skiCamAngle),
+        skiCamY+current.distance*Math.sin(TILT),
+        wp.z+offset*Math.cos(skiCamAngle),
+      )
+      camera.lookAt(wp.x,skiCamY,wp.z)
+      trees(camera)
+      render(now)
+      updateHud(now)
+      request()
+      return
+    }
+
     const next={...current}
     let moving=false
     for(const k of ['radius','angle','distance']){
@@ -79,7 +286,7 @@ async function start(){
       if(Math.abs(gap)<1e-5)next[k]=goal[k]
       else {
         moving=true
-        next[k]+=gap*(-Math.expm1(-dt/75))
+        next[k]+=gap*(-Math.expm1(-dtMs/75))
       }
     }
     const {x,z}=coordinates(next)
@@ -105,7 +312,7 @@ async function start(){
   // Reuse the settled camera, tiles and tree batches between gestures.
   function idle(){
     idleFrame=requestAnimationFrame(now=>{
-      if(failed)return
+      if(failed||mode==='ski')return
       render(now)
       idleTimer=setTimeout(idle,33)
     })
@@ -122,19 +329,40 @@ async function start(){
   }
   new ResizeObserver(resize).observe(canvas)
   resize()
+
   for(const name of Object.keys(views)){
     const button=document.createElement('button')
     button.className='ld-chip'
     button.textContent=name
-    button.onclick=()=>select({...landmark(name,views),distance:goal.distance})
+    button.onclick=()=>{
+      if(mode==='ski')dropSkier(name)
+      else select({...landmark(name,views),distance:goal.distance})
+    }
     $('nav').append(button)
   }
-  $('#reset').onclick=()=>select(landmark('Chute',views))
+  modeBtn.onclick=()=>setMode(mode==='ski'?'explore':'ski')
+  $('#reset').onclick=()=>{
+    if(mode==='ski')dropSkier(activeLandmark)
+    else select(landmark('Chute',views))
+  }
   slider.oninput=()=>distance(slider.valueAsNumber)
+
   const params=new URLSearchParams(location.hash.slice(1))
   const radius=parseFloat(params.get('r')),angle=parseFloat(params.get('a')),d=parseFloat(params.get('d'))
-  select(radius>=0&&radius<=100000&&Number.isFinite(angle)&&d>=3&&d<=14?
-    {radius,angle:angle%(2*Math.PI),distance:d}:landmark('Chute',views))
+  const hasHashView=radius>=0&&radius<=100000&&Number.isFinite(angle)&&d>=1&&d<=14
+  const startInExplore=query.get('mode')==='explore'||(hasHashView&&query.get('mode')!=='ski')
+
+  if(startInExplore){
+    mode='explore'
+    select(hasHashView
+      ?{radius,angle:angle%(2*Math.PI),distance:d}
+      :landmark('Chute',views))
+    updateModeUI()
+  }else{
+    mode='ski'
+    select({...landmark('Course',views),distance:2.0})
+    await setMode('ski','Course')
+  }
 
   $('#copy').onclick=async()=>{
     const url=new URL(location.href)
@@ -151,11 +379,27 @@ async function start(){
     const [a,b]=pointers.values()
     return Math.max(1,Math.hypot(a.x-b.x,a.y-b.y))
   }
+  function screenSide(e){
+    const rect=canvas.getBoundingClientRect()
+    return (e.clientX-rect.left)<rect.width*.5?'left':'right'
+  }
   canvas.onpointerdown=e=>{
     canvas.setPointerCapture(e.pointerId)
+    if(mode==='ski'){
+      if(skier.isWipedOut()&&wipeoutShownAt&&performance.now()-wipeoutShownAt>400){
+        skier.standUp()
+        return
+      }
+      skiTouches.set(e.pointerId,screenSide(e))
+      return
+    }
     pointers.set(e.pointerId,e)
   }
   canvas.onpointermove=e=>{
+    if(mode==='ski'){
+      if(skiTouches.has(e.pointerId))skiTouches.set(e.pointerId,screenSide(e))
+      return
+    }
     const prev=pointers.get(e.pointerId)
     if(!prev)return
     const before=pointers.size===2?span():0
@@ -163,16 +407,42 @@ async function start(){
     if(before)distance(goal.distance*before/span())
     else if(pointers.size===1)move(e.x-prev.x,prev.y-e.y)
   }
-  canvas.onlostpointercapture=canvas.onpointercancel=canvas.onpointerup=e=>pointers.delete(e.pointerId)
+  const endPointer=e=>{
+    pointers.delete(e.pointerId)
+    skiTouches.delete(e.pointerId)
+  }
+  canvas.onlostpointercapture=canvas.onpointercancel=canvas.onpointerup=endPointer
+
   canvas.addEventListener('wheel',e=>{
     e.preventDefault()
     const scale=e.deltaMode===1?16:e.deltaMode===2?canvas.clientHeight:1
-    if(e.ctrlKey||e.metaKey)distance(goal.distance*Math.exp(e.deltaY*scale*.005))
+    if(mode==='ski'||e.ctrlKey||e.metaKey)distance(goal.distance*Math.exp(e.deltaY*scale*.005))
     else move(-e.deltaX*scale,e.deltaY*scale)
   },{passive:false})
-  canvas.onkeydown=e=>{
+
+  window.addEventListener('keydown',e=>{
+    if(mode==='ski'){
+      if(document.activeElement===slider&&(e.key==='ArrowLeft'||e.key==='ArrowRight'))return
+      if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Space'].includes(e.code)){
+        e.preventDefault()
+      }
+      if(e.code==='KeyR'&&!e.repeat){
+        dropSkier(activeLandmark)
+        return
+      }
+      if((e.code==='Space'||e.code==='ArrowUp'||e.code==='KeyW')&&!e.repeat){
+        if(skier.isWipedOut())skier.standUp()
+        else jumpQueued=true
+        return
+      }
+      keys.add(e.code)
+      return
+    }
+    if(document.activeElement!==canvas)return
     const delta={ArrowUp:[0,-60],ArrowDown:[0,60],ArrowLeft:[60,0],ArrowRight:[-60,0]}[e.key]
     if(delta){e.preventDefault();move(...delta)}
-  }
+  })
+  window.addEventListener('keyup',e=>{keys.delete(e.code)})
+  window.addEventListener('blur',()=>{keys.clear();skiTouches.clear()})
 }
 start().catch(fail)

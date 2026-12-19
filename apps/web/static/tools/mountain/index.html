@@ -10,10 +10,21 @@
     header, footer { padding:10px max(14px,env(safe-area-inset-left)); }
     header, .distance { display:flex; align-items:center; justify-content:space-between; gap:12px; }
     header { padding-top:max(10px,env(safe-area-inset-top)); }
-    main { position:relative; background:#1c2b42; }
-    canvas { position:absolute; width:100%; height:100%; touch-action:none; cursor:grab; }
+    .actions { display:flex; gap:6px; align-items:center; }
+    main { position:relative; background:#1c2b42; overflow:hidden; }
+    canvas { position:absolute; width:100%; height:100%; touch-action:none; cursor:grab; user-select:none; -webkit-user-select:none; }
+    canvas.skiing { cursor:pointer; }
     canvas:active { cursor:grabbing; }
-    output { position:absolute; top:50%; left:50%; transform:translate(-50%,-50%); background:#000; color:#fff; padding:10px 14px; pointer-events:none; text-align:center; }
+    canvas.skiing:active { cursor:pointer; }
+    output { position:absolute; top:50%; left:50%; transform:translate(-50%,-50%); background:#000; color:#fff; padding:10px 14px; pointer-events:none; text-align:center; z-index:4; }
+    #hud { position:absolute; top:12px; left:12px; background:rgba(12,18,28,.72); color:#fff; padding:6px 10px; font-variant-numeric:tabular-nums; letter-spacing:.01em; pointer-events:none; z-index:3; backdrop-filter:blur(4px); -webkit-backdrop-filter:blur(4px); }
+    #wipeout { position:absolute; top:38%; left:50%; transform:translate(-50%,-50%); background:rgba(12,18,28,.86); color:#fff; padding:12px 16px; text-align:center; pointer-events:none; z-index:3; backdrop-filter:blur(4px); -webkit-backdrop-filter:blur(4px); }
+    #wipeout strong { display:block; margin-bottom:4px; letter-spacing:.04em; text-transform:uppercase; font-size:.95em; }
+    .touch-hint { position:absolute; bottom:14px; padding:6px 10px; background:rgba(12,18,28,.45); color:#fff; font-size:12px; letter-spacing:.04em; text-transform:uppercase; pointer-events:none; opacity:0; transition:opacity .12s ease; z-index:3; }
+    .touch-hint.on { opacity:1; }
+    #hint-left { left:14px; }
+    #hint-right { right:14px; }
+    .ld-chip[aria-pressed="true"] { background:#fff; color:#000; border-color:#fff; }
     footer { padding-bottom:max(12px,env(safe-area-inset-bottom)); }
     nav { display:flex; gap:6px; overflow-x:auto; }
     .ld-chip { min-height:38px; flex:1; padding:6px 10px; white-space:nowrap; }
@@ -24,20 +35,31 @@
   </style>
 </head>
 <body>
-  <header><a href="/tools/">← Tools</a><span>Snow mountain</span><button id="copy" class="ld-chip" style="flex:none">Copy link</button></header>
+  <header>
+    <a href="/tools/">← Tools</a>
+    <span>Snow mountain</span>
+    <div class="actions">
+      <button id="mode" class="ld-chip" style="flex:none" aria-pressed="true">Ski</button>
+      <button id="copy" class="ld-chip" style="flex:none">Copy link</button>
+    </div>
+  </header>
   <main>
-    <canvas tabindex="0" aria-label="Mountain explorer. Use arrow keys to move along and around the mountain."></canvas>
+    <canvas tabindex="0" aria-label="Snow mountain. Hold left or right to carve downhill, both to tuck, Space to hop."></canvas>
+    <div id="hud" hidden></div>
+    <div id="wipeout" hidden></div>
+    <div id="hint-left" class="touch-hint">← Push left</div>
+    <div id="hint-right" class="touch-hint">Push right →</div>
     <output>Loading mountain…</output>
   </main>
   <footer>
     <nav aria-label="Landmarks"></nav>
     <div class="distance">
       <label for="distance">Distance</label>
-      <input type="range" id="distance" min="3" max="14" value="6.1" step=".1">
+      <input type="range" id="distance" min="0.8" max="14" value="2.0" step=".1">
       <span id="value"></span>
       <button class="ld-chip" style="flex:none" id="reset">Reset</button>
     </div>
-    <p class="ld-meta">Swipe up or scroll down to descend. Drag sideways to circle the summit. Pinch to set distance.</p>
+    <p id="help" class="ld-meta">Hold left/right side of screen (or ←/→) to carve, both to tuck, Space to hop, R to restart.</p>
   </footer>
   <script defer src="./bundle.js"></script>
 </body>

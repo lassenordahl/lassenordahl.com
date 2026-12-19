@@ -339,5 +339,5 @@ export async function build(r,scene,g,seed=178){
  const key=new T.DirectionalLight(0xfff3de,2.16)
  key.position.set(.9,.81,-.44)
  scene.add(new T.HemisphereLight(0xe0efff,0x9bb7d7,1.65),key,...assets.children.slice())
- return {surface,ground,trees,animate,landmarks}
+ return {surface,ground,trees,animate,landmarks,runs,links,ramps}
 }
