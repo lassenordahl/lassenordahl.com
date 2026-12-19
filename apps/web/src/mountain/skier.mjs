@@ -1066,6 +1066,7 @@ export function createMountainSkier({
     feel: () => feel,
     ski: () => skiId,
     rider,
+    skiArt, // per model: the painted meshes and material (the art is material.map.image)
     terrain: rideTerrain,
     snowfield,
     powder,

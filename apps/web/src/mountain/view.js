@@ -14,7 +14,8 @@ const canvas=$('canvas'),status=$('output'),hud=$('#hud'),wipeoutEl=$('#wipeout'
 const hintLeft=$('#hint-left'),hintRight=$('#hint-right'),modeBtn=$('#mode'),helpEl=$('#help')
 const trickEl=$('#trick'),skisEl=$('#skis')
 const TILT=55.7*Math.PI/180
-const SKI_DISTANCE=11
+// How far the camera sits while skiing. A phone is held closer and has no distance slider.
+const SKI_DISTANCE=typeof matchMedia==='function'&&matchMedia('(pointer:coarse)').matches?5.5:11
 
 function fail(error){
   console.error(error)
@@ -145,20 +146,21 @@ async function start(){
     const up=keys.has('ArrowUp')||keys.has('KeyW'),down=keys.has('ArrowDown')||keys.has('KeyS')
     let slide=down||keys.has('ShiftLeft')||keys.has('ShiftRight')?1:0
     let flip=down?1:up?-1:0
-    let touchLeft=false,touchRight=false
+    let touchLeft=false,touchRight=false,touchTuck=false
     for(const t of skiTouches.values()){
       if(t.side==='left')touchLeft=true
       else touchRight=true
       const dy=t.y-t.y0
       slide=Math.max(slide,Math.min(1,Math.max(0,(dy-14)/70)))
       if(Math.abs(dy)>34)flip=dy>0?1:-1
+      if(dy<-34)touchTuck=true // push the thumb up: tuck
     }
     const both=touchLeft&&touchRight
     screenLeft=screenLeft||(touchLeft&&!both)
     screenRight=screenRight||(touchRight&&!both)
     hintLeft.classList.toggle('on',mode==='ski'&&screenLeft)
     hintRight.classList.toggle('on',mode==='ski'&&screenRight)
-    return {steer:(screenLeft?1:0)-(screenRight?1:0),slide,tuck:up,crouch:keys.has('Space')||both,flip}
+    return {steer:(screenLeft?1:0)-(screenRight?1:0),slide,tuck:up||touchTuck,crouch:keys.has('Space')||both,flip}
   }
 
   function updateModeUI(){
@@ -371,6 +373,25 @@ async function start(){
     $('nav').append(button)
   }
   modeBtn.onclick=()=>setMode(mode==='ski'?'explore':'ski')
+
+  // Phone: the page chrome is hidden; Menu brings up the landmarks, and picking one puts it away.
+  const menuBtn=document.querySelector('#menu')
+  const setMenu=open=>{
+    document.body.classList.toggle('menu',open)
+    menuBtn.setAttribute('aria-expanded',open?'true':'false')
+    menuBtn.textContent=open?'Close':'Menu'
+  }
+  menuBtn.onclick=()=>setMenu(!document.body.classList.contains('menu'))
+  document.querySelector('footer nav').addEventListener('click',()=>setMenu(false))
+  if(matchMedia('(pointer:coarse)').matches){
+    const how=document.createElement('div')
+    how.id='howto'
+    how.innerHTML='<b>Hold a side</b> to carve<br><b>Drag down</b> to slide and check speed<br><b>Push up</b> to tuck<br><b>Both thumbs</b>, then let go, to pop<br>In the air: press a side to spin, drag to flip'
+    document.querySelector('main').append(how)
+    const gone=()=>how.remove()
+    setTimeout(gone,6000)
+    canvas.addEventListener('pointerdown',gone,{once:true})
+  }
   $('#reset').onclick=()=>{
     if(mode==='ski')dropSkier(activeLandmark)
     else select(landmark('Chute',views))

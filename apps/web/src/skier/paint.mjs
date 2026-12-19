@@ -131,30 +131,67 @@ export function paintedMaterial(hex, { seed = 1 } = {}) {
 const W = 1024, H = 320, BAND = 96;
 export const SKI_BANDS = { l: [0, BAND / H], r: [BAND / H, (2 * BAND) / H], base: [(2 * BAND) / H, (3 * BAND) / H], side: (3 * BAND + 16) / H };
 
+// Sign-painter's lettering along the ski: laid down a few times slightly off register, so the
+// edges wobble like a loaded brush, then dragged through with a few dry strokes of the ground colour.
+// `mirror` flips the word across the ski, for the band whose mesh maps it the other way up.
+function letter(ctx, rnd, text, x, y, size, color, { italic = true, weight = 900, spacing = 0, mirror = false, alpha = 1, dry = null, outline = false } = {}) {
+  ctx.save();
+  ctx.translate(x, y);
+  if (mirror) ctx.scale(1, -1);
+  ctx.font = `${italic ? "italic " : ""}${weight} ${size}px "Helvetica Neue", Helvetica, Arial, sans-serif`;
+  if ("letterSpacing" in ctx) ctx.letterSpacing = `${spacing}px`;
+  ctx.textBaseline = "middle";
+  ctx.lineJoin = "round";
+  for (let i = 0; i < 4; i++) {
+    ctx.globalAlpha = alpha * (i ? 0.45 : 1);
+    const dx = i ? (rnd() - 0.5) * size * 0.05 : 0, dy = i ? (rnd() - 0.5) * size * 0.05 : 0;
+    if (outline) { ctx.strokeStyle = color; ctx.lineWidth = Math.max(2, size * 0.07); ctx.strokeText(text, dx, dy); }
+    else { ctx.fillStyle = color; ctx.fillText(text, dx, dy); }
+  }
+  const w = ctx.measureText(text).width;
+  ctx.restore();
+  if (dry) for (let i = 0; i < Math.round(w / 26); i++) {
+    const sx = x + rnd() * w, sy = y + (rnd() - 0.5) * size * 0.8;
+    stroke(ctx, rnd, sx, sy, sx + 10 + rnd() * 22, sy + (rnd() - 0.5) * 4, 1.2 + rnd() * 1.6, dry, 0.35);
+  }
+  return w;
+}
+// The same lettering on both skis of the pair; the two top-sheet bands are mirror images across the ski.
+function onBoth(draw) {
+  draw(BAND / 2, false);
+  draw(BAND + BAND / 2, FLIP_SECOND);
+}
+const FLIP_SECOND = false;
+
 const ART = {
-  // White race ski: black tip and tail cut on the diagonal, a black slash through the forebody, red and yellow pinstripes.
+  // HEAD Worldcup Rebels: white top sheet, black tail and shovel, the HEAD wordmark big in black down
+  // the forebody, WORLDCUP REBELS small behind the binding, a neon-yellow hairline and a red flash.
   race(ctx, rnd) {
     const P = 2 * BAND;
-    wash(ctx, rnd, rect(0, 0, W, P), [0, 0, W, P], 0xf3f2ec, { size: 12, vary: 0.05 });
+    wash(ctx, rnd, rect(0, 0, W, P), [0, 0, W, P], 0xf4f3ee, { size: 12, vary: 0.05 });
     for (const top of [0, BAND]) {
       const y0 = top, y1 = top + BAND;
-      wash(ctx, rnd, poly([[W * 0.8, y0], [W, y0], [W, y1], [W * 0.74, y1]]), [W * 0.74, y0, W * 0.26, BAND], 0x14161b, { size: 9, vary: 0.2 });
-      wash(ctx, rnd, poly([[0, y0], [W * 0.13, y0], [W * 0.09, y1], [0, y1]]), [0, y0, W * 0.13, BAND], 0x14161b, { size: 9, vary: 0.2 });
-      wash(ctx, rnd, poly([[W * 0.6, y0], [W * 0.66, y0], [W * 0.58, y1], [W * 0.52, y1]]), [W * 0.52, y0, W * 0.14, BAND], 0x14161b, { size: 8, vary: 0.2 });
-      wash(ctx, rnd, poly([[W * 0.675, y0], [W * 0.695, y0], [W * 0.615, y1], [W * 0.595, y1]]), [W * 0.59, y0, W * 0.11, BAND], 0xe3262d, { size: 5, vary: 0.12 });
-      // Pinstripes down the inside edge, and a row of dashes by the binding.
-      const inner = top === 0 ? y1 - 30 : y0 + 30;
-      stroke(ctx, rnd, W * 0.14, inner, W * 0.5, inner, 5, "#e3262d", 0.95);
-      stroke(ctx, rnd, W * 0.14, inner + (top === 0 ? -9 : 9), W * 0.42, inner + (top === 0 ? -9 : 9), 3, "#f4c20d", 0.95);
-      for (let i = 0; i < 7; i++) stroke(ctx, rnd, W * (0.3 + i * 0.022), y0 + BAND * 0.5 - 7, W * (0.3 + i * 0.022) + 8, y0 + BAND * 0.5 + 7, 4, "#14161b", 0.85);
+      wash(ctx, rnd, poly([[W * 0.86, y0], [W, y0], [W, y1], [W * 0.82, y1]]), [W * 0.82, y0, W * 0.18, BAND], 0x121317, { size: 9, vary: 0.2 });
+      wash(ctx, rnd, poly([[0, y0], [W * 0.2, y0], [W * 0.16, y1], [0, y1]]), [0, y0, W * 0.2, BAND], 0x121317, { size: 9, vary: 0.2 });
+      wash(ctx, rnd, poly([[W * 0.835, y0], [W * 0.85, y0], [W * 0.81, y1], [W * 0.795, y1]]), [W * 0.79, y0, W * 0.07, BAND], 0xd7f205, { size: 5, vary: 0.08 });
+      wash(ctx, rnd, poly([[W * 0.21, y0], [W * 0.222, y0], [W * 0.182, y1], [W * 0.17, y1]]), [W * 0.17, y0, W * 0.06, BAND], 0xe3262d, { size: 5, vary: 0.1 });
+      const edge = top === 0 ? y1 - 9 : y0 + 9;
+      stroke(ctx, rnd, W * 0.22, edge, W * 0.8, edge, 3, "#d7f205", 0.95);
     }
-    // Base: black, white bars on the diagonal, one red.
+    onBoth((y, mirror) => {
+      letter(ctx, rnd, "HEAD", W * 0.555, y + 2, 82, "#121317", { spacing: 4, mirror, dry: "#f4f3ee" });
+      letter(ctx, rnd, "WORLDCUP REBELS", W * 0.24, y - 14, 21, "#121317", { spacing: 2, mirror });
+      letter(ctx, rnd, "e-GS RD", W * 0.24, y + 16, 19, "#e3262d", { spacing: 2, mirror });
+      letter(ctx, rnd, "HEAD", W * 0.03, y, 34, "#f4f3ee", { spacing: 2, mirror });
+      letter(ctx, rnd, "REBELS", W * 0.885, y, 26, "#d7f205", { spacing: 1, mirror });
+    });
+    // Base: black, the wordmark in white the length of the ski, a yellow bar.
     const b0 = 2 * BAND;
     wash(ctx, rnd, rect(0, b0, W, BAND), [0, b0, W, BAND], 0x121317, { size: 12, vary: 0.25 });
-    [0.18, 0.26, 0.34, 0.62, 0.7].forEach((u, i) => {
-      wash(ctx, rnd, poly([[W * u, b0], [W * (u + 0.045), b0], [W * (u + 0.1), b0 + BAND], [W * (u + 0.055), b0 + BAND]]), [W * u, b0, W * 0.1, BAND], i === 3 ? 0xe3262d : 0xf3f2ec, { size: 7, vary: 0.1 });
-    });
-    return 0xe3262d;
+    letter(ctx, rnd, "HEAD", W * 0.3, b0 + BAND / 2 + 3, 92, "#f4f3ee", { spacing: 10, dry: "#121317", mirror: true });
+    letter(ctx, rnd, "WORLDCUP REBELS", W * 0.68, b0 + BAND / 2, 24, "#d7f205", { spacing: 2, mirror: true });
+    wash(ctx, rnd, poly([[W * 0.2, b0], [W * 0.235, b0], [W * 0.275, b0 + BAND], [W * 0.24, b0 + BAND]]), [W * 0.2, b0, W * 0.08, BAND], 0xd7f205, { size: 7, vary: 0.1 });
+    return 0x121317;
   },
 
   // Dark all-mountain ski: charcoal brushed on the diagonal, a red tip burning to orange, a grey ridge line, red tail.
@@ -178,12 +215,19 @@ const ART = {
       }
       stroke(ctx, rnd, W * 0.1, top === 0 ? y1 - 14 : y0 + 14, W * 0.78, top === 0 ? y1 - 14 : y0 + 14, 2.5, "#ee7a1e", 0.9);
     }
+    // ENFORCER in outline down the forebody, the 94 solid beside it, NORDICA at the tail.
+    onBoth((y, mirror) => {
+      letter(ctx, rnd, "ENFORCER", W * 0.4, y, 60, "#e9e6df", { spacing: 5, mirror, outline: true });
+      letter(ctx, rnd, "94", W * 0.715, y, 60, "#ee7a1e", { mirror, dry: "#1d2026" });
+      letter(ctx, rnd, "NORDICA", W * 0.1, y - 4, 30, "#e9e6df", { spacing: 3, mirror, italic: false });
+      letter(ctx, rnd, "ALL MOUNTAIN", W * 0.105, y + 24, 13, "#9aa0aa", { spacing: 3, mirror, italic: false, weight: 700 });
+    });
+    // Base: red, NORDICA in white the length of the ski, a black N block at the tip end.
     const b0 = 2 * BAND;
     wash(ctx, rnd, rect(0, b0, W, BAND), [0, b0, W, BAND], 0xd3302a, { size: 12, vary: 0.12 });
-    for (let i = 0; i < 6; i++) {
-      const u = W * (0.14 + i * 0.13);
-      wash(ctx, rnd, poly([[u, b0], [u + 34, b0], [u + 82, b0 + BAND / 2], [u + 34, b0 + BAND], [u, b0 + BAND], [u + 48, b0 + BAND / 2]]), [u, b0, 84, BAND], 0x16181d, { size: 7, vary: 0.25 });
-    }
+    wash(ctx, rnd, rect(W * 0.8, b0, W * 0.2, BAND), [W * 0.8, b0, W * 0.2, BAND], 0x16181d, { size: 9, vary: 0.25 });
+    letter(ctx, rnd, "NORDICA", W * 0.16, b0 + BAND / 2 + 3, 84, "#f4f1ea", { spacing: 14, italic: false, dry: "#d3302a", mirror: true });
+    letter(ctx, rnd, "ENFORCER 94", W * 0.825, b0 + BAND / 2, 24, "#ee7a1e", { spacing: 2, mirror: true });
     return 0x1d2026;
   },
 
@@ -239,7 +283,14 @@ const ART = {
         py = ny;
       }
     }
-    // Base: cream, with waves in the picture's colours.
+    // ATOMIC at the tips, BENT 110 by the binding, in cream.
+    onBoth((y, mirror) => {
+      letter(ctx, rnd, "ATOMIC", W * 0.865, y, 30, "#1a2148", { spacing: 3, mirror, weight: 900 });
+      letter(ctx, rnd, "BENT", W * 0.33, y - 12, 34, "#fbf3dc", { spacing: 3, mirror });
+      letter(ctx, rnd, "110", W * 0.435, y - 12, 34, "#f5cf5a", { spacing: 1, mirror });
+      letter(ctx, rnd, "CHETLER", W * 0.335, y + 20, 15, "#fbf3dc", { spacing: 5, mirror, italic: false, weight: 700 });
+    });
+    // Base: cream, with waves in the picture's colours and the wordmark over them.
     const b0 = 2 * BAND;
     wash(ctx, rnd, rect(0, b0, W, BAND), [0, b0, W, BAND], 0xf2ead8, { size: 12, vary: 0.06 });
     [[0x1f3f7a, 0.3, 15], [0x57b7b0, 0.5, 12], [0xf5cf5a, 0.68, 9], [0xf08fa0, 0.82, 6]].forEach(([c, at, w], k) => {
@@ -251,6 +302,8 @@ const ART = {
         py = ny;
       }
     });
+    letter(ctx, rnd, "ATOMIC", W * 0.3, b0 + BAND / 2 + 3, 80, "#1a2148", { spacing: 12, dry: "#f2ead8", mirror: true });
+    letter(ctx, rnd, "BENT 110", W * 0.76, b0 + BAND / 2, 26, "#e8743a", { spacing: 3, mirror: true });
     return 0xf2ead8;
   },
 };

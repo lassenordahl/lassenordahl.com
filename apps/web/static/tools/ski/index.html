@@ -2,7 +2,11 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="theme-color" content="#1c2b42">
   <title>Ski · Tools</title>
   <link rel="stylesheet" href="/tools/_ld/ld.css">
   <style>
@@ -58,6 +62,27 @@
     input { flex:1; min-width:60px; height:32px; accent-color:white; }
     p { margin:0; line-height:1.6; }
     @media (max-width:480px) { .ld-chip { padding:5px 7px; } }
+    #menu { display:none; }
+    #howto { position:absolute; left:50%; bottom:22%; transform:translateX(-50%); z-index:4; background:rgba(12,18,28,.8); color:#fff; padding:12px 16px; font-size:12px; line-height:1.7; pointer-events:none; white-space:nowrap; max-width:92vw; }
+    /* A phone: the mountain is the whole screen. Everything else is behind Menu. */
+    @media (pointer:coarse) {
+      html, body { position:fixed; inset:0; overflow:hidden; overscroll-behavior:none; -webkit-touch-callout:none; -webkit-user-select:none; user-select:none; background:#1c2b42; }
+      body { display:block; height:auto; }
+      main { position:absolute; inset:0; }
+      header { display:none; }
+      footer { display:none; position:absolute; left:0; right:0; bottom:0; z-index:6; background:rgba(12,18,28,.92); color:#fff; padding-top:12px; backdrop-filter:blur(6px); -webkit-backdrop-filter:blur(6px); }
+      body.menu footer { display:block; }
+      footer .distance, footer #help { display:none; }
+      footer .ld-chip { background:transparent; color:#fff; }
+      #menu { display:block; position:absolute; left:max(12px,env(safe-area-inset-left)); top:calc(max(12px,env(safe-area-inset-top)) + 38px); z-index:6; min-height:30px; padding:3px 10px; font-size:11px; background:rgba(12,18,28,.72); color:#fff; flex:none; }
+      #hud { left:max(12px,env(safe-area-inset-left)); top:max(12px,env(safe-area-inset-top)); }
+      #skis { width:auto; right:max(12px,env(safe-area-inset-right)); top:calc(max(12px,env(safe-area-inset-top)) + 38px); }
+      body > button.ld-chip { display:none; } /* the save badge: nothing to unlock from a phone, and it sits under a thumb */
+      #skis .ski-card { display:none; }
+      .ski-chips .ld-chip { flex:none; padding:3px 8px; min-height:30px; }
+      .touch-hint { bottom:calc(max(14px,env(safe-area-inset-bottom)) + 6px); }
+      #wipeout .ld-chip { min-height:44px; padding:8px 14px; }
+    }
   </style>
 </head>
 <body>
@@ -73,6 +98,7 @@
   <main>
     <canvas tabindex="0" aria-label="Snow mountain. Hold left or right to carve, drag down to slide, hold both then let go to jump."></canvas>
     <div id="hud" hidden></div>
+    <button id="menu" class="ld-chip" aria-expanded="false">Menu</button>
     <div id="trick" hidden></div>
     <div id="skis" hidden></div>
     <div id="wipeout" hidden></div>
