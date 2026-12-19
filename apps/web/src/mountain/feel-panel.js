@@ -10,7 +10,9 @@
 import { FEEL, FEEL_GROUPS, feelDefaults } from '../skier/ride/feel.mjs'
 import { SKIS, SKI_IDS, DEFAULT_SKI } from '../skier/ride/skis.mjs'
 
-const STORE = 'ski-feel-v1'
+// v2: the skier went back to 1x and every speed was re-paced, so numbers moved under v1 no longer mean the same.
+const STORE = 'ski-feel-v2'
+const VERSION = 2
 const el = (tag, props = {}, ...kids) => {
   const node = Object.assign(document.createElement(tag), props)
   node.append(...kids)
@@ -36,7 +38,7 @@ export function mountFeel({ panel, picker, toggle, skier }) {
     skier.setSki(ski)
   }
   function persist() {
-    const value = { v: 1, feel: { ...changed }, ski, savedAt: Date.now() }
+    const value = { v: VERSION, feel: { ...changed }, ski, savedAt: Date.now() }
     try { localStorage.setItem(STORE, JSON.stringify(value)) } catch {}
     clearTimeout(saveTimer)
     saveTimer = setTimeout(() => {
@@ -143,7 +145,7 @@ export function mountFeel({ panel, picker, toggle, skier }) {
   // What was saved from another browser wins if it is newer.
   if (remote) {
     remote.get().then(value => {
-      if (!value || !(value.savedAt > (saved.savedAt || 0))) return
+      if (!value || value.v !== VERSION || !(value.savedAt > (saved.savedAt || 0))) return
       for (const k of Object.keys(changed)) delete changed[k]
       for (const [k, v] of Object.entries(value.feel || {})) if (FEEL[k] && Number.isFinite(v)) changed[k] = v
       if (SKIS[value.ski]) ski = value.ski

@@ -144,6 +144,9 @@ export function createRider({ terrain, feel = feelDefaults(), ski = SKIS[DEFAULT
     s.grounded = false;
     s.airTime = 0;
     s.spinRate = s.yawRate * F.spinCarry;
+    s.armSpin = s.armFlip = false;
+    s.tricked = false;
+    s.floaty = s.v[1] > 0.8;
     s.pitch = Math.asin(clamp(f[1], -1, 1));
     s.pitchRate = 0;
     s.spinTotal = 0;
@@ -183,6 +186,7 @@ export function createRider({ terrain, feel = feelDefaults(), ski = SKIS[DEFAULT
         s.v = [vt[0] + n[0] * pop, vt[1] + n[1] * pop, vt[2] + n[2] * pop];
         events.push({ type: "pop", power });
         beginAir(f);
+        s.armSpin = s.armFlip = s.floaty = true; // a jump you meant: what you are holding counts
         return;
       }
     }
@@ -198,7 +202,9 @@ export function createRider({ terrain, feel = feelDefaults(), ski = SKIS[DEFAULT
     const softness = clamp(s.sink / 0.35, 0, 1);
     const wCarve = -Math.sign(s.edge) * engage * Math.max(0, vf) / radius;
     const wPivot = -s.steer * control * F.pivotRate * K.ride.pivot * (1 - 0.45 * softness * (1 - 0.6 * K.ride.float))
-      / (1 + (speed / F.pivotFade) ** 2);
+      / (1 + (speed / F.pivotFade) ** 2)
+      // Slow skis are not twisted round to point up the hill: only a carve with speed behind it climbs.
+      * (1 - smooth(0.02, 0.22, f[1]) * (1 - smooth(4, 8, speed)));
     const idle = (1 - Math.abs(s.steer)) * (1 - s.slide);
     let wAlign = speed > 0.5 ? beta * F.alignRate * idle * smooth(0.5, 3, speed) : 0;
     // Just landed close to straight: pulled into line.
@@ -206,7 +212,7 @@ export function createRider({ terrain, feel = feelDefaults(), ski = SKIS[DEFAULT
     let wFall = 0;
     const slope = Math.hypot(n[0], n[2]);
     // Nearly stopped and not pointed uphill: let the skis swing down the fall line.
-    if (speed < 1.2 && slope > 0.03 && idle > 0.5 && (f[1] <= 0.03 || s.stallT > 0.7)) {
+    if (speed < 1.2 && slope > 0.03 && ((idle > 0.5 && f[1] <= 0.03) || s.stallT > 0.7)) {
       wFall = wrap(Math.atan2(n[0], n[2]) - s.yaw) * F.fallLineSeek * (1 - speed / 1.2) * Math.min(1, slope * 4);
     }
     const side = Math.abs(s.steer) > 0.1 ? Math.sign(s.steer) : s.turnSign;
@@ -222,6 +228,12 @@ export function createRider({ terrain, feel = feelDefaults(), ski = SKIS[DEFAULT
     // --- forces, as accelerations in the snow plane ---
     const g = F.gravity;
     const gt = [g * n[1] * n[0], -g + g * n[1] * n[1], g * n[1] * n[2]];
+    // Going up, the hill takes back less than it gave: momentum carries over rollers.
+    {
+      const dir = speed > 0.5 ? [vt[0] / speed, vt[1] / speed, vt[2] / speed] : f;
+      const up = gt[0] * dir[0] + gt[1] * dir[1] + gt[2] * dir[2];
+      if (up < 0) for (let i = 0; i < 3; i++) gt[i] -= dir[i] * up * (1 - F.climbEase);
+    }
     const a = [gt[0], gt[1], gt[2]];
     const load = clamp(s.load, 0.25, 1.6);
 
@@ -244,6 +256,12 @@ export function createRider({ terrain, feel = feelDefaults(), ski = SKIS[DEFAULT
       d = unit([lerp(lv[0], l[0], rub), lerp(lv[1], l[1], rub), lerp(lv[2], l[2], rub)]);
     }
     a[0] += d[0] * aL; a[1] += d[1] * aL; a[2] += d[2] * aL;
+
+    // A clean carve drives the skis forward out of the turn, as a pumped arc does.
+    if (F.carveDrive > 0 && speed > 2) {
+      const drive = F.carveDrive * Math.abs(s.edge) * engage * (1 - rub) * clamp(load, 0, 1.6);
+      a[0] += f[0] * drive; a[1] += f[1] * drive; a[2] += f[2] * drive;
+    }
 
     // Along: air, and ploughing through soft snow.
     const drag = lerp(F.dragUpright, F.dragTuck, s.tuck) * speed + F.powderDrag * s.sink;
@@ -290,10 +308,10 @@ export function createRider({ terrain, feel = feelDefaults(), ski = SKIS[DEFAULT
     } else s.spinOutT = 0;
 
     // --- follow the snow, or leave it ---
-    const look = 0.05;
-    const ax = x + vt[0] * look, az = z + vt[2] * look;
-    const ballistic = s.p[1] + vt[1] * look - 0.5 * g * F.stick * look * look;
-    if (sp > 1.5 && footprint(ax, az, s.yaw) < ballistic - 0.012) {
+    // The skis leave only when the ground falls away faster than they can be pressed after it,
+    // and stays away: legs soak up a ripple or a small roll, so only a real drop or a lip is air.
+    const gap = (look) => s.p[1] + vt[1] * look - 0.5 * g * F.stick * look * look - footprint(x + vt[0] * look, z + vt[2] * look, s.yaw);
+    if (sp > 1.5 && gap(0.05) > 0.012 && gap(0.2) > F.absorb && gap(0.12) > F.absorb * 0.5) {
       s.v = vt;
       beginAir(f);
       return;
@@ -321,9 +339,28 @@ export function createRider({ terrain, feel = feelDefaults(), ski = SKIS[DEFAULT
 
   function air(input, h) {
     s.airTime += h;
-    s.crouchTime = 0;
-    const steering = Math.abs(input.steer || 0) > 0.1;
-    const flipping = Math.abs(input.flip || 0) > 0.1;
+    // A pop let go a moment late, just past the lip, still counts.
+    if (s.crouchTime > 0 && s.airTime < 0.18) {
+      if (input.crouch) s.crouchTime += h;
+      else {
+        const power = 0.4 + 0.6 * Math.min(1, s.crouchTime / F.popCharge);
+        if (s.crouchTime > 0.05) {
+          s.v[1] += F.popSpeed * K.ride.pop * power;
+          events.push({ type: "pop", power, late: true });
+          s.armSpin = s.armFlip = s.floaty = true;
+        }
+        s.crouchTime = 0;
+      }
+    } else s.crouchTime = 0;
+    // Tricks are on purpose: a turn or a tuck held through an unplanned bit of air does nothing.
+    // Letting go and pressing again in the air, or popping off the lip, is what spins and flips.
+    // Only in air worth the name: a launch, or a fall that has gone on a while.
+    const real = s.floaty || s.airTime > 0.6;
+    if (real && Math.abs(input.steer || 0) < 0.1) s.armSpin = true;
+    if (real && Math.abs(input.flip || 0) < 0.1) s.armFlip = true;
+    const steering = s.armSpin && Math.abs(input.steer || 0) > 0.1;
+    const flipping = s.armFlip && Math.abs(input.flip || 0) > 0.1;
+    if (steering || flipping) s.tricked = true;
     const quick = 1 + 0.35 * s.tuck;
     const vh = Math.hypot(s.v[0], s.v[2]);
 
@@ -332,7 +369,8 @@ export function createRider({ terrain, feel = feelDefaults(), ski = SKIS[DEFAULT
       let e = wrap(Math.atan2(s.v[0], s.v[2]) - s.yaw);
       if (K.ride.switchOk && Math.abs(e) > Math.PI / 2) e = wrap(e + Math.PI);
       // Close to straight: pulled into line. Otherwise the spin keeps going.
-      if (vh > 1 && Math.abs(e) < F.assistDeg * DEG) s.spinRate = toward(s.spinRate, e * F.assistRate, h, 0.08);
+      // With no trick thrown the skis simply follow the flight.
+      if (vh > 1 && Math.abs(e) < (s.tricked ? F.assistDeg : 80) * DEG) s.spinRate = toward(s.spinRate, e * F.assistRate, h, 0.08);
       else s.spinRate = toward(s.spinRate, 0, h, F.spinStop);
     }
 
@@ -349,7 +387,8 @@ export function createRider({ terrain, feel = feelDefaults(), ski = SKIS[DEFAULT
     s.spinTotal += s.spinRate * h;
     s.flipTotal += s.pitchRate * h;
 
-    s.v[1] -= F.airGravity * h;
+    // A jump you launched (popped, or thrown upward by a lip) floats; rolling off a drop just falls.
+    s.v[1] -= (s.floaty ? F.airGravity : F.dropGravity) * h;
     const k = 1 - F.airDrag * h;
     s.v[0] *= k; s.v[2] *= k;
     s.p = [s.p[0] + s.v[0] * h, s.p[1] + s.v[1] * h, s.p[2] + s.v[2] * h];
@@ -368,7 +407,8 @@ export function createRider({ terrain, feel = feelDefaults(), ski = SKIS[DEFAULT
     const snow = terrain.snow(x, z);
     const vn = dot(s.v, n);
     if (vn > 0.4) { s.p[1] = hs; return; } // still rising off the lip
-    const impact = Math.max(0, -vn);
+    // The heavy pull that brings a rolled-off drop back to the snow is not how hard it lands.
+    const impact = Math.max(0, -vn) * (s.floaty ? 1 : Math.sqrt(F.airGravity / F.dropGravity));
     const vt = [s.v[0] - n[0] * vn, s.v[1] - n[1] * vn, s.v[2] - n[2] * vn];
     const sp = len(vt);
     const total = len(s.v);

@@ -108,7 +108,7 @@ export function glide(o = {}) {
 export function jump({ pop = false, ...o } = {}) {
   const { log, s } = run(kicker(22), {
     seconds: 30, ...o,
-    input: (t, st) => ({ crouch: pop && st.grounded && st.p[2] > 44 && st.p[2] < 49.8 }),
+    input: (t, st) => ({ crouch: pop && st.grounded && st.p[2] > 38 && st.p[2] < 49.8 }),
     until: (st, lg) => lg.events.some((e) => e.type === "land" || e.type === "crash"),
   });
   const takeoff = log.events.find((e) => e.type === "takeoff");
@@ -135,7 +135,7 @@ export function landing({ yawDeg = 0, pitchDeg = 0, ...o } = {}) {
     // Turn the skier in mid-air by hand, with the pull toward straight switched off.
     input: (t, st) => {
       if (!st.grounded && st.airTime > 0.4 && !set) { set = true; st.yaw += yawDeg * DEG; st.pitch += pitchDeg * DEG; }
-      if (set) { st.spinRate = 0; st.pitchRate = 0; }
+      if (set) { st.spinRate = 0; st.pitchRate = 0; st.tricked = true; }
       return {};
     },
     feel: { assistDeg: 0, ...o.feel },
@@ -150,7 +150,8 @@ export function landing({ yawDeg = 0, pitchDeg = 0, ...o } = {}) {
 export function spin({ hold = 1, flip = 0, ...o } = {}) {
   const { log } = run(kicker(22), {
     seconds: 30, ...o,
-    input: (t, st) => (!st.grounded && st.airTime < hold ? { steer: flip ? 0 : 1, flip, tuck: true } : {}),
+    // Pressed once in the air: a trick has to be asked for there (or popped into).
+    input: (t, st) => (!st.grounded && st.airTime > 0.05 && st.airTime < hold + 0.05 ? { steer: flip ? 0 : 1, flip, tuck: true } : {}),
     until: (st, lg) => lg.events.some((e) => e.type === "land" || e.type === "crash"),
   });
   const crash = log.events.find((e) => e.type === "crash");

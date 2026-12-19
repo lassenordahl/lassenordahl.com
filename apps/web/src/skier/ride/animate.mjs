@@ -50,6 +50,22 @@ const WIDTH = [0.2, 0.42];
 const LEAD = 0.32;
 const LEG = LENGTHS.thigh + LENGTHS.shin;
 const UPPER = ["pelvis", "lhip", "rhip", "neck", "head", "lshoulder", "rshoulder", "lelbow", "relbow", "lwrist", "rwrist"];
+const TRUNK = ["neck", "head", "lshoulder", "rshoulder", "lelbow", "relbow", "lwrist", "rwrist"];
+// Posture. The library's poses are racers folded over their skis, and the stance frame is square to the
+// slope, so on a pitch the skier would dive downhill. These stand them up.
+const STAND = 0.62; // share of the slope's pitch the body leans back out of, toward upright (0 square to the snow, 1 plumb)
+const LEAN_MAX = [0.42, 1.15]; // most the trunk may lean forward of that, radians: skiing, and in a full tuck
+const HEAD_UP = 0.85; // how far the head is brought level, whatever the trunk is doing
+
+/** Turn the named joints about the left-right axis through `pivot` by `angle` (positive tips the top forward). */
+function pitchAbout(J, names, pivot, angle) {
+  const c = Math.cos(angle), s = Math.sin(angle);
+  for (const k of names) {
+    const y = J[k].y - pivot.y, z = J[k].z - pivot.z;
+    J[k].y = pivot.y + y * c - z * s;
+    J[k].z = pivot.z + y * s + z * c;
+  }
+}
 
 export function createAnimator(library) {
   const P = library.poses;
@@ -112,8 +128,9 @@ export function createAnimator(library) {
    * frame; `drop` how far the upper body was lowered to keep the legs in reach.
    * footLift(side) -> metres the snow under that foot sits above the stance
    * plane (so each foot can find its own ground); omit in the air.
+   * up: straight up, in the stance frame ([x, y, z]); the body stands toward it.
    */
-  function update(s, style, dt, footLift) {
+  function update(s, style, dt, footLift, up = [0, 1, 0]) {
     // Turn bookkeeping: a new turn picks the next variants; coming off an edge fires a release.
     const turning = Math.abs(s.edge) > 0.12;
     if (turning && !wasTurning) turn++;
@@ -145,14 +162,33 @@ export function createAnimator(library) {
     J.lankle.set(width / 2, lift / 2, lead / 2);
     J.rankle.set(-width / 2, -lift / 2, -lead / 2);
     if (s.grounded && footLift) {
-      J.lankle.y += clamp(footLift("l", J.lankle), -0.3, 0.3);
-      J.rankle.y += clamp(footLift("r", J.rankle), -0.3, 0.3);
+      J.lankle.y += clamp(footLift("l", J.lankle), -0.45, 0.5);
+      J.rankle.y += clamp(footLift("r", J.rankle), -0.45, 0.5);
     }
 
     // --- body: sat down by load, back by a bad landing, then lowered until both legs reach ---
     const squat = s.grounded ? clamp((s.load - 1) * 0.1, -0.03, 0.22) : 0;
     const back = -0.16 * s.backseat;
     for (const k of UPPER) { J[k].y -= squat; J[k].z += back; }
+
+    // --- posture: stand up out of the slope, unfold the trunk, level the head ---
+    if (s.grounded) {
+      const pitch = Math.atan2(up[2], up[1]); // negative pointing downhill
+      pitchAbout(J, UPPER, { y: 0, z: 0 }, clamp(STAND * pitch, -0.5, 0.5));
+    }
+    const spine = J.neck.clone().sub(J.pelvis);
+    const lean = Math.atan2(spine.z, spine.y);
+    const most = LEAN_MAX[0] + (LEAN_MAX[1] - LEAN_MAX[0]) * clamp(Math.max(s.tuck, s.grounded ? 0 : 0.5), 0, 1);
+    if (lean > most) pitchAbout(J, TRUNK, J.pelvis, -(lean - most) * 0.85);
+    {
+      const head = J.head.clone().sub(J.neck), len = head.length();
+      // Level, and a little ahead of plumb: looking down the hill.
+      head.normalize().multiplyScalar(1 - HEAD_UP);
+      head.x += HEAD_UP * up[0];
+      head.y += HEAD_UP * up[1];
+      head.z += HEAD_UP * (up[2] + 0.12);
+      J.head.copy(J.neck).addScaledVector(head.normalize(), len);
+    }
     let drop = 0;
     for (const side of ["l", "r"]) {
       const d = J[side + "hip"].distanceTo(J[side + "ankle"]);

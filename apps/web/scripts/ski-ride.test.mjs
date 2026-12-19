@@ -6,7 +6,8 @@ import assert from "node:assert/strict";
 import { FEEL, feelDefaults } from "../src/skier/ride/feel.mjs";
 import { SKIS, SKI_IDS } from "../src/skier/ride/skis.mjs";
 import { PRESETS } from "../src/skier/ski/presets.mjs";
-import { carve, check, climb, cruise, glide, jump, landing, plane, powderPlane, profile, run, spin } from "../src/skier/ride/strips.mjs";
+import { carve, check, climb, cruise, glide, jump, kicker, landing, plane, powderPlane, profile, run, spin } from "../src/skier/ride/strips.mjs";
+const DEG = Math.PI / 180;
 
 test("ride: every feel number sits inside its own range", () => {
   for (const [k, d] of Object.entries(FEEL)) {
@@ -27,7 +28,7 @@ test("ride: each ski points at a real shape and carries a full card", () => {
 test("ride: speed settles, a tuck is faster, and steeper is faster", () => {
   const a = cruise(22), b = cruise(22, { seconds: 80 });
   assert.ok(Math.abs(a - b) < 0.2, `settled: ${a} vs ${b}`);
-  assert.ok(a > 8 && a < 14, `22° cruise ${a}`);
+  assert.ok(a > 16 && a < 24, `22° cruise ${a}`);
   assert.ok(cruise(22, { tuck: true }) > a * 1.2);
   assert.ok(cruise(32) > a && cruise(12) < a);
 });
@@ -122,4 +123,15 @@ test("ride: deterministic, and cheap", () => {
   run(plane(20), { seconds: 60 });
   assert.ok(performance.now() - t0 < 400, "a minute of riding in well under half a second");
   assert.deepEqual(Object.keys(feelDefaults()).length, Object.keys(FEEL).length);
+});
+
+test("ride: a small roll is absorbed; a held turn or tuck through unplanned air does no trick", () => {
+  // A 0.25 m hump on a 15° run at speed: the skis stay on the snow.
+  const hump = profile((z) => -z * Math.tan(15 * DEG) + 0.25 * Math.exp(-(((z - 60) / 2.5) ** 2)));
+  const over = run(hump, { seconds: 8 });
+  assert.equal(over.log.events.filter((e) => e.type === "takeoff").length, 0, "no air off a small hump");
+  // Off the kicker with a turn and a tuck held from the ground: no spin, no flip.
+  const held = run(kicker(22), { seconds: 30, input: (t, st) => ({ steer: st.p[2] > 45 ? 1 : 0, tuck: true, flip: st.p[2] > 45 ? -1 : 0 }), until: (st, lg) => lg.events.some((e) => e.type === "land" || e.type === "crash") });
+  const land = held.log.events.find((e) => e.type === "land");
+  assert.ok(land && Math.abs(land.spinDeg) < 60 && Math.abs(land.flips) < 0.2, `held input: ${JSON.stringify(land)}`);
 });

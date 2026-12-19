@@ -32,9 +32,9 @@ import {
   clamp, lerp, add, sub, scale, dot, cross, len, unit, qbasis, qrot,
 } from '../skier/physics/body/math.mjs';
 
-// A 1.8 m skier is 0.27 mountain units tall: twice the size of the first
-// playable version, about the height of a mid-sized tree.
-export const METRE = 0.15;
+// A 1.8 m skier is 0.135 mountain units tall, so an average mature spruce
+// (0.34 units) stands about 4.5 m. The rider's speeds are in these metres.
+export const METRE = 0.075;
 const M = METRE;
 
 const PATCH_SIZE = 96; // ragdoll heightfield, metres across
@@ -227,11 +227,17 @@ export function createMountainSkier({
 
   // --- The rider, on the real mountain ---
   const height = (x, z) => surfaceY(x * M, z * M) / M;
+  // What the rider's speed and balance feel is the hill with its bumps rounded off: legs take up
+  // moguls and ripples (the feet still follow the real snow, see footLift), so a bump is something
+  // to ride over rather than a wall to climb.
+  const SOAK = 1.8; // metres either side that the legs average over
+  const rideHeight = (x, z) => 0.3 * height(x, z)
+    + 0.175 * (height(x - SOAK, z) + height(x + SOAK, z) + height(x, z - SOAK) + height(x, z + SOAK));
   const rideTerrain = {
-    height,
+    height: rideHeight,
     normal(x, z) {
-      const e = 0.6;
-      return unit([(height(x - e, z) - height(x + e, z)) / (2 * e), 1, (height(x, z - e) - height(x, z + e)) / (2 * e)]);
+      const e = 0.8;
+      return unit([(rideHeight(x - e, z) - rideHeight(x + e, z)) / (2 * e), 1, (rideHeight(x, z - e) - rideHeight(x, z + e)) / (2 * e)]);
     },
     snow(x, z) {
       const s = snowAt(x * M, z * M);
@@ -308,7 +314,7 @@ export function createMountainSkier({
     new THREE.PlaneGeometry(1.9 * M, 2.5 * M),
     new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }),
   );
-  shadowMesh.rotation.x = -Math.PI / 2;
+  const shadowUp = new THREE.Vector3(0, 0, 1), shadowN = new THREE.Vector3();
   root.add(shadowMesh);
 
   // Soft circular snow-puff spray particles.
@@ -608,7 +614,7 @@ export function createMountainSkier({
       const w = world({ x: a.x, y: 0, z: a.z });
       return (height(w[0], w[2]) - s.sink + ANKLE_HEIGHT - w[1]) * Y[1];
     };
-    const { J } = animator.update(s, style, dt, footLift);
+    const { J } = animator.update(s, style, dt, footLift, [X[1], Y[1], Z[1]]);
     joints = {};
     for (const name in J) joints[name] = world(J[name]);
 
@@ -856,6 +862,9 @@ export function createMountainSkier({
     const y = surfaceY(wp.x, wp.z);
     const above = Math.max(0, (wp.y - y) / M - BODY_HEIGHT);
     shadowMesh.position.set(wp.x, y + 0.0016, wp.z);
+    // Lie on the slope, not level: a level patch cuts into the hill above and hangs in the air below.
+    const n = rideTerrain.normal(wp.x / M, wp.z / M);
+    shadowMesh.quaternion.setFromUnitVectors(shadowUp, shadowN.set(n[0], n[1], n[2]));
     const sc = 1 + above * 0.18;
     shadowMesh.scale.set(sc, sc, 1);
     shadowMesh.material.opacity = clamp(1 - above / 6, 0.15, 1);
@@ -913,7 +922,7 @@ export function createMountainSkier({
     snowfield.flush(renderer);
     clearSpray();
     distanceTraveledM = 0;
-    place(mx, mz, heading, (opts.speed ?? 4.8) * 0.6);
+    place(mx, mz, heading, (opts.speed ?? 4.8) * 1.6); // dropped in already moving
     // The first ragdoll world loads the physics engine; wait for it so a crash in the first second works.
     if (!skier) await buildPatch(mx, mz);
   }
