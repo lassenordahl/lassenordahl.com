@@ -47,6 +47,54 @@ function bake(r,scene,size,width,slope){
  scene.overrideMaterial.dispose();scene.overrideMaterial=null
  return [rt.depthTexture,cam.projectionMatrix.clone().multiply(cam.matrixWorldInverse)]
 }
+// Terrain shadows cast by the snow surface itself, marched on the GPU over a
+// smooth height field. A depth map of the mesh traces its triangles into every
+// shadow edge; here each ray instead widens a penumbra with distance, so
+// shadow edges are soft and follow the ground, not the triangulation.
+function horizonShadow(r,mesh,axis,H){
+ const n=axis.length,w=n+2
+ const X=i=>i<0?2*axis[0]-axis[1]:i>=n?2*axis[n-1]-axis[n-2]:axis[i]
+ const heights=new Float32Array(w*w),pos=mesh.attributes.position
+ for(let j=-1;j<=n;j++)for(let i=-1;i<=n;i++)
+  heights[(j+1)*w+i+1]=i>=0&&j>=0&&i<n&&j<n?pos.getY(j*n+i):(({bed,depth})=>bed+depth)(H.layers(X(i),X(j)))
+ const tex=new T.DataTexture(heights,w,w,T.RedFormat,T.FloatType)
+ tex.magFilter=tex.minFilter=T.NearestFilter
+ tex.needsUpdate=true
+ const size=1024,target=new T.WebGLRenderTarget(size,size)
+ target.texture.magFilter=target.texture.minFilter=T.LinearFilter
+ const quad=new T.Mesh(new T.PlaneGeometry(2,2),new T.ShaderMaterial({
+  uniforms:{heights:{value:tex}},
+  vertexShader:`varying vec2 st;void main(){st=uv;gl_Position=vec4(position.xy,0.,1.);}`,
+  fragmentShader:`varying vec2 st;uniform sampler2D heights;
+  ${axisIndex(axis)}
+  float height(vec2 q){
+   vec2 f=vec2(coreIndex(q.x),coreIndex(q.y))+1.,i=floor(f),t=f-i;
+   vec2 c=clamp(i,vec2(0.),vec2(${w-2}.));
+   float a=texture2D(heights,(c+.5)/${w}.).r,b=texture2D(heights,(c+vec2(1,0)+.5)/${w}.).r;
+   float d=texture2D(heights,(c+vec2(0,1)+.5)/${w}.).r,e=texture2D(heights,(c+vec2(1,1)+.5)/${w}.).r;
+   return mix(mix(a,b,t.x),mix(d,e,t.x),t.y);
+  }
+  void main(){
+   vec2 q=mix(vec2(${axis[0].toFixed(5)}),vec2(${axis[n-1].toFixed(5)}),st);
+   vec3 L=normalize(vec3(.9,.81,-.44));
+   vec2 dir=normalize(L.xz);
+   float rise=L.y/length(L.xz),y0=height(q),shade=0.;
+   // Leave the first stretch to the smooth N.L term; march out to 25 units.
+   for(int k=0;k<150;k++){
+    float d=.16+.05*float(k)*(1.+.012*float(k));
+    float above=height(q+dir*d)-(y0+d*rise);
+    shade=max(shade,smoothstep(-.015-.02*d,.015+.03*d,above));
+   }
+   gl_FragColor=vec4(shade,0.,0.,1.);
+  }`
+ }))
+ const scene=new T.Scene(),camera=new T.Camera()
+ scene.add(quad)
+ r.setRenderTarget(target);r.render(scene,camera);r.setRenderTarget(null)
+ quad.geometry.dispose();quad.material.dispose();tex.dispose()
+ return target.texture
+}
+
 // Only the approved start uses the authored layout. Other seeds must not
 // read a single placement from that checkpoint.
 export async function prepareWorld(g,seed,load){
@@ -103,21 +151,26 @@ export async function build(r,scene,g,seed=178){
  stone.geometry.setAttribute('groom',new T.BufferAttribute(new Float32Array(stone.geometry.attributes.position.count*4),4))
  scene.add(ground,stone)
  if(ramps.length)scene.add(rampMesh(g,ramps,true))
+ // Ramps and outcrops still cast through a depth map; the ground does not.
+ ground.visible=false
  const [relief,sun]=bake(r,scene,size,28,.81)
+ ground.visible=true
  const gates=gateShadows(courses)
  const axis=Float32Array.from({length:gridSize},(_,i)=>mesh.attributes.position.getX(i))
  const cover=apronCover(mesh.attributes.snow.array,axis,axis,(x,z)=>H.layers(x,z).depth)
+ const horizon=horizonShadow(r,mesh,axis,H)
  ground.material=new T.ShaderMaterial({
  uniforms:Object.fromEntries(Object.entries({occ,light,relief,sun,roots,rootFrame:new T.Vector3(0,0,64),
    gateShade:gates.texture,gateFrame:gates.frame,
    coverMap:coverTexture(cover.grid,cover.w,cover.h),coverSize:new T.Vector2(cover.w,cover.h),
-   coverX:new T.Vector4(1,-1,0,0),coverZ:new T.Vector4(1,-1,0,0),coverOn:1}).map(([k,value])=>[k,{value}])),
+   coverX:new T.Vector4(1,-1,0,0),coverZ:new T.Vector4(1,-1,0,0),coverOn:1,
+   horizon,horizonFrame:new T.Vector2(axis[0],axis.at(-1))}).map(([k,value])=>[k,{value}])),
  vertexShader:`attribute vec4 groom; varying vec4 piste;
  attribute float snow,glacier,shelter; varying float hollow; varying float frost;varying float cover;varying vec3 n,p;
  void main(){piste=groom;hollow=shelter;frost=glacier;cover=snow;n=normal;p=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);}`,
  fragmentShader:`varying vec4 piste;
  varying float hollow;varying float frost;varying float cover;varying vec3 n,p;
- uniform sampler2D occ,relief,roots,gateShade,coverMap; uniform vec3 rootFrame; uniform vec4 gateFrame,coverX,coverZ;
+ uniform sampler2D occ,relief,roots,gateShade,coverMap,horizon; uniform vec2 horizonFrame; uniform vec3 rootFrame; uniform vec4 gateFrame,coverX,coverZ;
  uniform vec2 coverSize; uniform float coverOn; uniform mat4 light,sun;
  float hash(vec2 a){return fract(sin(dot(a,vec2(37.51,71.17)))*4567.89);}
  float noise2(vec2 v){vec2 i=floor(v),u=smoothstep(0.,1.,fract(v));return mix(mix(hash(i),hash(i+vec2(1,0)),u.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),u.x),u.y);}
@@ -199,6 +252,9 @@ export async function build(r,scene,g,seed=178){
  }
  if(max(abs(a.x-.5),abs(a.y-.5))>.5)contact=0.;
  terrainShade*=1.-smoothstep(22.,29.,max(abs(p.x),abs(p.z)));
+ vec2 hq=(p.xz-horizonFrame.x)/(horizonFrame.y-horizonFrame.x);
+ float edgeFade=1.-smoothstep(.45,.5,max(abs(hq.x-.5),abs(hq.y-.5)));
+ terrainShade=max(terrainShade,texture2D(horizon,hq).r*edgeFade);
  float root=texture2D(roots,(p.xz-rootFrame.xy)/rootFrame.z+.5).r;
  vec3 faceN=normalize(cross(dFdx(p),dFdy(p)));
  vec3 N=normalize(n);
@@ -206,15 +262,33 @@ export async function build(r,scene,g,seed=178){
  float bright=smoothstep(-.36,.83,key)*(1.-.86*terrainShade);
  vec3 shade=mix(vec3(.24,.36,.56),vec3(.61,.73,.88),.31+.69*N.y);
  vec3 base=mix(shade,vec3(1.022,.993,.931),bright);
- vec3 rock=rockFace(p,normalize(mix(N,faceN,.35)),hollow,Ld)*(1.-.3*terrainShade);
+ vec3 rockN=N;
+ vec3 rock=rockFace(p,rockN,hollow,Ld)*(1.-.3*terrainShade);
  float amount=smoothstep(1.0819,2.6819,length(p.xz));
- float rim=.014*(noise2(p.xz*23.)-.5)+.006*(noise2(p.xz*90.)-.5);
  float snowCover=coverOn>.5?coverAt(p.xz):cover;
- base=mix(base,rock,amount*(1.-smoothstep(.004,.018,snowCover+rim))*.92);
+ float rim=.012*(noise2(p.xz*23.)-.5)+.003*(noise2(p.xz*61.)-.5);
+ // Snow clings to benches and slides off faces: steep ground sheds it first.
+ float steep=1.-smoothstep(.55,.9,N.y);
+ float c=snowCover+rim-.01*steep;
+ float bare=amount*(1.-smoothstep(.004,.014,c));
+ // Powder caught on the flatter tops of the rock itself.
+ float dusting=smoothstep(.8,.95,rockN.y+.15*(noise2(p.xz*21.)-.5))*(1.-steep);
+ // Snow has thickness. Its rounded lip, just outside the rock, is lit or
+ // shaded by the way it faces; where the sun is behind it, it shades the
+ // band of rock just under it.
+ vec2 toSnow=groundGradient(c);
+ float facing=dot(toSnow/max(1e-6,length(toSnow)),normalize(Ld.xz));
+ float lip=amount*smoothstep(.01,.017,c)*(1.-smoothstep(.017,.034,c));
+ float under=bare*smoothstep(.002,.011,c);
+ vec3 lipColor=mix(min(base*1.05,vec3(1.03)),base*vec3(.78,.85,.97),.5+.5*facing);
+ base=mix(base,lipColor,lip*.85);
+ vec3 rocky=rock*(1.-.4*under*clamp(facing+.25,0.,1.));
+ rocky=mix(rocky,base,dusting*.8);
+ base=mix(base,rocky,bare*.96);
  if(p.z < -30.56 && frost==0.){
  float patchWeight=smoothstep(30.58,31.23,-p.z)*smoothstep(-37.8,-36.85,p.z)*(1.-smoothstep(2.50,3.35,abs(p.x-4.5)));
  float exposed=1.-smoothstep(.001,.036,cover);
- vec3 cliff=rockFace(p,faceN,hollow,Ld);
+ vec3 cliff=rockFace(p,normalize(mix(N,faceN,.5)),hollow,Ld);
  float snowLight=smoothstep(-.52,.94,dot(N,Ld));
  vec3 powder=mix(vec3(.38,.56,.79),vec3(.994,.981,.945),snowLight*(1.-.38*hollow));
  base=mix(base,mix(powder,cliff,exposed),patchWeight);

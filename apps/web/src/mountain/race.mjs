@@ -1,26 +1,26 @@
 import * as T from 'three'
 import {brush} from './pigment.mjs'
 
-// Horizontal world distances, shared with the dye shader. Turn three passes
-// left of the parked cat at station 3. Leave the whole runout ungated.
+// Horizontal world distances, shared with the dye shader. Leave the whole
+// runout ungated; the snowcat parks there.
 const start=1.24, spacing=.88
 const count=run=>Math.max(0,1+Math.floor((run.length-2.15-start)/spacing))
-// Set the course across the whole piste: the line reaches out to where the
-// outside panel still stands inside the narrowest gated stretch.
-const reach=.13
-function swingOf(run){
+// The dye ladder is the racing corridor and fills half the piste: its two
+// rails are a quarter of the run's width either side of the line. The line
+// swings so the outer rail reaches the groomed edge at every turn.
+function layout(run){
   let narrow=Infinity
   for(let s=start;s<=start+Math.max(0,count(run)-1)*spacing+.01;s+=.04)
     narrow=Math.min(narrow,run.at(s).halfWidth)
-  return Math.max(.143,narrow-reach)
+  const ladder=narrow/2
+  return {ladder,swing:narrow-ladder-.045}
 }
 const red=[0x861f39,0xe62e36,0xff6946,0xffb583]
 const blue=[0x162b66,0x164ec3,0x2588ef,0x94d6ff]
 
-// A gate is two panels: the turning panel inside the line, the outside panel
-// beyond it. Offsets are lateral distances from the line at the apex.
+// A gate is two panels standing just inside the ladder's rails: the turning
+// panel on the inner rail, the outside panel on the outer one.
 const pole=.104, panel=.05, cloth=[.054,.097]
-const inside=.026, outside=.062
 // Key light, as in world.mjs; shadows fall away from it.
 const sun=new T.Vector3(.9,.81,-.44).normalize()
 
@@ -40,7 +40,7 @@ export function raceCourse(heightAt,run){
   let seed=178+run.id
   const jitter=a=>a*((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/2147483648-1)
   const mark=brush(jitter,pos,rgb,indices)
-  const swing=swingOf(run)
+  const {swing,ladder}=layout(run)
   for(let i=0;i<count(run);i++){
     const s=start+i*spacing, side=i%2?1:-1
     const {x,z,dx,dz}=run.at(s)
@@ -50,7 +50,8 @@ export function raceCourse(heightAt,run){
       return {x:px,y:heightAt(px,pz),z:pz}
     }
     // Turning panel first, each panel listed from the line outward.
-    const panels=[[swing-inside,swing-inside-panel],[swing+outside,swing+outside+panel]]
+    const inner=swing-ladder+.02,outer=swing+ladder-.02
+    const panels=[[inner,inner-panel],[outer-panel,outer]]
       .map(pair=>pair.map(u=>foot(side*u)))
     const poles=panels.flat()
     const shadows=panels.map(pair=>({
@@ -100,6 +101,7 @@ export function raceCourse(heightAt,run){
   mesh.name='Race gates '+run.id
   mesh.userData.gates=gates
   mesh.userData.swing=swing
+  mesh.userData.ladder=ladder
   return mesh
 }
 
@@ -190,59 +192,59 @@ function rolls(run,heightAt,end){
 export function racePaint(runs,heightAt){
   const courses=runs.filter(run=>(run.id===0||run.id===1)&&count(run)>0).map(run=>{
     const end=start+(count(run)-1)*spacing
-    const swing=swingOf(run)
+    const {swing,ladder}=layout(run)
     const data=[end,...rolls(run,heightAt,end)].map(x=>x.toFixed(5))
-    return `if(abs(track.w-${run.id}.)<.01){course=vec3(${data.join(',')});swing=${swing.toFixed(5)};}`
+    return `if(abs(track.w-${run.id}.)<.01){course=vec3(${data.join(',')});swing=${swing.toFixed(5)};ladder=${ladder.toFixed(5)};}`
   })
   return `
-  float sprayLadder(float across,float along,float pixel,float seed){
-    float W=.036,P=.026;
-    float lod=smoothstep(P*.22,P*.6,pixel);
+  float sprayLadder(float across,float along,float pixel,float seed,float W){
+    float P=.55*W;
+    float lod=smoothstep(P*.15,P*.45,pixel);
     float k0=floor(along/P);
     float rungs=0.;
     for(int n=-1;n<=1;n++){
       float k=k0+float(n);
       float a=hash(vec2(k,seed)),b=hash(vec2(seed,k+3.1)),c=hash(vec2(k+7.7,seed*1.3));
-      // Mostly square to the line, each a slightly different flick of the wand.
-      float tilt=.28*(a-.5);
-      float bow=.004*(c-.5)*(across*across)/(W*W);
-      float centre=(k+.5+.45*(b-.5))*P+tilt*across+bow;
-      float reach=W*(.7+.45*c);
-      float wide=.0018+.0016*a;
-      float rung=(1.-smoothstep(wide-.0008,wide+.0012+pixel,abs(along-centre)))
-        *(1.-smoothstep(reach-.007,reach+.001+pixel,abs(across)+.004*noise2(vec2(along*160.,k))));
-      // Some passes barely land.
-      rungs=max(rungs,rung*(c<.12?.25:.5+.5*b));
+      // Each rung is one flick of the wand across the corridor, not quite square.
+      float tilt=.22*(a-.5);
+      float bow=.03*W*(c-.5)*(across*across)/(W*W);
+      float centre=(k+.5+.35*(b-.5))*P+tilt*across+bow;
+      float reach=W*(.9+.18*c);
+      float wide=.008+.006*a+.004*noise2(vec2(across*40.,k));
+      float rung=(1.-smoothstep(wide-.003,wide+.003+pixel,abs(along-centre)))
+        *(1.-smoothstep(reach-.02,reach+.004+pixel,abs(across)+.012*noise2(vec2(along*30.,k))));
+      // Some passes barely land, and the dye thins along each one.
+      rungs=max(rungs,rung*(c<.1?.3:.55+.45*b)*(.75+.25*noise2(vec2(across*25.,k+seed))));
     }
     float side=across<0.?-1.:1.;
-    float edge=abs(across)-W*(.86+.1*noise2(vec2(along*25.,side+seed)));
-    float rail=(1.-smoothstep(.0016,.0042+pixel,abs(edge)))
-      *smoothstep(.25,.6,noise2(vec2(along*55.,side*5.+seed)));
-    float mist=.12*(1.-smoothstep(0.,W*1.5,abs(across)))*noise2(vec2(along*30.,across*60.+seed));
-    float near=max(max(rungs,.7*rail),mist);
-    float band=(1.-smoothstep(W-.004,W+.003+pixel,abs(across)))*.36;
+    float edge=abs(across)-W*(.97+.03*noise2(vec2(along*6.,side+seed)));
+    float rail=(1.-smoothstep(.007,.012+pixel,abs(edge+.004*noise2(vec2(along*45.,side)))))
+      *(.6+.4*noise2(vec2(along*12.,side*5.+seed)));
+    float mist=.1*(1.-smoothstep(W*.8,W*1.25,abs(across)))*noise2(vec2(along*9.,across*14.+seed));
+    float near=max(max(rungs,.9*rail),mist);
+    float band=(1.-smoothstep(W-.01,W+.004+pixel,abs(across)))*.25;
     return mix(near,band,lod);
   }
   vec3 raceDye(vec3 snowColor,vec4 track){
     float u=track.x,s=track.y;
     float pixel=max(fwidth(u),fwidth(s));
     vec3 course=vec3(-1.);
-    float swing=0.;
+    float swing=0.,ladder=0.;
     ${courses.join('\n')}
-    if(course.x<0. || track.z<.3 || abs(u)>swing+.12) return snowColor;
+    if(course.x<0. || track.z<.3 || abs(u)>swing+ladder+.08) return snowColor;
     float phase=(s-${start})*${Math.PI/spacing};
     float grain=noise2(track.xy*480.);
     float drift=.003*(noise2(track.xy*36.)-.5)+.002*(grain-.5);
     float du=u+swing*cos(phase)+drift;
     float slope=swing*${(Math.PI/spacing).toFixed(6)}*sin(phase);
     float norm=sqrt(1.+slope*slope);
-    float line=sprayLadder(du/norm,s+slope*du/norm,pixel,track.w*13.+1.);
-    float edge=1.-smoothstep(swing,swing+.1,abs(u));
+    float line=sprayLadder(du/norm,s+slope*du/norm,pixel,track.w*13.+1.,ladder);
+    float edge=1.-smoothstep(swing+ladder-.05,swing+ladder+.03,abs(u));
     float crest=0.;
     for(int i=0;i<2;i++){
       float c=i==0?course.y:course.z;
       if(c<0.)continue;
-      crest=max(crest,sprayLadder(s-c+.12*u*u+drift,u,pixel,float(i)*5.+track.w*3.+2.)*edge);
+      crest=max(crest,sprayLadder(s-c+.12*u*u+drift,u,pixel,float(i)*5.+track.w*3.+2.,.3*ladder)*edge);
     }
     float fade=smoothstep(.75,1.12,s)*(1.-smoothstep(course.x+.08,course.x+.61,s));
     float dye=max(line,crest)*fade*smoothstep(.3,.85,track.z)*(.72+.28*grain);
