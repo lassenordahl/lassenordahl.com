@@ -218,8 +218,10 @@ export function racePaint(runs,heightAt){
       float tilt=.35*(a-.5);
       float bow=.06*W*(b-.5)*(across*across)/(W*W);
       float centre=(k+.5+.5*(b-.5))*P+tilt*across+bow;
-      float reach=W*(.75+.25*a);
-      float ends=1.-smoothstep(reach-.03,reach,abs(across));
+      // Each sweep starts and stops on the rails, often a touch past them.
+      float wobble=.006*(noise2(vec2(along*5.,(across<0.?-1.:1.)+seed))-.5);
+      float reach=W-wobble+.004+.008*a;
+      float ends=1.-smoothstep(reach-.002,reach+.003,abs(across));
       rungs=max(rungs,spray(abs(along-centre),.0045,pixel,vec2(along,across+k))*ends*(.5+.4*b));
     }
     float side=across<0.?-1.:1.;
