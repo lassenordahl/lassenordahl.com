@@ -12,7 +12,11 @@ export function makeRun(id,points,width=.465){
  function at(s){
   const t=clamp(s/length),{x,z}=curve.getPointAt(t)
   const {x:dx,z:dz}=curve.getTangentAt(t)
-  const halfWidth=width*(1+.08*Math.sin(1.63*s+id)+.035*Math.cos(3*s))
+  // Here and there a piste opens out into a wide apron, half as wide again or more, then necks back
+  // down: one or two a run, at places that differ from run to run. Not at either end, where it meets others.
+  const swell=Math.max(0,Math.sin(.4*s+id*2.3)-.5)/.5
+  const apron=.95*swell*swell*(3-2*swell)*ease(s/2.5)*ease((length-s)/3)
+  const halfWidth=width*(1+.08*Math.sin(1.63*s+id)+.035*Math.cos(3*s)+apron)
   const weight=ease(s)*ease((length-s)/1.8)
   return {x,z,dx,dz,halfWidth,weight}
  }
@@ -132,10 +136,47 @@ function district(h,i,j){
   const line=profile(run,h)
   if(line.some(({x,z,y,dx,dz},k)=>k%4===0&&
    [-.48,0,.48].some(u=>Math.abs(h(x+u*dz,z-u*dx)-y)>.65)))continue
-  profiles.push({id:run.id,line})
+  profiles.push({id:run.id,line,marks:furnish(line,seed+side*7+Math.round(off))})
   break
  }
  return profiles
+}
+
+// Things built into an outer run, so the far mountain is not only corduroy: step-down kickers, benches
+// that end in a drop, and sets of rollers, every fifty metres or so down each run. They are shaped into
+// the run's own height profile, so the tile meshes and the skier's ground both get them from one place.
+// Each station also learns how `built` the snow under it is (0..1): built snow is ridden exactly as shaped.
+// Returns where they are, for the signposts: [{kind, x, y, z}].
+const BUILT=[
+ {kind:'Kicker',rise:.13,approach:1.3,fall:.26},
+ {kind:'Rollers',rise:.04,approach:2.7,fall:.1},
+ {kind:'Drop',rise:.27,approach:2.3,fall:.32},
+ {kind:'Kicker',rise:.16,approach:1.6,fall:.28},
+]
+function furnish(line,seed){
+ const marks=[],length=line[line.length-1].s
+ const rand=k=>{const v=Math.sin((seed%9973)*12.9898+k*78.233)*43758.5453;return v-Math.floor(v)}
+ const lift=new Float32Array(line.length),built=new Float32Array(line.length)
+ for(let s0=4.2+rand(0)*1.5,n=1;s0<length-3.6;s0+=3.5+rand(n)*1.7,n++){
+  const {kind,rise,approach,fall}=BUILT[Math.floor(rand(n+40)*BUILT.length)]
+  let at=null
+  for(let i=0;i<line.length;i++){
+   const d=line[i].s-s0
+   if(d<-approach-.4||d>fall+.4)continue
+   let y=0
+   if(d>=-approach&&d<=0){
+    const e=(d+approach)/approach
+    // A kicker steepens to its lip; a bench levels off before it falls away; rollers come three in a row.
+    y=kind==='Rollers'?rise*.5*(1-Math.cos(6*Math.PI*e)):kind==='Drop'?rise*e*e*(3-2*e):rise*e*e
+   }else if(d>0&&d<fall)y=kind==='Rollers'?0:rise*(1-ease(d/fall))
+   lift[i]=Math.max(lift[i],y)
+   built[i]=Math.max(built[i],ease((d+approach+.4)/.4)*ease((fall+.4-d)/.4))
+   if(!at&&d>=0)at=line[i]
+  }
+  if(at)marks.push({kind,x:at.x,z:at.z,y:at.y+rise,weight:1})
+ }
+ for(let i=0;i<line.length;i++){line[i].y+=lift[i]*line[i].weight;line[i].built=built[i]*line[i].weight}
+ return marks
 }
 
 // What the districts do to one point of the outer mountain, for whoever skis it: the same cut and
@@ -153,7 +194,10 @@ export function surveyedRuns(seed){
  const out=[]
  for(const [name,profiles] of surveyed){
   if(!name.startsWith(seed+'/'))continue
-  for(const {line} of profiles)for(let k=6;k<line.length-12;k+=12)if(line[k].weight>.9)out.push(line[k])
+  for(const {line,marks=[]} of profiles){
+   for(let k=6;k<line.length-12;k+=12)if(line[k].weight>.9)out.push(line[k])
+   out.push(...marks)
+  }
  }
  return out
 }
@@ -172,7 +216,7 @@ export function districtField(h){
   return cache.get(key)
  }
  return (x,z,y)=>{
-  let pack=0
+  let pack=0,hard=0
   for(let i=Math.ceil((x-13)/22);i<=(x+13)/22;i++)for(let j=Math.ceil((z-13)/22);j<=(z+13)/22;j++){
    for(const {line,x0,x1,z0,z1} of boxed(i,j)){
     if(x<x0||x>x1||z<z0||z>z1)continue
@@ -192,10 +236,13 @@ export function districtField(h){
     const edge=Math.abs(across)-mix(a.halfWidth,b.halfWidth,t)
     const cut=w*(1-ease(edge/.52))
     pack=Math.max(pack,w*(1-ease((edge+.05)/.13)))
-    if(cut)y=mix(y,mix(a.y,b.y,t)-.016*across**2,cut)-INSET*w*(1-ease((edge+.02)/.13))
+    if(cut){
+     y=mix(y,mix(a.y,b.y,t)-.016*across**2,cut)-INSET*w*(1-ease((edge+.02)/.13))
+     hard=Math.max(hard,cut*mix(a.built??0,b.built??0,t))
+    }
    }
   }
-  return {y,pack}
+  return {y,pack,hard}
  }
 }
 

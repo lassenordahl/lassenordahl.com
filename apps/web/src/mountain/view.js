@@ -258,7 +258,7 @@ async function start(){
       if(!had||d<had.d)side.set(t.kind,{kind:t.kind,d,sx,sy})
     }
     for(const t of places)weigh(t)
-    for(const p of surveyedRuns(seed))weigh({kind:'Groomed run',x:p.x,y:p.y,z:p.z})
+    for(const p of surveyedRuns(seed))weigh({kind:p.kind||'Groomed run',x:p.x,y:p.y,z:p.z})
     const nearest=(side,not)=>{
       let pick=null
       for(const c of side.values()){
@@ -372,9 +372,23 @@ async function start(){
     hintRight.classList.toggle('on',mode==='ski'&&screenRight)
 
     const screen=(screenRight?1:0)-(screenLeft?1:0)
-    if(!screen)steerLatch=null
-    else if(!steerLatch||steerLatch.screen!==screen)steerLatch={screen,steer:steerFor(screen)}
-    const steer=steerLatch?steerLatch.steer:0
+    // A held side is where the skier is to go: the skis come round, through the fall line, until they point
+    // across the screen to that side (a little up the hill, so a held turn still scrubs speed), and hold there.
+    // It is the side of the screen that counts, whichever way the skier happens to be facing.
+    let steer=0
+    if(screen&&st.grounded&&!skier.isWipedOut()){
+      const around=skiCamAngle+cam.orbit*Math.PI/180
+      // Heading as the screen shows it: 0 is straight down the screen, +90 degrees is to its right.
+      let facing=st.yaw-around
+      facing=Math.atan2(Math.sin(facing),Math.cos(facing))
+      const gap=screen*1.6-facing
+      steer=-Math.max(-1,Math.min(1,gap/.3))
+    }else if(screen){
+      // In the air a side is a spin, as it always was.
+      if(!steerLatch||steerLatch.screen!==screen)steerLatch={screen,steer:steerFor(screen)}
+      steer=steerLatch.steer
+    }
+    if(!screen||st.grounded)steerLatch=null
 
     // Poling: both thumbs swept down, or the slide key tapped with no turn held, while slow.
     const slow=st.grounded&&st.speed<7

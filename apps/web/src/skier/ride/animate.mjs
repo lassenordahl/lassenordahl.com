@@ -17,19 +17,19 @@ import { forward, LENGTHS } from "../pose/skeleton.mjs";
 // phase, so consecutive turns do not repeat the same shape.
 export const STYLES = {
   race: {
-    neutral: ["15s"],
+    neutral: ["15s", "48s"],
     init: ["18m", "09m", "10m"],
     apex: ["16", "11", "12", "19m", "21m", "13m", "22m", "14m"],
     release: ["20"],
   },
   allMountain: {
-    neutral: ["41s", "45s", "49s"],
+    neutral: ["41s", "45s", "49s", "48s", "50s"],
     init: ["46", "36", "47m", "18m"],
     apex: ["38", "43", "12", "16"],
     release: ["37", "20"],
   },
   powder: {
-    neutral: ["07s", "03s"],
+    neutral: ["07s", "03s", "01s"],
     init: ["05", "42", "46"],
     apex: ["02", "43", "38"],
     release: ["06", "07m", "03"],
@@ -38,7 +38,7 @@ export const STYLES = {
 const KEY = {
   stand: "49s", tuck: "40s", crouch: "31s", takeoff: "26", land: ["27", "32"],
   air: ["33", "29", "35"], slide: "04m", // 04 is a slash to the right; its mirror is the left one
-  skate: ["24", "41s", "24m", "41s"], push: "23", backseat: "06",
+  skate: ["24", "41s", "51m", "41s", "51", "41s", "24m", "41s"], push: "23", backseat: "06",
 };
 
 // Clearing a race gate, pole on the left: the reach, then the hit. Authored skeletons

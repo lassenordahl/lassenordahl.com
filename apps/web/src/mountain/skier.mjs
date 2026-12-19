@@ -265,8 +265,12 @@ export function createMountainSkier({
     const c = visualSurfaceAt(x * M, z * M);
     // Nor is a cliff: its edge is an edge.
     if (features?.cliff?.(x * M, z * M)) return c.y / M;
+    // Nor what is built into a run on the far mountain.
+    const built = inCore(x * M, z * M) ? 0 : outerAt(x * M, z * M).hard;
+    if (built > 0.98) return c.y / M;
     const soaked = 0.3 * c.y / M + 0.175 * (height(x - SOAK, z) + height(x + SOAK, z) + height(x, z - SOAK) + height(x, z + SOAK));
-    return c.hard > 0 ? lerp(soaked, c.y / M, smoothstep(c.hard * 1.5)) : soaked;
+    const hard = Math.max(c.hard || 0, built);
+    return hard > 0 ? lerp(soaked, c.y / M, smoothstep(hard * 1.5)) : soaked;
   };
   const rideTerrain = {
     height: rideHeight,
@@ -742,11 +746,13 @@ export function createMountainSkier({
     // The floor of the track is where the ski's base is, so the ski sits in its own trench exactly.
     // On firm snow that is a shallow line, a little deeper under a loaded edge.
     const depthM = clamp(s.sink / Math.max(0.5, s.n[1]) + 0.012 + 0.022 * Math.abs(s.edge) * clamp(s.load, 0, 2) * (1 - soft), 0.012, 0.58);
-    const halfU = lerp(K.waist, K.widest, soft) * 0.5 * M;
+    // A clean carve on firm snow leaves what the edge cut: a thin sharp line, nothing smeared, nothing piled.
+    const clean = (1 - soft) * clamp(Math.abs(s.edge) * 1.7, 0, 1) * (1 - clamp(s.skid * 3, 0, 1)) * (1 - s.slide) * clamp(s.snow.firm * 1.5, 0, 1);
+    const halfU = lerp(K.waist, K.widest, soft) * 0.5 * M * lerp(1, 0.4, clean);
     const packed = clamp(0.3 + soft * 0.5 + s.skid * 0.25, 0.25, 1);
     // Snow goes to the outside of a carve, or ahead of a sliding ski; deep snow rolls off both sides.
     const lx = Math.cos(s.yaw) * out, lz = -Math.sin(s.yaw) * out; // the skier's left, signed
-    const thrownM = clamp(s.sink * (0.3 + 0.55 * slip) + 0.1 * s.skid + 0.03 * Math.abs(s.edge) * (1 - soft), 0, 0.34) * going;
+    const thrownM = clamp(s.sink * (0.3 + 0.55 * slip) + 0.1 * s.skid + 0.03 * Math.abs(s.edge) * (1 - soft), 0, 0.34) * going * (1 - clean);
     const box = skiGeoms[skiId].boundingBox;
     const pileHalf = Math.max(halfU * 1.4, 0.07 * M);
     for (const side of ['l', 'r']) {
@@ -766,7 +772,7 @@ export function createMountainSkier({
         snowfield.press(
           lerp(prev.tail[0], cur.tail[0], f), lerp(prev.tail[1], cur.tail[1], f),
           lerp(prev.tip[0], cur.tip[0], f), lerp(prev.tip[1], cur.tip[1], f),
-          { halfU, depthM, compaction: packed, rough: 1 },
+          { halfU, depthM, compaction: packed, rough: 1 - clean },
         );
       }
       // In deep snow the boots and shins plough their own wider groove above the skis.
@@ -966,7 +972,8 @@ export function createMountainSkier({
     const fwd = [Math.sin(s.yaw), 0, Math.cos(s.yaw)];
     const speed = len(v);
     let w = [0, s.grounded ? s.yawRate : s.spinRate, 0];
-    const tumble = clamp(speed * 0.35, 1, 5);
+    // Fast falls go over and over: about half the speed a wheel that size would turn at.
+    const tumble = clamp(speed * 0.5 * feel.tumble, 1, 9);
     const reason = crash?.reason;
     if (reason === 'backslap') w = add(w, scale(left, -tumble));
     else if (reason === 'sideways' || reason === 'spun') w = add(w, scale(fwd, tumble * Math.sign(s.beta || 1)));
@@ -1041,6 +1048,27 @@ export function createMountainSkier({
       mesh.position.set(p[0], p[1], p[2]);
       mesh.quaternion.set(q[0], q[1], q[2], q[3]);
     });
+  }
+
+  // A body going fast down a hill does not just slide to a stop: it catches and goes over, head then feet.
+  // While it is still moving quickly along the snow it is nudged toward turning end over end about the axis
+  // square to its travel, as one piece, so each time the head or the skis dig in it comes round again.
+  function tumbleOn(dt) {
+    if (!(feel.tumble > 0) || crash?.reason === 'water') return;
+    const pelvis = skier.bodies.pelvis, c = pelvis.position(), v = pelvis.velocity();
+    const sp = Math.hypot(v[0], v[2]);
+    const ground = (surfaceY(origin.x + c[0] * M, origin.z + c[2] * M) - origin.y) / M;
+    if (sp < 4.5 || c[1] - ground > 1.3) return;
+    const axis = [v[2] / sp, 0, -v[0] / sp]; // up x travel: forward over the head
+    const have = dot(pelvis.angularVelocity(), axis);
+    const want = Math.min(10, 0.5 * sp) * feel.tumble;
+    const more = clamp((want - have) * Math.min(1, 1.1 * dt), 0, 0.25);
+    if (more <= 0) return;
+    const dw = scale(axis, more);
+    for (const b of Object.values(skier.bodies)) {
+      if (!b?.setVelocity) continue;
+      b.setVelocity(add(b.velocity(), cross(dw, sub(b.position(), c))), add(b.angularVelocity(), dw));
+    }
   }
 
   async function recenterRagdoll() {
@@ -1135,6 +1163,9 @@ export function createMountainSkier({
     // Out of a lake: stand up on the nearest shore.
     const dry = features && features.at(wp.x, wp.z) === 'water' ? features.exit(wp.x, wp.z) : wp;
     place(dry.x, dry.z, downhillHeadingAt(dry.x, dry.z), 0);
+    // Back on the skis with a hop: up off the snow and down onto them.
+    rider.hop(3.4);
+    wasGrounded = false;
   }
 
   function worldPosition() {
@@ -1178,8 +1209,18 @@ export function createMountainSkier({
       if (mode === 'ride' && features && rider.state.grounded) {
         const at = rider.state.p;
         if (features.at(at[0] * M, at[2] * M) === 'water') {
-          beginCrash({ type: 'crash', reason: 'water', yardsale: false });
-          emitSpray(at[0] * M, surfaceY(at[0] * M, at[2] * M) + 0.01, at[2] * M, rider.state.v[0] * 0.2 * M, 3 * M, rider.state.v[2] * 0.2 * M, 44, 7);
+          // Pond skimming: fast enough and with the skis kept flat, they plane across. The water takes speed
+          // all the way, so it is a matter of reaching the far shore before it runs out; an edge or a slide digs in.
+          const st = rider.state, sp = Math.hypot(st.v[0], st.v[2]);
+          if (sp > feel.skimSpeed && Math.abs(st.edge) < 0.6 && st.slide < 0.35) {
+            const keep = Math.exp(-dt * (0.16 + 0.5 * Math.abs(st.edge)));
+            st.v[0] *= keep; st.v[2] *= keep;
+            const y = surfaceY(at[0] * M, at[2] * M) + 0.01;
+            emitSpray(at[0] * M, y, at[2] * M, st.v[0] * 0.5 * M, 2.2 * M, st.v[2] * 0.5 * M, Math.ceil(sp * dt * 9), 2.6);
+          } else {
+            beginCrash({ type: 'crash', reason: 'water', yardsale: false });
+            emitSpray(at[0] * M, surfaceY(at[0] * M, at[2] * M) + 0.01, at[2] * M, rider.state.v[0] * 0.2 * M, 3 * M, rider.state.v[2] * 0.2 * M, 44, 7);
+          }
         }
       }
       if (mode === 'ride') {
@@ -1210,6 +1251,7 @@ export function createMountainSkier({
           simAccum -= DT_SUB;
         }
         if (n >= 24) simAccum = 0;
+        tumbleOn(dt);
         stampRagdoll();
         syncRagdoll();
         recenterRagdoll();

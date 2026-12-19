@@ -80,7 +80,7 @@ export const TAGS = {
 // halfway to its own mirror. A flat-ski stance is symmetric; the lift's
 // left/right noise is not worth keeping there, and a cycle that passes through
 // one comes out the same on both sides.
-export const SYMMETRIC = ["03", "07", "15", "31", "40", "41", "45", "49"];
+export const SYMMETRIC = ["01", "03", "07", "15", "31", "40", "41", "45", "48", "49", "50"];
 
 export const TURN = ["init", "apex", "release"];
 export const upFor = (tag) => tag.up ?? ((TURN.includes(tag.phase) && tag.side !== "-") || tag.phase === "skate" ? "feet" : "flat");

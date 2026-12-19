@@ -30,6 +30,11 @@ export const FEEL = {
   // --- turning -------------------------------------------------------------
   radiusScale: { v: 1.0, min: 0.3, max: 3, step: 0.05, group: "Turn", about: "Multiplies every ski's sidecut radius." },
   edgeMaxDeg: { v: 50, min: 20, max: 80, step: 1, group: "Turn", about: "Edge angle of a fully held carve. The arc tightens with its cosine." },
+  skimSpeed: { v: 9, min: 3, max: 25, step: 0.5, group: "Snow", about: "Speed (m/s) needed to plane across open water on flat skis. Slower, or on an edge, and the skier goes in." },
+  tumble: { v: 1, min: 0, max: 2, step: 0.05, group: "Crash", about: "How readily a fast fall goes end over end down the hill. 0 is a plain slide." },
+  edgeCross: { v: 0.1, min: 0.03, max: 0.6, step: 0.01, group: "Turn", about: "Seconds to throw the skis from one edge to the other on packed snow. Lower links turns faster." },
+  rails: { v: 1, min: 0, max: 1, step: 0.05, group: "Turn", about: "How locked onto its arc a carving ski is on groomed snow. 0 is the looser old feel." },
+  powderBounce: { v: 0.8, min: 0, max: 1, step: 0.05, group: "Snow", about: "How springy deep snow is: the skis sink in a turn and rebound to the surface between turns." },
   edgeIn: { v: 0.22, min: 0.05, max: 1.5, step: 0.01, group: "Turn", about: "Seconds for a held turn to roll onto full edge." },
   edgeOut: { v: 0.16, min: 0.03, max: 1, step: 0.01, group: "Turn", about: "Seconds to come off the edge when released." },
   pivotRate: { v: 2.2, min: 0, max: 8, step: 0.1, group: "Turn", about: "Foot steering at a standstill (rad/s). Fades with speed." },

@@ -22,7 +22,7 @@
     canvas.skiing:active { cursor:pointer; }
     output { position:absolute; top:50%; left:50%; transform:translate(-50%,-50%); background:#000; color:#fff; padding:10px 14px; pointer-events:none; text-align:center; z-index:4; }
     #hud { position:absolute; top:12px; left:12px; background:rgba(12,18,28,.72); color:#fff; padding:6px 10px; font-variant-numeric:tabular-nums; letter-spacing:.01em; pointer-events:none; z-index:3; }
-    #wipeout { position:absolute; top:38%; left:50%; transform:translate(-50%,-50%); background:rgba(12,18,28,.86); color:#fff; padding:12px 16px; text-align:center; pointer-events:none; z-index:3; }
+    #wipeout { position:absolute; bottom:18px; left:50%; transform:translateX(-50%); background:rgba(12,18,28,.86); color:#fff; padding:12px 16px; text-align:center; pointer-events:none; z-index:3; }
     #wipeout strong { display:block; margin-bottom:4px; letter-spacing:.04em; text-transform:uppercase; font-size:.95em; }
     .touch-hint { position:absolute; bottom:14px; padding:6px 10px; background:rgba(12,18,28,.45); color:#fff; font-size:12px; letter-spacing:.04em; text-transform:uppercase; pointer-events:none; opacity:0; transition:opacity .12s ease; z-index:3; }
     .touch-hint.on { opacity:1; }
@@ -33,10 +33,10 @@
     #wipeout .ld-chip { margin:8px 3px 0; flex:none; }
     #trick { position:absolute; top:22%; left:50%; transform:translateX(-50%); color:#fff; font-size:1.15em; letter-spacing:.04em; text-transform:uppercase; text-shadow:0 1px 6px rgba(12,18,28,.8); pointer-events:none; z-index:3; white-space:nowrap; }
     #hike { position:absolute; bottom:18%; left:50%; transform:translateX(-50%); background:rgba(12,18,28,.72); color:#fff; padding:6px 12px; font-size:12px; letter-spacing:.04em; text-transform:uppercase; pointer-events:none; z-index:3; white-space:nowrap; }
-    .guide { position:absolute; z-index:3; pointer-events:none; display:flex; align-items:center; gap:7px; padding:5px 9px; background:rgba(12,18,28,.78); color:#fff; font-size:11px; letter-spacing:.04em; text-transform:uppercase; white-space:nowrap; transform:translateY(-50%); transition:top .25s linear; }
-    .guide.left { left:12px; }
-    .guide.right { right:12px; flex-direction:row-reverse; }
-    .guide i { width:0; height:0; border-left:10px solid #ffd23f; border-top:5px solid transparent; border-bottom:5px solid transparent; transition:transform .25s linear; }
+    .guide { position:absolute; z-index:3; pointer-events:none; display:flex; align-items:center; gap:6px; color:#fff; font-size:10px; font-weight:600; letter-spacing:.05em; text-transform:uppercase; white-space:nowrap; transform:translateY(-50%); transition:top .25s linear; opacity:.8; text-shadow:0 0 2px #0c121c,0 0 2px #0c121c,0 1px 3px rgba(12,18,28,.9); }
+    .guide.left { left:10px; }
+    .guide.right { right:10px; flex-direction:row-reverse; }
+    .guide i { width:0; height:0; border-left:9px solid #ffd23f; border-top:4.5px solid transparent; border-bottom:4.5px solid transparent; transition:transform .25s linear; filter:drop-shadow(0 0 1.5px #0c121c); }
     .guide span { opacity:.65; font-variant-numeric:tabular-nums; }
     #note { position:absolute; top:56px; left:50%; transform:translateX(-50%); background:rgba(12,18,28,.8); color:#fff; padding:6px 12px; font-size:12px; letter-spacing:.04em; text-transform:uppercase; pointer-events:none; z-index:3; white-space:nowrap; }
     #skis { position:absolute; top:12px; right:12px; z-index:3; width:250px; color:#fff; }

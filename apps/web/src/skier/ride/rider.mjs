@@ -62,6 +62,7 @@ export function createRider({ terrain, feel = feelDefaults(), ski = SKIS[DEFAULT
     speed: 0,
     load: 1, // g-load through the legs
     sink: 0, // metres the skis sit under the surface
+    sinkV: 0, sinkSide: 0, // how fast they are going down, and the edge they last sank on
     pushing: 0, // 0..1 skating
     hiking: 0, // 0..1 stepping up the hill
     skatePhase: 0,
@@ -235,8 +236,14 @@ export function createRider({ terrain, feel = feelDefaults(), ski = SKIS[DEFAULT
     // --- edge ---
     const edgeTarget = s.steer * (1 - s.slide) * control;
     const rolling = Math.abs(edgeTarget) > Math.abs(s.edge) && edgeTarget * s.edge >= 0;
-    s.edge = toward(s.edge, edgeTarget, h, rolling ? F.edgeIn / K.ride.edgeQuick : F.edgeOut);
+    // Asked for the other edge while still on this one: on firm snow the skis are thrown across under
+    // the body in one move (the faster the tighter the last arc was), not eased flat and then rolled over.
+    const crossing = edgeTarget * s.edge < 0 ? snow.firm * Math.min(1, Math.abs(edgeTarget)) : 0;
+    s.edge = toward(s.edge, edgeTarget, h, lerp(rolling ? F.edgeIn / K.ride.edgeQuick : F.edgeOut, F.edgeCross / K.ride.edgeQuick, crossing));
     const engage = smooth(0.04, 0.3, Math.abs(s.edge));
+    // On rails: a ski laid on its edge on packed snow, not being slid. Its sidecut alone decides the arc,
+    // it does not drift off its line, and it answers at once.
+    const rail = F.rails * snow.firm * engage * (1 - s.slide) * (s.stumble > 0 ? 0 : 1);
     // A race ski is laid further over than a wide one can be, so its arc tightens further below its sidecut.
     const edgeDeg = Math.min(80, F.edgeMaxDeg * (K.ride.edgeMax ?? 1));
     const radius = Math.max(2.5, K.radius * F.radiusScale * Math.cos(Math.abs(s.edge) * edgeDeg * DEG));
@@ -250,9 +257,15 @@ export function createRider({ terrain, feel = feelDefaults(), ski = SKIS[DEFAULT
 
     // --- which way the skis turn ---
     const softness = clamp(s.sink / 0.35, 0, 1);
+    // Sideways hold of the snow under an edged ski (m/s²).
+    const gripSnow = snow.ice ? 0.45 : lerp(0.82, 1, snow.firm);
+    const capCarve = lerp(F.gripFlat, F.gripCarve * K.ride.grip * gripSnow * lerp(1, K.ride.groomGrip ?? 1, snow.firm), engage);
     const wCarve = -Math.sign(s.edge) * engage * Math.max(0, vf) / radius;
+    // On rails the arc is never tighter than the edge can hold at this speed: held hard at speed the
+    // skis draw the tightest clean arc there is, rather than being wound past it and breaking away.
+
     const wPivot = -s.steer * control * F.pivotRate * K.ride.pivot * (1 - 0.45 * softness * (1 - 0.6 * K.ride.float))
-      / (1 + (speed / F.pivotFade) ** 2)
+      / (1 + (speed / F.pivotFade) ** 2) * (1 - 0.7 * rail * smooth(3, 8, speed))
       // Slow skis are not twisted round to point up the hill: only a carve with speed behind it climbs.
       * (hiking ? 1 : 1 - smooth(0.02, 0.22, f[1]) * (1 - smooth(4, 8, speed)) * (s.steer * wrap(Math.atan2(n[0], n[2]) - s.yaw) < 0 ? 0 : 1));
     const idle = (1 - Math.abs(s.steer)) * (1 - s.slide);
@@ -274,9 +287,16 @@ export function createRider({ terrain, feel = feelDefaults(), ski = SKIS[DEFAULT
     const wSlide = speed > 0.8
       ? clamp((beta - betaTarget) * F.slideRate, -F.slideRate, F.slideRate) * K.ride.pivot
       : wPivot;
-    let wTarget = lerp(wCarve + wPivot + wAlign + wFall, wSlide, smooth(0, 1, s.slide));
+    let wTurn = wCarve + wPivot;
+    // On rails the arc is never tighter than the edge can hold at this speed: held hard at speed the
+    // skis draw the tightest clean arc there is, rather than being wound past it and breaking away.
+    if (rail > 0 && speed > 3) {
+      const most = 0.7 * capCarve * (1 + 0.3 * rail) * clamp(s.load, 0.25, 1.6) / speed;
+      if (Math.abs(wTurn) > most) wTurn = lerp(wTurn, Math.sign(wTurn) * most, rail);
+    }
+    let wTarget = lerp(wTurn + wAlign + wFall, wSlide, smooth(0, 1, s.slide));
     if (s.wobble > 0.25) wTarget += Math.sin(s.t * 23) * Math.sin(s.t * 7.3) * (s.wobble - 0.25) * 2.4;
-    s.yawRate = toward(s.yawRate, wTarget, h, F.swing * K.ride.swing);
+    s.yawRate = toward(s.yawRate, wTarget, h, F.swing * K.ride.swing * lerp(1, 0.5, rail));
     s.yaw = wrap(s.yaw + s.yawRate * h);
 
     // --- forces, as accelerations in the snow plane ---
@@ -292,12 +312,11 @@ export function createRider({ terrain, feel = feelDefaults(), ski = SKIS[DEFAULT
     const load = clamp(s.load, 0.25, 1.6);
 
     // Sideways: an edged ski pulls travel into line; past its hold it drifts.
-    const gripSnow = snow.ice ? 0.45 : lerp(0.82, 1, snow.firm);
-    const capCarve = lerp(F.gripFlat, F.gripCarve * K.ride.grip * gripSnow * lerp(1, K.ride.groomGrip ?? 1, snow.firm), engage);
     const capSlide = F.slideBrake * (snow.ice ? 0.4 : 1 + 0.9 * softness);
-    const cap = Math.max(lerp(capCarve, capSlide, s.slide) * load * (s.stumble > 0 ? 0.6 : 1), hiking ? 20 : 0); // steps hold the hill
+    const cap = Math.max(lerp(capCarve, capSlide, s.slide) * (1 + 0.3 * rail) * load * (s.stumble > 0 ? 0.6 : 1), hiking ? 20 : 0); // steps hold the hill
     const want = -vl / F.gripTau;
-    const aL = clamp(want, -cap, cap);
+    // A railed ski pulls back onto its line sooner; whether it has let go is judged as it always was.
+    const aL = clamp(-vl / (F.gripTau * lerp(1, 0.4, rail)), -cap, cap);
     const over = clamp((Math.abs(want) - cap) / (cap + 1e-6), 0, 1);
     s.skid = toward(s.skid, over > 0 ? clamp(Math.abs(vl) / 4, 0, 1) : 0, h, 0.08);
     // A holding edge only bends the path (no speed lost); a sliding one rubs
@@ -402,8 +421,24 @@ export function createRider({ terrain, feel = feelDefaults(), ski = SKIS[DEFAULT
 
     // --- sink ---
     const floatK = clamp(K.ride.float * (0.3 + 0.7 * smooth(0, F.planeSpeed, sp)) * F.floatMax, 0, 0.95);
-    s.sink = toward(s.sink, snow.depth * (1 - floatK) * clamp(s.load, 0.6, 1.5), h, 0.12);
-    if (s.sink > snow.depth) s.sink = snow.depth;
+    const sinkTo = snow.depth * (1 - floatK) * clamp(s.load, 0.6, 1.5);
+    // Deep snow is a spring: pressed into in a turn, it pushes back, and the skis come up through
+    // the surface as the turn is let go before settling into the next one.
+    const springy = F.powderBounce * smooth(0.12, 0.32, snow.depth);
+    if (springy > 0.01) {
+      const edgeSign = Math.abs(s.edge) > 0.12 ? Math.sign(s.edge) : 0;
+      // The change of edge is the rebound.
+      if (edgeSign && s.sinkSide && edgeSign !== s.sinkSide) s.sinkV -= 1.5 * springy * smooth(3, 10, sp) * Math.min(1, s.sink / 0.12);
+      if (edgeSign) s.sinkSide = edgeSign;
+      const k = lerp(70, 95, springy), c = lerp(17, 4.2, springy);
+      s.sinkV += ((sinkTo - s.sink) * k - s.sinkV * c) * h;
+      s.sink += s.sinkV * h;
+    } else {
+      s.sinkV = 0;
+      s.sink = toward(s.sink, sinkTo, h, 0.12);
+    }
+    if (s.sink > snow.depth) { s.sink = snow.depth; s.sinkV = Math.min(0, s.sinkV); }
+    if (s.sink < 0) { s.sink = 0; s.sinkV = Math.max(0, s.sinkV); }
 
     solids();
   }
@@ -585,6 +620,13 @@ export function createRider({ terrain, feel = feelDefaults(), ski = SKIS[DEFAULT
     state: s,
     step,
     reset,
+    /** A small jump on the spot: off the snow at `up` m/s, to land back on the skis. */
+    hop(up) {
+      const { f } = slopeFrame(s.n, s.yaw);
+      s.v = [s.v[0], s.v[1] + up, s.v[2]];
+      beginAir(f);
+      s.floaty = false;
+    },
     crash,
     /** Something light met on the way (a gate pole): keep this share of the speed, and shake a little. */
     knock(keep = 1, wobble = 0) {

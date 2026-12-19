@@ -87,7 +87,7 @@ test("mirroring swaps sides, and twice is the identity", () => {
 });
 
 test("every library pose is finite, on the skeleton and stood in its stance frame", () => {
-  assert.equal(library.keys.length, 55 * 2 + 8);
+  assert.equal(library.keys.length, 55 * 2 + 11);
   for (const key of library.keys) {
     const e = P[key];
     assert.ok(finite(e), key);
