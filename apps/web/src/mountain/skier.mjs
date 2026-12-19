@@ -19,6 +19,7 @@ import { bakePowder } from './powder.mjs';
 import { solidGrid } from './solids.mjs';
 import { deckAt } from './ramps.mjs';
 import { createSpray } from './spray.mjs';
+import { createSkierShadow } from './skier-shadow.mjs';
 import { districtField } from './groom.mjs';
 import { createGates } from './gates.mjs';
 import { createSkierBody, SEGMENTS } from '../skier/physics/body/index.mjs';
@@ -43,7 +44,7 @@ const M = METRE;
 
 const PATCH_SIZE = 96; // ragdoll heightfield, metres across
 const PATCH_HALF = PATCH_SIZE * 0.5;
-const PATCH_N = 96; // 1 m grid
+const PATCH_N = 72; // a 1.35 m grid
 const RECENTER_DIST = 26; // metres from the patch centre before it is rebuilt around the skier
 const DT_SUB = 1 / 480;
 const GROOMED_DEPTH = 0.03; // loose snow left on a groomed run, metres
@@ -141,7 +142,18 @@ export function createMountainSkier({
   // the skier rides the same cut and the same pack the tile meshes are shaped with.
   const district = districtField(outer);
   const inCore = (mx, mz) => mx >= axis[0] && mx < axis[axis.length - 1] && mz >= axis[0] && mz < axis[axis.length - 1];
-  const outerAt = (mx, mz) => district(mx, mz, outer(mx, mz));
+  // Asked for the same point several times over (height, then pack, then the slope round it): keep the last few.
+  const outerMemo = new Map();
+  const outerAt = (mx, mz) => {
+    const key = mx * 7919.13 + mz;
+    let hit = outerMemo.get(key);
+    if (hit && hit.x === mx && hit.z === mz) return hit;
+    hit = district(mx, mz, outer(mx, mz));
+    hit.x = mx; hit.z = mz;
+    if (outerMemo.size > 4096) outerMemo.clear();
+    outerMemo.set(key, hit);
+    return hit;
+  };
   const groomWeightAt = (mx, mz) => (inCore(mx, mz) ? coreGroomAt(mx, mz) : outerAt(mx, mz).pack);
   const axisMin = axis[0];
   const axisMax = axis[axis.length - 1];
@@ -382,23 +394,9 @@ export function createMountainSkier({
   let gearBodies = null;
 
   // Soft ground contact shadow under the skier so airborne jumps read clearly.
-  const shadowCanvas = document.createElement('canvas');
-  shadowCanvas.width = 64;
-  shadowCanvas.height = 64;
-  const sctx = shadowCanvas.getContext('2d');
-  const grad = sctx.createRadialGradient(32, 32, 4, 32, 32, 30);
-  grad.addColorStop(0, 'rgba(32, 54, 92, 0.52)');
-  grad.addColorStop(0.55, 'rgba(32, 54, 92, 0.22)');
-  grad.addColorStop(1, 'rgba(32, 54, 92, 0)');
-  sctx.fillStyle = grad;
-  sctx.fillRect(0, 0, 64, 64);
-  const shadowTex = new THREE.CanvasTexture(shadowCanvas);
-  const shadowMesh = new THREE.Mesh(
-    new THREE.PlaneGeometry(1.9 * M, 2.5 * M),
-    new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }),
-  );
-  const shadowUp = new THREE.Vector3(0, 0, 1), shadowN = new THREE.Vector3();
-  root.add(shadowMesh);
+  // The figure's own shadow, cast along the sun onto the snow (skier-shadow.mjs).
+  const shadow = createSkierShadow({ renderer, scene, figure: rig.group, metre: M, sun: [0.9, 0.81, -0.44], surfaceY: (x, z) => surfaceY(x, z) });
+  root.add(shadow.mesh);
 
   // Snow in the air (spray.mjs).
   const spray = createSpray({ metre: M });
@@ -456,14 +454,23 @@ export function createMountainSkier({
   let patchBusy = false;
   let simAccum = 0;
 
-  function createLocalTerrain(ox, oy, oz) {
+  // Sampling the patch is thousands of looks at the mountain, far too many for one frame: while the
+  // skier rides it is done a slice at a time, a couple of milliseconds a frame (step() calls the waiters).
+  const frameWaiters = [];
+  const nextFrame = () => new Promise((resolve) => frameWaiters.push(resolve));
+  async function createLocalTerrain(ox, oy, oz, rush = false) {
     const N = PATCH_N;
     const step = PATCH_SIZE / (N - 1);
     const heightGrid = new Float32Array(N * N);
     const firmGrid = new Float32Array(N * N);
     const iceGrid = new Float32Array(N * N);
     const depthGrid = new Float32Array(N * N);
+    let sliceStart = performance.now();
     for (let iz = 0; iz < N; iz++) {
+      if (!rush && performance.now() - sliceStart > 1.6) {
+        await nextFrame();
+        sliceStart = performance.now();
+      }
       const mz = oz + (-PATCH_HALF + iz * step) * M;
       for (let ix = 0; ix < N; ix++) {
         const mx = ox + (-PATCH_HALF + ix * step) * M;
@@ -547,11 +554,11 @@ export function createMountainSkier({
   }
 
   /** Build the ragdoll's world around (ox, oz). `carry` moves a tumbling ragdoll into it. */
-  async function buildPatch(ox, oz, carry = null) {
+  async function buildPatch(ox, oz, carry = null, rush = !!carry, sampled = null) {
     patchBusy = true;
     try {
-      const oy = surfaceY(ox, oz);
-      const terrain = createLocalTerrain(ox, oy, oz);
+      const oy = sampled ? sampled.oy : surfaceY(ox, oz);
+      const terrain = sampled ? sampled.terrain : await createLocalTerrain(ox, oy, oz, rush);
       const skiSpec = snowSki(SKIS[skiId].preset);
       const next = await createSkierBody({
         terrain,
@@ -610,16 +617,23 @@ export function createMountainSkier({
     return body;
   }
 
-  /** Keep a ragdoll patch ready under the skier, without ever waiting on it to ride. */
+  /**
+   * Keep the ground for a ragdoll sampled under the skier, without ever waiting on it to ride. Only the
+   * sampling is done ahead, a slice a frame; the physics world on it is a single long piece of work, so
+   * it is left until there is a crash to put in it.
+   */
+  let sampledPatch = null, sampling = false;
   function ensurePatch() {
-    if (patchBusy || mode === 'ragdoll') return;
+    if (sampling || patchBusy || mode === 'ragdoll') return;
     const p = rider.state.p;
-    const dx = p[0] - origin.x / M, dz = p[2] - origin.z / M;
-    if (skier && Math.hypot(dx, dz) < RECENTER_DIST) return;
+    const at = sampledPatch || (skier ? { ox: origin.x, oz: origin.z } : null);
+    if (at && Math.hypot(p[0] - at.ox / M, p[2] - at.oz / M) < RECENTER_DIST) return;
     // Centre it a little ahead, where a crash would carry the skier.
     const v = rider.state.v, vh = Math.hypot(v[0], v[2]) || 1;
     const lead = Math.min(14, vh);
-    buildPatch((p[0] + (v[0] / vh) * lead) * M, (p[2] + (v[2] / vh) * lead) * M).catch((e) => console.error(e));
+    const ox = (p[0] + (v[0] / vh) * lead) * M, oz = (p[2] + (v[2] / vh) * lead) * M, oy = surfaceY(ox, oz);
+    sampling = true;
+    createLocalTerrain(ox, oy, oz).then((terrain) => { sampledPatch = { ox, oy, oz, terrain }; }).catch((e) => console.error(e)).finally(() => { sampling = false; });
   }
 
   // --- Drawing the rider ---
@@ -1042,17 +1056,12 @@ export function createMountainSkier({
     await buildPatch(origin.x + p[0] * M, origin.z + p[2] * M, carry);
   }
 
+  const shadowAt = { x: 0, y: 0, z: 0 };
   function updateShadow() {
     const wp = worldPosition();
-    const y = surfaceY(wp.x, wp.z);
-    const above = Math.max(0, (wp.y - y) / M - BODY_HEIGHT);
-    shadowMesh.position.set(wp.x, y + 0.0016, wp.z);
-    // Lie on the slope, not level: a level patch cuts into the hill above and hangs in the air below.
-    const n = rideTerrain.normal(wp.x / M, wp.z / M);
-    shadowMesh.quaternion.setFromUnitVectors(shadowUp, shadowN.set(n[0], n[1], n[2]));
-    const sc = 1 + above * 0.18;
-    shadowMesh.scale.set(sc, sc, 1);
-    shadowMesh.material.opacity = clamp(1 - above / 6, 0.15, 1);
+    const above = Math.max(0, (wp.y - surfaceY(wp.x, wp.z)) / M - BODY_HEIGHT);
+    shadowAt.x = wp.x; shadowAt.y = wp.y; shadowAt.z = wp.z;
+    shadow.update(shadowAt, above);
   }
 
   function nameTrick(ev) {
@@ -1111,7 +1120,7 @@ export function createMountainSkier({
     distanceTraveledM = 0;
     place(mx, mz, heading, (opts.speed ?? 4.8) * 1.6); // dropped in already moving
     // The first ragdoll world loads the physics engine; wait for it so a crash in the first second works.
-    if (!skier) await buildPatch(mx, mz);
+    if (!skier) await buildPatch(mx, mz, null, true);
   }
 
   const restart = () => spawn(spawnPoint.x, spawnPoint.z, { heading: spawnPoint.heading });
@@ -1140,6 +1149,7 @@ export function createMountainSkier({
     if (!active) return;
     const dt = Math.min(dtSec, 0.05);
     clock += dt;
+    if (frameWaiters.length) for (const resume of frameWaiters.splice(0)) resume();
     stepSpray(dt);
 
     if (mode === 'ride') {
@@ -1183,7 +1193,11 @@ export function createMountainSkier({
       const p = rider.state.p;
       const near = skier && Math.hypot(p[0] - origin.x / M, p[2] - origin.z / M) < PATCH_HALF - 8;
       if (!patchBusy && skier && near) seedRagdoll();
-      else if (!patchBusy) buildPatch(p[0] * M, p[2] * M).catch((e) => console.error(e));
+      else if (!patchBusy) {
+        // The ground sampled ahead, if the crash is on it; else sample it here and now.
+        const got = sampledPatch && Math.hypot(p[0] - sampledPatch.ox / M, p[2] - sampledPatch.oz / M) < PATCH_HALF - 8 ? sampledPatch : null;
+        (got ? buildPatch(got.ox, got.oz, null, true, got) : buildPatch(p[0] * M, p[2] * M, null, true)).catch((e) => console.error(e));
+      }
     }
     if (mode === 'ragdoll') {
       if (!patchBusy) {
@@ -1262,7 +1276,7 @@ export function createMountainSkier({
     scene.remove(root);
     spray.dispose();
     shade.dispose();
-    shadowTex.dispose();
+    shadow.dispose();
   }
 
   return {

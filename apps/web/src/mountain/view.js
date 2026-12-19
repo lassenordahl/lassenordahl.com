@@ -6,6 +6,7 @@ import {plantBatches} from './trees.mjs'
 import {stream} from './stream.mjs'
 import {aim,coordinates,landmark,presets,railHeight} from './rail.mjs'
 import {createMountainSkier} from './skier.mjs'
+import {surveyedRuns} from './groom.mjs'
 import {buildLibrary} from '../skier/pose/index.mjs'
 import {mountFeel} from './feel-panel.js'
 
@@ -96,6 +97,11 @@ async function start(){
   if(window.ToolState)window.ToolState.mountBadge()
   // For tuning from the console or by an agent: the skier, its rider state and its feel.
   window.__ski=skier
+  // Where a frame's time goes (ms, smoothed), for tuning: step, stream, trees, render.
+  const perf={step:0,stream:0,trees:0,render:0,frame:0}
+  const lastMs={}
+  const tick=(k,t)=>{const d=performance.now()-t;lastMs[k]=d;perf[k]+=(d-perf[k])*.05}
+  window.__skiPerf={perf,lastMs,renderer,scene,camera,draw:now=>draw(now),get scale(){return resScale},get period(){return period},outerRuns:()=>surveyedRuns(seed)}
 
   let frame=0,last=0,failed=false,idleTimer,idleFrame
   // Night follows the clock here (dark from five until seven), unless ?night=1 or ?night=0 says otherwise; N flips it.
@@ -205,6 +211,77 @@ async function start(){
   }
 
   showBeacon()
+
+  // --- Signposts: a marker at each side of the screen, pointing at the nearest kind of terrain that can be
+  // reached from here by skiing down to it. ---
+  const guideEls=['left','right'].map(side=>{
+    const el=document.createElement('div')
+    el.className='guide '+side
+    el.hidden=true
+    el.innerHTML='<i></i><b></b><span></span>'
+    canvas.parentElement.append(el)
+    return el
+  })
+  const places=[]
+  const place=(kind,p)=>{if(p&&Number.isFinite(p.x)&&Number.isFinite(p.z))places.push({kind,x:p.x,z:p.z,y:surface(p.x,p.z)})}
+  place('Moguls',landmarks.Moguls)
+  place('Terrain park',landmarks.ParkEntry||landmarks.Park)
+  place('Powder field',landmarks.Powder)
+  place('Ice chute',landmarks.Chute)
+  place('Giant slalom',runs[0]?.at(1.5))
+  place('Slalom',runs[1]?.at(1.5))
+  for(const p of features?.ponds||[])place('Frozen lake',p)
+  // A kicker is aimed at from its in-run, above the lip.
+  for(const r of ramps)place('Kicker',{x:r.x-1.2*r.dx,z:r.z-1.2*r.dz})
+  for(const run of runs.slice(2))for(let s=1;s<run.length-1;s+=1)place('Groomed run',run.at(s))
+  const guidePick=[null,null],guideV=new T.Vector3()
+  let guideAt=0
+  function hideGuides(){for(const el of guideEls)el.hidden=true}
+  function updateGuides(now,wp,tel){
+    if(now-guideAt<250)return
+    guideAt=now
+    if(!tel||tel.wipedOut)return hideGuides()
+    const w=canvas.clientWidth,h=canvas.clientHeight
+    guideV.set(wp.x,wp.y,wp.z).project(camera)
+    const mx=(guideV.x*.5+.5)*w,my=(.5-guideV.y*.5)*h
+    // Reachable: below here, on a slope that keeps the skis running, and not a whole mountain away.
+    const best=[new Map(),new Map()]
+    const weigh=t=>{
+      const dx=t.x-wp.x,dz=t.z-wp.z,d=Math.hypot(dx,dz)
+      if(d<2.2||d>42||wp.y-t.y<.13*d)return
+      if(t.kind==='Groomed run'&&tel.snowType==='groomed')return
+      guideV.set(t.x,t.y,t.z).project(camera)
+      const sx=(guideV.x*.5+.5)*w-mx,sy=(.5-guideV.y*.5)*h-my
+      const side=best[sx<0?0:1],had=side.get(t.kind)
+      if(!had||d<had.d)side.set(t.kind,{kind:t.kind,d,sx,sy})
+    }
+    for(const t of places)weigh(t)
+    for(const p of surveyedRuns(seed))weigh({kind:'Groomed run',x:p.x,y:p.y,z:p.z})
+    const nearest=(side,not)=>{
+      let pick=null
+      for(const c of side.values()){
+        // Stay with the place already shown unless another is clearly nearer.
+        const d=c.kind===not?.keep?c.d*.75:c.d
+        if(c.kind!==not?.skip&&(!pick||d<pick.w))pick={...c,w:d}
+      }
+      return pick
+    }
+    const left=nearest(best[0],{keep:guidePick[0]})
+    // The two sides name different things where they can.
+    const right=nearest(best[1],{keep:guidePick[1],skip:left?.kind})||nearest(best[1],{keep:guidePick[1]})
+    ;[left,right].forEach((pick,k)=>{
+      const el=guideEls[k]
+      guidePick[k]=pick?.kind??null
+      el.hidden=!pick
+      if(!pick)return
+      const edge=k?w-mx:-mx
+      const y=Math.max(k?.4*h:.2*h,Math.min(.82*h,my+(Math.abs(pick.sx)>1?edge*pick.sy/pick.sx:pick.sy)))
+      el.style.top=y+'px'
+      el.children[0].style.transform=`rotate(${Math.atan2(pick.sy,pick.sx)}rad)`
+      el.children[1].textContent=pick.kind
+      el.children[2].textContent=Math.round(pick.d/.075/10)*10+' m'
+    })
+  }
 
   // Smart ski drop-in coordinates per landmark (e.g. top of Course, uphill run-in to Ramp).
   function skiDropFor(name){
@@ -334,6 +411,7 @@ async function start(){
     modeBtn.setAttribute('aria-pressed',skiing?'true':'false')
     canvas.classList.toggle('skiing',skiing)
     hud.hidden=!skiing
+    if(!skiing)hideGuides()
     skisEl.hidden=!skiing
     if(!skiing){
       trickEl.hidden=true
@@ -440,16 +518,46 @@ async function start(){
     if(what==='summit')dropSkier('Summit')
   }
 
+  // --- Holding the display's frame rate: if frames keep arriving late, the picture is drawn with fewer
+  // pixels (and stretched) until they stop; when there is room again it is sharpened back up, a step at a time. ---
+  let resScale=1,period=16.7,late=0,counted=0,calm=0,holdOff=0,rawLast=0
+  function pace(now){
+    const dt=now-rawLast
+    rawLast=now
+    if(!(dt>2&&dt<120))return // the first frame, or back from a hidden tab
+    // The display's own interval: the shortest gap seen lately.
+    period=Math.min(dt,period+.004)
+    if(dt>1.45*period)late++
+    if(++counted<90)return
+    const share=late/counted
+    late=counted=0
+    if(holdOff>0)holdOff--
+    let next=resScale
+    if(share>.14){
+      next=Math.max(.5,resScale*.85)
+      // Just sharpened and it did not hold: leave it for a good while.
+      if(calm<0)holdOff=40
+      calm=0
+    }else if(share<.02&&resScale<1&&!holdOff){
+      if(++calm>=5){next=Math.min(1,resScale*1.12);calm=-1}
+    }else if(calm<0)calm=0
+    if(next!==resScale){resScale=next;resize()}
+  }
+
   function draw(now){
     frame=0
     if(failed)return
+    if(mode==='ski')pace(now)
     const dtMs=last?Math.min(40,Math.max(1,now-last)):16.7
     last=now
 
     if(mode==='ski'){
       if(spawning)return
       const input=readSkiInput()
+      let t0=performance.now()
+      perf.frame+=(dtMs-perf.frame)*.05
       skier.step(dtMs/1000,input)
+      tick('step',t0)
       const wp=skier.worldPosition()
       const r=Math.hypot(wp.x,wp.z)
       {
@@ -481,7 +589,9 @@ async function start(){
       const reach=Math.min(3,1/Math.sin(tilt))*Math.max(1,Math.tan(cam.lens*Math.PI/360)/Math.tan(16*Math.PI/180))
       const streamRadius=current.distance*Math.max(.87,Math.min(2,.5*camera.aspect))*reach
       if(camera.fov!==cam.lens){camera.fov=cam.lens;camera.updateProjectionMatrix()}
+      t0=performance.now()
       ready(wp.x,wp.z,streamRadius)
+      tick('stream',t0)
       status.hidden=true
 
       const offset=current.distance*Math.cos(tilt)
@@ -494,9 +604,14 @@ async function start(){
       // On a phone the skier rides in the top third, leaving the screen below for what is coming.
       const high=Math.max(-.8,Math.min(.8,(PHONE?.3:0)+.6*cam.high))
       if(high)camera.rotateX(-Math.atan(high*Math.tan(camera.fov*Math.PI/360)))
+      t0=performance.now()
       trees(camera)
+      tick('trees',t0)
+      t0=performance.now()
       render(now)
+      tick('render',t0)
       updateHud(now)
+      updateGuides(now,wp,skier.telemetry())
       request()
       return
     }
@@ -543,7 +658,7 @@ async function start(){
   function resize(){
     const w=canvas.clientWidth,h=canvas.clientHeight
     if(!w||!h)return
-    renderer.setPixelRatio(Math.min(devicePixelRatio,2,1500/Math.max(w,h)))
+    renderer.setPixelRatio(resScale*Math.min(devicePixelRatio,2,1500/Math.max(w,h)))
     renderer.setSize(w,h,false)
     camera.aspect=w/h
     camera.updateProjectionMatrix()

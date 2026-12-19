@@ -21,8 +21,8 @@
     canvas:active { cursor:grabbing; }
     canvas.skiing:active { cursor:pointer; }
     output { position:absolute; top:50%; left:50%; transform:translate(-50%,-50%); background:#000; color:#fff; padding:10px 14px; pointer-events:none; text-align:center; z-index:4; }
-    #hud { position:absolute; top:12px; left:12px; background:rgba(12,18,28,.72); color:#fff; padding:6px 10px; font-variant-numeric:tabular-nums; letter-spacing:.01em; pointer-events:none; z-index:3; backdrop-filter:blur(4px); -webkit-backdrop-filter:blur(4px); }
-    #wipeout { position:absolute; top:38%; left:50%; transform:translate(-50%,-50%); background:rgba(12,18,28,.86); color:#fff; padding:12px 16px; text-align:center; pointer-events:none; z-index:3; backdrop-filter:blur(4px); -webkit-backdrop-filter:blur(4px); }
+    #hud { position:absolute; top:12px; left:12px; background:rgba(12,18,28,.72); color:#fff; padding:6px 10px; font-variant-numeric:tabular-nums; letter-spacing:.01em; pointer-events:none; z-index:3; }
+    #wipeout { position:absolute; top:38%; left:50%; transform:translate(-50%,-50%); background:rgba(12,18,28,.86); color:#fff; padding:12px 16px; text-align:center; pointer-events:none; z-index:3; }
     #wipeout strong { display:block; margin-bottom:4px; letter-spacing:.04em; text-transform:uppercase; font-size:.95em; }
     .touch-hint { position:absolute; bottom:14px; padding:6px 10px; background:rgba(12,18,28,.45); color:#fff; font-size:12px; letter-spacing:.04em; text-transform:uppercase; pointer-events:none; opacity:0; transition:opacity .12s ease; z-index:3; }
     .touch-hint.on { opacity:1; }
@@ -32,13 +32,18 @@
     #wipeout { pointer-events:auto; }
     #wipeout .ld-chip { margin:8px 3px 0; flex:none; }
     #trick { position:absolute; top:22%; left:50%; transform:translateX(-50%); color:#fff; font-size:1.15em; letter-spacing:.04em; text-transform:uppercase; text-shadow:0 1px 6px rgba(12,18,28,.8); pointer-events:none; z-index:3; white-space:nowrap; }
-    #hike { position:absolute; bottom:18%; left:50%; transform:translateX(-50%); background:rgba(12,18,28,.72); color:#fff; padding:6px 12px; font-size:12px; letter-spacing:.04em; text-transform:uppercase; pointer-events:none; z-index:3; white-space:nowrap; backdrop-filter:blur(4px); -webkit-backdrop-filter:blur(4px); }
+    #hike { position:absolute; bottom:18%; left:50%; transform:translateX(-50%); background:rgba(12,18,28,.72); color:#fff; padding:6px 12px; font-size:12px; letter-spacing:.04em; text-transform:uppercase; pointer-events:none; z-index:3; white-space:nowrap; }
+    .guide { position:absolute; z-index:3; pointer-events:none; display:flex; align-items:center; gap:7px; padding:5px 9px; background:rgba(12,18,28,.78); color:#fff; font-size:11px; letter-spacing:.04em; text-transform:uppercase; white-space:nowrap; transform:translateY(-50%); transition:top .25s linear; }
+    .guide.left { left:12px; }
+    .guide.right { right:12px; flex-direction:row-reverse; }
+    .guide i { width:0; height:0; border-left:10px solid #ffd23f; border-top:5px solid transparent; border-bottom:5px solid transparent; transition:transform .25s linear; }
+    .guide span { opacity:.65; font-variant-numeric:tabular-nums; }
     #note { position:absolute; top:56px; left:50%; transform:translateX(-50%); background:rgba(12,18,28,.8); color:#fff; padding:6px 12px; font-size:12px; letter-spacing:.04em; text-transform:uppercase; pointer-events:none; z-index:3; white-space:nowrap; }
     #skis { position:absolute; top:12px; right:12px; z-index:3; width:250px; color:#fff; }
     .ski-chips { display:flex; gap:4px; }
     .ski-chips .ld-chip { flex:1 1 0; min-width:0; min-height:28px; padding:3px 4px; font-size:11px; background:rgba(12,18,28,.72); color:#fff; }
     .ski-chips .ld-chip[aria-pressed="true"] { background:#fff; color:#000; }
-    .ski-card { margin-top:4px; padding:8px 10px; background:rgba(12,18,28,.72); backdrop-filter:blur(4px); -webkit-backdrop-filter:blur(4px); font-size:12px; line-height:1.5; }
+    .ski-card { margin-top:4px; padding:8px 10px; background:rgba(12,18,28,.72); font-size:12px; line-height:1.5; }
     .ski-model { opacity:.75; margin-bottom:4px; }
     .ski-stat { display:grid; grid-template-columns:64px 1fr; align-items:center; gap:6px; text-transform:capitalize; }
     .ski-stat i { height:5px; background:linear-gradient(90deg,#fff calc(var(--n)*100%),rgba(255,255,255,.18) 0); }

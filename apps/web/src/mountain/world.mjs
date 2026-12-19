@@ -546,6 +546,7 @@ export async function build(r,scene,g,seed=178){
  const features={
   at:(x,z)=>resort.park?.onBox(x,z)?'box':resort.ponds.at(x,z),
   exit:resort.ponds.exit,
+  ponds:resort.ponds.sites.map(({x,z})=>({x,z})),
  }
  const tick=t=>{animate(t);resort.tarns.userData.tick(t)}
  const key=new T.DirectionalLight(0xfff3de,2.16)

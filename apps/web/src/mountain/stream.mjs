@@ -1,4 +1,5 @@
 import {rampSites,rampMesh} from './ramps.mjs'
+import {lodge} from './groom.mjs'
 import {ledge} from './ledge.mjs'
 import {stands,contacts} from './trees.mjs'
 import * as T from 'three'
@@ -33,8 +34,9 @@ export function stream(axis,core,scene,material,groves,redraw,fail,seed=178){
     worker.postMessage({key:tile.key,seed,xs:axisStrip(axis,tile.i),zs:axisStrip(axis,tile.j)})
   }
   worker.onerror=fail
-  worker.onmessage=({data:{key,positions,snow,indices,groom,rim,apron}})=>{
+  worker.onmessage=({data:{key,positions,snow,indices,groom,rim,apron,surveys=[]}})=>{
     busy=false
+    for(const [name,profiles] of surveys)lodge(seed,name,profiles)
     if(wanted.some(t=>t.key===key)){
       // Copy the frozen border verbatim, including its Float32 rounding.
       for(let v=0;v<snow.length;v++){

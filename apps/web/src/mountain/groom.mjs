@@ -140,13 +140,31 @@ function district(h,i,j){
 
 // What the districts do to one point of the outer mountain, for whoever skis it: the same cut and
 // pack shape() gives the tile meshes. (x, z, y: the ungroomed height) -> { y, pack }.
+// Districts the tile worker has already surveyed for this page, by seed and district: a survey is tens
+// of milliseconds of work, which the skier's frame cannot spare. lodge() is called as tiles arrive.
+const surveyed=new Map()
+export function lodge(seed,key,profiles){
+ if(surveyed.size>=96)surveyed.delete(surveyed.keys().next().value)
+ surveyed.set(seed+'/'+key,profiles)
+}
+
+// The runs of the outer mountain surveyed so far, as points down each: [{x, y, z}], about 13 m apart.
+export function surveyedRuns(seed){
+ const out=[]
+ for(const [name,profiles] of surveyed){
+  if(!name.startsWith(seed+'/'))continue
+  for(const {line} of profiles)for(let k=6;k<line.length-12;k+=12)if(line[k].weight>.9)out.push(line[k])
+ }
+ return out
+}
+
 export function districtField(h){
  const cache=new Map()
  const boxed=(i,j)=>{
   const key=i+':'+j
   if(!cache.has(key)){
    if(cache.size>=24)cache.delete(cache.keys().next().value)
-   cache.set(key,district(h,i,j).map(({id,line})=>{
+   cache.set(key,(surveyed.get((h.seed??178)+'/'+key)??district(h,i,j)).map(({id,line})=>{
     const xs=line.map(a=>a.x),zs=line.map(a=>a.z)
     return {id,line,x0:Math.min(...xs)-1.2,x1:Math.max(...xs)+1.2,z0:Math.min(...zs)-1.2,z1:Math.max(...zs)+1.2}
    }))

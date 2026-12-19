@@ -5,7 +5,7 @@ import {BufferAttribute,BufferGeometry} from 'three'
 import {gradeTile} from './groom.mjs'
 import {rimNormal,apronCover} from './core.mjs'
 
-const districts=new Map()
+const districts=new Map(),sent=new Set()
 
 self.onmessage=({data:{key,xs,zs,seed,core}})=>{
   if(core){
@@ -31,5 +31,11 @@ self.onmessage=({data:{key,xs,zs,seed,core}})=>{
   tile.rim=rim
   // The ring of true cover samples just beyond the tile (see apronCover).
   tile.apron=apronCover(new Float32Array(n*m),xs,zs,(x,z)=>h.layers(x,z).depth).grid
-  self.postMessage({key,...tile},Object.values(tile).map(a=>a.buffer))
+  // The districts this tile was graded with, once each, for the skier's own reading of the ground.
+  const surveys=[]
+  for(const [name,profiles] of districts)if(!sent.has(name)){
+    sent.add(name)
+    surveys.push([name,profiles])
+  }
+  self.postMessage({key,surveys,...tile},Object.values(tile).map(a=>a.buffer))
 }
