@@ -585,6 +585,11 @@ export function createRider({ terrain, feel = feelDefaults(), ski = SKIS[DEFAULT
     step,
     reset,
     crash,
+    /** Something light met on the way (a gate pole): keep this share of the speed, and shake a little. */
+    knock(keep = 1, wobble = 0) {
+      s.v = [s.v[0] * keep, s.v[1] * keep, s.v[2] * keep];
+      if (wobble) s.wobble = Math.min(0.85, s.wobble + wobble);
+    },
     setFeel(next) { F = next; },
     setSki(next) { K = next; },
     get ski() { return K; },

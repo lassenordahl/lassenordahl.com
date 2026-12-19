@@ -1,6 +1,6 @@
 # Skier poses as rotations
 
-The kinematic layer under the skier: the 51 still poses in
+The kinematic layer under the skier: the 55 still poses in
 `static/tools/ski/poses/poses.json` turned into a rest pose plus joint rotations,
 stood in one body-relative frame, mirrored, measured against each other,
 joined into a graph and blended. No scene code: it imports only three's math
@@ -10,8 +10,8 @@ as motor targets is the intended next one.
 
 ```js
 import { buildLibrary, buildGraph, sequence, sample, toPositions, CYCLES } from "./pose/index.mjs";
-const library = buildLibrary(posesJson);            // 110 entries: "16", "16m", "15s"...
-const graph = buildGraph(library);                  // 96 nodes, ~500 moves
+const library = buildLibrary(posesJson);            // 118 entries: "16", "16m", "15s"...
+const graph = buildGraph(library);                  // 104 nodes, ~540 moves
 const seq = sequence(library, CYCLES.gs.steps, { loop: true });
 const pose = sample(seq, t);                        // { local, root, stance, air, ... }
 const joints = toPositions(pose);                   // {joint: [x, y, z]} for rig.mjs
@@ -188,7 +188,7 @@ the other.
 `buildGraph(library, { k = 4, into = 2 })` returns `{ nodes, edges, from,
 path, timed }`.
 
-- **Nodes**: every library key not tagged `out` (96).
+- **Nodes**: every library key not tagged `out` (104).
 - **Which moves exist**: `flows(tagA, tagB)` is a directed rule on phases,
   returning a cost multiplier or 0. A turn runs init -> apex -> release on
   one side; the side changes only through release -> init or through a
@@ -257,6 +257,16 @@ Measured over the cycles (see the test's diagnostics): bone length drift
 7e-16 m; skis within 24° of each other in the GS turn, 13° in powder, 37°
 when skating (which is a V on purpose); fastest joint 3 to 5.5 m/s on snow
 and 13.4 m/s in the air cycle.
+
+## Authored poses
+
+Poses 52 to 55 have no frame behind them. `scripts/author-gate-poses.mjs`
+builds them from a description (feet, pelvis, the lines of the spine, hips
+and shoulders, each arm) on exact bone lengths and writes them into
+poses.json marked `authored` and rig `"hand"`. They are the gate-clearing
+moves the game plays (`GATE` in `../ride/animate.mjs`): 52 and 53 after
+Mikaela Shiffrin's slalom cross-block, 54 and 55 after Ted Ligety's line
+through a giant slalom panel. Edit the script and re-run it to change them.
 
 ## Weaknesses
 

@@ -19,6 +19,7 @@ import { bakePowder } from './powder.mjs';
 import { solidGrid } from './solids.mjs';
 import { deckAt } from './ramps.mjs';
 import { createSpray } from './spray.mjs';
+import { createGates } from './gates.mjs';
 import { createSkierBody, SEGMENTS } from '../skier/physics/body/index.mjs';
 import { LUMBAR_Y } from '../skier/physics/body/pose-map.mjs';
 import { createSnow, SNOW } from '../skier/physics/snow/index.mjs';
@@ -204,7 +205,7 @@ export function createMountainSkier({
       }
     }
   }
-  // --- Solid things: whatever is built on the mountain (cabins, lift towers, fences, the snowcat, gates) ---
+  // --- Solid things: whatever is built on the mountain (cabins, lift towers, fences, the snowcat) ---
   const built = structures
     ? solidGrid(structures.objects, { cell: 0.4 * M, groundAt: surfaceY, body: 1.7 * M, skip: structures.skip, soft: structures.soft })
     : null;
@@ -212,8 +213,8 @@ export function createMountainSkier({
   function collide(p, r) {
     if (built) {
       const h = built.hit(p[0] * M, p[1] * M, p[2] * M, r * M);
-      // A race gate is knocked aside; anything else is a wall.
-      if (h) return h.cell.soft ? { kind: 'gate', soft: true, keep: 0.97, nx: h.nx, nz: h.nz, depth: 0 } : { kind: 'wall', nx: h.nx, nz: h.nz, depth: h.depth / M };
+      // A rope line is skied through; anything else is a wall.
+      if (h) return h.cell.soft ? { kind: 'rope', soft: true, keep: 0.97, nx: h.nx, nz: h.nz, depth: 0 } : { kind: 'wall', nx: h.nx, nz: h.nz, depth: h.depth / M };
     }
     const ix = Math.floor(p[0] / 4), iz = Math.floor(p[2] / 4);
     for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
@@ -263,10 +264,71 @@ export function createMountainSkier({
     collide,
     cover: (x, z) => (cover ? cover(x * M, z * M) : 1), // the mountain's snow cover there, for looking into rock
   };
+  // --- Rope lines: a boundary, not a barrier. The skier folds down and goes under. ---
+  const ropeSegs = [];
+  for (const line of structures?.ropes ?? []) {
+    for (let i = 1; i < line.poles.length; i++) {
+      const a = line.poles[i - 1], b = line.poles[i];
+      ropeSegs.push({ ax: a.x / M, az: a.z / M, bx: b.x / M, bz: b.z / M, y: (Math.min(a.y, b.y) + line.height) / M - 0.16 }); // the sag in the middle
+    }
+  }
+  let duck = 0, duckHold = 0;
+  /** Seconds until the skier's path crosses a rope low enough to matter, or Infinity. */
+  function ropeAhead(s, within) {
+    const px = s.p[0], pz = s.p[2], vx = s.v[0], vz = s.v[2];
+    let soonest = Infinity;
+    for (const g of ropeSegs) {
+      if (Math.abs(g.ax - px) > 16 || Math.abs(g.az - pz) > 16) continue;
+      const ex = g.bx - g.ax, ez = g.bz - g.az, den = vx * ez - vz * ex;
+      if (Math.abs(den) < 1e-6) continue;
+      const t = ((g.ax - px) * ez - (g.az - pz) * ex) / den, u = ((g.ax - px) * vz - (g.az - pz) * vx) / den;
+      // Flying over the top of it needs no duck.
+      if (t < -0.02 || t > within || u < -0.03 || u > 1.03 || s.p[1] + s.v[1] * t > g.y + 0.2) continue;
+      if (t < soonest) soonest = t;
+    }
+    return soonest;
+  }
+  function rideRopes(dt) {
+    const s = rider.state, t = ropeSegs.length ? ropeAhead(s, 0.45) : Infinity;
+    // Down before the rope arrives, and stay down until the shoulders are through.
+    if (t < 0.45) duckHold = Math.max(duckHold, t + 0.18);
+    duckHold = Math.max(0, duckHold - dt);
+    duck += ((duckHold > 0 ? 1 : 0) - duck) * (1 - Math.exp(-dt / (duckHold > 0 ? 0.06 : 0.14)));
+  }
+
   let feel = feelDefaults();
   let skiId = DEFAULT_SKI;
   const rider = createRider({ terrain: rideTerrain, feel, ski: SKIS[skiId] });
   const animator = createAnimator(library);
+
+  // --- Race gates: poles that fold, and the move the body makes to clear one (gates.mjs) ---
+  const gates = structures?.gates?.length ? createGates(structures.gates, { metre: M, groundAt: surfaceY }) : null;
+  // What the animator is told: how far into the move (w), how far from reaching to the hit itself
+  // (punch), which side the pole is on, which discipline, and whether it is blocked or run over.
+  const gateCue = { w: 0, punch: 0, right: false, kind: 'slalom', how: 'block' };
+  let gateHold = 0;
+  function rideGates(dt) {
+    if (!gates) return;
+    const s = rider.state;
+    let want = 0, punch = 0;
+    for (const hit of gates.touch(s)) {
+      rider.knock(hit.keep, hit.how === 'over' ? 0.08 : 0);
+      Object.assign(gateCue, { right: !hit.left, kind: hit.kind, how: hit.how });
+      gateHold = 0.14;
+      // Snow shaken off the pole where it was struck.
+      emitSpray(hit.x, hit.y + 0.3 * M, hit.z, s.v[0] * 0.3 * M, 0.6 * M, s.v[2] * 0.3 * M, hit.how === 'over' ? 8 : 4, 2.5, 1, BURST);
+    }
+    const next = s.grounded && gateHold <= 0 ? gates.ahead(s) : null;
+    if (gateHold > 0) { gateHold -= dt; want = punch = 1; }
+    else if (next) {
+      Object.assign(gateCue, { right: !next.left, kind: next.kind, how: next.how });
+      want = 1 - smoothstep((next.t - 0.1) / 0.3);
+      punch = 1 - smoothstep(next.t / 0.16);
+    }
+    if (!s.grounded) want = punch = 0;
+    gateCue.w += (want - gateCue.w) * (1 - Math.exp(-dt / (want > gateCue.w ? 0.05 : 0.16)));
+    gateCue.punch += (punch - gateCue.punch) * (1 - Math.exp(-dt / (punch > gateCue.punch ? 0.035 : 0.14)));
+  }
 
   // --- Visuals: the box skier, a pair of skis per model, shadow, spray ---
   const root = new THREE.Group();
@@ -328,8 +390,11 @@ export function createMountainSkier({
   // Snow in the air (spray.mjs).
   const spray = createSpray({ metre: M });
   root.add(spray.points);
-  const clearSpray = () => spray.clear();
-  const stepSpray = (dt) => spray.step(dt);
+  // The shade a cloud of snow lays on the ground under it: its own layer, drawn beneath the snow in the air.
+  const shade = createSpray({ metre: M, max: 1400, order: 2 });
+  root.add(shade.points);
+  const clearSpray = () => { spray.clear(); shade.clear(); };
+  const stepSpray = (dt) => { spray.step(dt); shade.step(dt); };
   /** Throw `count` puffs from a point (mountain units) with a velocity (units/s). `look` is spray.emit's options. */
   function emitSpray(x, y, z, vx, vy, vz, count, spread = 3.4, grey = 1, look = {}) {
     spray.emit(x, y, z, vx, vy, vz, count, { spread, grey, ...look });
@@ -337,9 +402,23 @@ export function createMountainSkier({
   // What each kind of snow in the air looks like.
   const EDGE = { size: [0.14, 0.3], life: [0.25, 0.55], grow: 1.4, alpha: 0.85, up: [0.6, 2.2], jitter: 0.3 }; // fine, fast, off an edge
   const PLUME = { size: [0.35, 0.8], life: [0.6, 1.2], grow: 1.8, alpha: 0.7, weight: 0.55, drag: 2.2, up: [1.5, 4.5], jitter: 0.7 }; // thrown from a turn in deep snow
-  const CLOUD = { size: [0.7, 1.5], life: [1.0, 2.0], grow: 1.5, alpha: 0.36, weight: 0.06, drag: 2.6, up: [0.2, 1.2], jitter: 1.0 }; // what hangs behind
+  const CLOUD = { size: [0.7, 1.5], life: [1.0, 2.0], grow: 1.5, alpha: 0.3, weight: 0.06, drag: 2.6, up: [0.2, 1.2], jitter: 1.0, soft: 0.85 }; // what hangs behind
   const BURST = { size: [0.3, 0.75], life: [0.5, 1.0], grow: 1.6, alpha: 0.75, weight: 0.7, drag: 2, up: [1, 4], jitter: 0.8 }; // a landing, a crash
   const CHIPS = { size: [0.06, 0.14], life: [0.4, 0.8], grow: 0, alpha: 1, up: [1, 3.4], jitter: 0.4 }; // rock
+  // What a ski throws, by the snow it is in. vary: the range of speeds one throw leaves at.
+  const GRAIN = { size: [0.05, 0.12], life: [0.22, 0.5], grow: 0, alpha: 0.95, weight: 1.1, drag: 0.9, up: [0, 0.5], jitter: 0.12, soft: -1, vary: [0.3, 1] }; // crystals cut from groomed snow
+  const SHARD = { size: [0.025, 0.05], life: [0.2, 0.4], grow: 0, alpha: 0.9, weight: 1.2, drag: 0.6, up: [0, 0.3], jitter: 0.1, soft: -1, vary: [0.5, 1] }; // scraped off ice
+  const SPRITZ = { size: [0.09, 0.2], life: [0.25, 0.5], grow: 1.3, alpha: 0.7, weight: 0.8, drag: 1.8, up: [0, 0.5], jitter: 0.15, soft: 0.2, vary: [0.35, 1] }; // the body of the sheet off a carving edge
+  const DUST = { size: [0.14, 0.32], life: [0.35, 0.7], grow: 1.6, alpha: 0.75, weight: 0.5, drag: 1.3, up: [0.1, 0.8], jitter: 0.25, soft: 0.4, vary: [0.4, 1] }; // the body of a skid's wall
+  const VEIL = { size: [0.3, 0.6], life: [0.6, 1.3], grow: 2.2, alpha: 0.16, weight: 0.05, drag: 3, up: [0.2, 1], jitter: 0.4, soft: 1 }; // fine snow streaming off hard-pack
+  // Powder in the air is one soft body, not separate lumps: big overlapping puffs with dissolved edges that
+  // leave fast, stall, swell and thin out, over a shade on the snow. shadow: how dark that shade is.
+  const WAKE = { size: [0.2, 0.5], life: [0.4, 0.9], grow: 1.5, alpha: 0.8, weight: 0.6, drag: 2.2, up: [0.2, 1], jitter: 0.35, soft: 0.45, vary: [0.6, 1], shadow: 0.1 }; // powder parting round the legs
+  const BILLOW = { size: [0.5, 1.3], life: [0.9, 1.9], grow: 1.5, alpha: 0.8, weight: 0.32, drag: 2.7, up: [0.3, 1.8], jitter: 0.6, soft: 0.55, vary: [0.4, 1], shadow: 0.2 }; // the wall a powder turn throws
+  const CREST = { size: [0.25, 0.6], life: [0.5, 1.1], grow: 1.6, alpha: 0.9, weight: 0.5, drag: 2.2, up: [0.8, 2.6], jitter: 0.4, soft: 0.3, vary: [0.6, 1.15] }; // the bright leading edge of it
+  const CLUMP = { size: [0.07, 0.15], life: [0.4, 0.9], grow: 0.2, alpha: 0.95, weight: 1, drag: 0.8, up: [0.5, 2.2], jitter: 0.4, vary: [0.5, 1] }; // lumps of it
+  const HANG = { size: [1.0, 2.2], life: [1.8, 3.4], grow: 1.5, alpha: 0.26, weight: 0.015, drag: 3, up: [0.1, 0.9], jitter: 1.0, soft: 0.9, shadow: 0.07 }; // what stays in the air
+  const rnd = (lo, hi) => lo + Math.random() * (hi - lo);
 
   // --- State ---
   let mode = 'ride'; // 'ride' | 'falling' (crashed, waiting on the ragdoll patch) | 'ragdoll'
@@ -579,7 +658,9 @@ export function createMountainSkier({
       const w = world({ x: a.x, y: 0, z: a.z });
       return (height(w[0], w[2]) - s.sink + ANKLE_HEIGHT - w[1]) * Y[1];
     };
-    const { J } = animator.update(s, style, dt, footLift, [X[1], Y[1], Z[1]]);
+    // Ducking under a rope is drawn as a tuck; the rider itself carries on as it was.
+    const shown = duck > 0.02 ? { ...s, tuck: Math.max(s.tuck, duck), crouchTime: 0 } : s;
+    const { J } = animator.update(shown, style, dt, footLift, [X[1], Y[1], Z[1]], gateCue);
     joints = {};
     for (const name in J) joints[name] = world(J[name]);
 
@@ -684,6 +765,14 @@ export function createMountainSkier({
     prevMid = mid;
 
     // --- snow in the air. Counts are per 1/60 s, so a slow frame throws as much as a fast one. ---
+    // What leaves the snow depends on what the snow is and what the ski is doing to it:
+    //   groomed, carving   a thin low sheet of crystals jetting from under the loaded edge, more and
+    //                      higher the harder the ski is edged and pressed; a clean flat run throws nothing
+    //   groomed, skidding  a wide wall of crystals and dust thrown the way the skis are sliding
+    //   ice                next to nothing: a few bright chips scraped off, low and fast
+    //   powder             snow parts round the shins; a turn throws an opaque billowing wall from the
+    //                      outside of the arc, head-high in the deepest snow, and the lightest of it
+    //                      hangs in the air behind as a veil
     emitDebt = Math.min(3, emitDebt + dt * 60);
     const ticks = Math.floor(emitDebt);
     emitDebt -= ticks;
@@ -691,43 +780,99 @@ export function createMountainSkier({
     const vh = Math.hypot(s.v[0], s.v[2]) || 1, fx = s.v[0] / vh, fz = s.v[2] / vh;
     const pace = clamp(s.speed / 9, 0, 1.4);
     const deep = clamp(s.sink / 0.32, 0, 1);
-    for (let tick = 0; tick < ticks; tick++) {
-      // Off the edge: a fine fan from the outside ski, a wall of it when the skis are thrown sideways.
-      const amount = clamp(s.skid * 1.1 + s.slide * 0.8 + Math.abs(s.edge) * 0.3, 0, 1.6) * pace * (1 - 0.6 * deep);
-      if (amount > 0.12 && Math.random() < amount * 1.4) {
-        const a = joints[(out > 0 ? 'l' : 'r') + 'ankle'];
-        const y = surfaceY(a[0] * M, a[2] * M) + 0.004;
-        emitSpray(a[0] * M, y, a[2] * M, (s.v[0] * 0.35 + lx * 2.6 * amount) * M, (0.4 + amount * 1.6) * M, (s.v[2] * 0.35 + lz * 2.6 * amount) * M,
-          1 + Math.round(amount * 2.5), 2.6, 1, EDGE);
+    const edge = Math.abs(s.edge), load = clamp(s.load, 0, 2);
+    const ice = s.snow.ice ? 1 : 0, rock = s.snow.rock > 0.5;
+    // Hard snow under the ski: none where there is deep loose snow, whether or not the ski has sunk into it.
+    const firm = rock ? 0 : (1 - Math.max(deep, clamp((s.snow.depth - 0.05) / 0.2, 0, 1))) * (1 - ice);
+    const loose = clamp(s.snow.depth / 0.05, 0.6, 1); // how much there is lying on the hard snow to throw
+    // Sideways speed of the skis over the snow, and which way: a skid throws snow where the skis are going.
+    const vLeft = s.v[0] * sx + s.v[2] * sz;
+    const vlat = Math.max(Math.abs(vLeft), s.speed * slip, s.skid * 2);
+    const skidSign = Math.abs(vLeft) > 0.6 ? Math.sign(vLeft) : out;
+    const outSide = out > 0 ? 'l' : 'r', inSide = out > 0 ? 'r' : 'l';
+    const some = (x) => Math.floor(x + Math.random());
+    // Throw from a point along a ski (0 tail .. 1 tip): `across` m/s sideways (sign: to the skier's left),
+    // `up` m/s off the snow, carrying `carry` of the skier's own velocity.
+    const throwFrom = (side, t, across, up, carry, count, spread, look, lift = 0.01, off = 0) => {
+      if (count <= 0) return;
+      const c = prevSki[side], back = Math.random() * s.speed / 60 * M;
+      const o = Math.sign(across) * off * M; // start this far out to the side it is thrown to
+      const x = lerp(c.tail[0], c.tip[0], t) - fx * back + sx * o, z = lerp(c.tail[1], c.tip[1], t) - fz * back + sz * o;
+      emitSpray(x, surfaceY(x, z) + lift * M, z,
+        (s.v[0] * carry + sx * across + s.n[0] * up) * M, (s.v[1] * carry + s.n[1] * up) * M, (s.v[2] * carry + sz * across + s.n[2] * up) * M,
+        count, spread, 1, look);
+      if (look.shadow) {
+        // Its shade slides along the snow under it: the same throw with the part that leaves the ground taken out.
+        const vx = s.v[0] * carry + sx * across, vz = s.v[2] * carry + sz * across, vy = -(vx * s.n[0] + vz * s.n[2]) / Math.max(0.3, s.n[1]);
+        shade.emit(x, surfaceY(x, z) + 0.02 * M, z, vx * M, vy * M, vz * M, some(count * 0.6), {
+          spread: spread * 0.6, up: [0, 0], jitter: look.jitter, size: [look.size[0] * 1.3, look.size[1] * 1.5], life: look.life, grow: look.grow,
+          alpha: look.shadow, weight: 0, drag: look.drag, grey: 2, soft: 1, vary: look.vary || [1, 1],
+        });
       }
-      if (deep > 0.12 && s.speed > 1.2) {
+    };
+    for (let tick = 0; tick < ticks; tick++) {
+      if (firm > 0.05 && s.speed > 1.5) {
+        // A carve: the edge cuts a groove and what it cuts jets out from under the boot and behind it.
+        const carve = edge * load * pace;
+        if (carve > 0.1) {
+          const across = (0.7 + 2.8 * edge) * (0.5 + 0.5 * pace) * out, up = Math.abs(across) * (0.2 + 0.75 * edge);
+          // It was lying still and is only pushed aside, so it keeps little of the skier's speed and is left
+          // behind as a tail along the outside of the arc.
+          const n = carve * 7 * loose * firm;
+          throwFrom(outSide, rnd(0.08, 0.55), across, up, 0.3, some(n), 0.9, GRAIN);
+          throwFrom(outSide, rnd(0.05, 0.5), across * 0.8, up * 0.8, 0.26, some(n * 0.9), 0.8, SPRITZ, 0.03);
+          throwFrom(inSide, rnd(0.08, 0.5), across * 0.7, up * 0.6, 0.3, some(n * 0.3), 0.7, GRAIN);
+          // Really leaning on it at speed: the finest of it streams off the tail as a low veil.
+          if (carve > 0.8 && s.speed > 9) throwFrom(outSide, rnd(0, 0.2), across * 0.4, 0.8 + edge, 0.32, some((carve - 0.8) * 0.9 * firm), 0.8, VEIL, 0.15);
+        }
+        // A skid, a slide, a hockey stop: the whole length of both skis ploughs a wall of it.
+        if (vlat > 0.8) {
+          const k = clamp(vlat / 5, 0, 1.6) * (0.75 + 0.25 * loose) * firm; // a sliding edge scrapes its own snow loose
+          // The base of the ski is a plough: the snow leaves square to the ski at the speed the ski is
+          // sliding, so it flies on ahead of a skier who is stopping.
+          const across = (1.05 * vlat + 0.6) * skidSign, up = vlat * (0.16 + 0.3 * edge) + 0.4;
+          for (const side of ['l', 'r']) {
+            throwFrom(side, Math.random(), across, up, 0.12, some(k * 9), 1.2, { ...GRAIN, drag: 0.5 }, 0.01, 0.1);
+            throwFrom(side, Math.random(), across * 0.85, up * 0.8, 0.1, some(k * 4), 1.4, DUST, 0.05, 0.15);
+          }
+          if (k > 0.5) throwFrom(outSide, Math.random(), across * 0.5, 1.2, 0.1, some((k - 0.5) * 0.8), 1, VEIL, 0.3, 0.3);
+        }
+      }
+      // Ice gives almost nothing back: a scrape of bright chips, and only when the skis are across it.
+      if (ice && s.speed > 2 && (vlat > 0.8 || edge * load > 0.5)) {
+        const k = clamp(vlat / 6, 0.15, 1.2);
+        throwFrom(Math.random() < 0.5 ? 'l' : 'r', Math.random(), (0.4 * vlat + 0.6) * skidSign, 0.25, 0.6, some(k * 2.2), 0.7, SHARD);
+      }
+      if ((deep > 0.1 || s.snow.depth > 0.12) && firm < 0.9 && s.speed > 1.2 && !rock && !ice) {
         const go = clamp(s.speed / 10, 0.15, 1.3);
-        // Snow breaks round both shins and is carried along, up to the knees and over when it is deep.
+        // Running straight, the snow parts round the shins and rolls off low to both sides.
         for (const side of ['l', 'r']) {
-          if (Math.random() > 0.3 + deep * 0.7) continue;
-          const a = joints[side + 'ankle'], k = joints[side + 'knee'], t = Math.random() * deep;
-          const px = a[0] + (k[0] - a[0]) * t + fx * 0.3, pz = a[2] + (k[2] - a[2]) * t + fz * 0.3;
           const o = side === 'l' ? 1 : -1;
-          emitSpray(px * M, (a[1] + (k[1] - a[1]) * t) * M + 0.002, pz * M,
-            (s.v[0] * 0.8 + sx * o * 1.8) * M, (0.5 + deep * 2.2) * go * M, (s.v[2] * 0.8 + sz * o * 1.8) * M,
-            1 + Math.round(deep * 2 * go), 2.2 + deep * 2, 1, { ...EDGE, size: [0.2, 0.2 + 0.3 * deep], life: [0.3, 0.7] });
+          throwFrom(side, rnd(0.5, 0.9), o * (1 + 1.3 * go), (0.4 + 1.7 * deep) * go, 0.78, some(deep * go * 1.8), 1.2 + deep,
+            { ...WAKE, size: [0.2, 0.3 + 0.35 * deep] }, 0.05 + 0.3 * deep * Math.random());
         }
-        // A turn in it throws a plume out and up from the outside of the arc: head-high in the deepest snow.
-        const turn = Math.max(Math.abs(s.edge), s.slide, slip * 1.2) * deep * go;
-        if (turn > 0.15 && Math.random() < turn * 1.6) {
-          const a = joints[(out > 0 ? 'l' : 'r') + 'ankle'];
-          emitSpray((a[0] + lx * 0.3) * M, surfaceY(a[0] * M, a[2] * M) + 0.006, (a[2] + lz * 0.3) * M,
-            (s.v[0] * 0.45 + lx * (2 + 4.5 * turn)) * M, (1 + 4 * turn) * M, (s.v[2] * 0.45 + lz * (2 + 4.5 * turn)) * M,
-            2 + Math.round(turn * 4), 3.2, 1, { ...PLUME, size: [0.3 + 0.2 * deep, 0.6 + 0.5 * deep] });
+        // A turn loads the outside of the arc and throws a wall of it out and up.
+        // A ski that floats still has all that snow beside it to push: the wall goes by the snow, not the sink.
+        const bank = Math.max(deep, 0.8 * clamp(s.snow.depth / 0.45, 0, 1));
+        const turn = Math.max(edge * load * 0.8, slip * 1.5, s.slide) * bank * go;
+        if (turn > 0.1) {
+          const across = (2.2 + 5 * turn) * skidSign, up = (1 + 3.8 * turn) * (0.4 + 0.6 * bank);
+          const big = [0.45 + 0.3 * bank, 0.8 + 0.9 * bank];
+          throwFrom(outSide, rnd(0.2, 1), across, up, 0.5, some(0.8 + turn * 6), 2.4, { ...BILLOW, size: big }, 0.15, 0.5);
+          throwFrom(outSide, rnd(0.4, 1), across * 1.2, up * 1.25, 0.55, some(turn * 5), 2.4, CREST, 0.2, 0.5);
+          throwFrom(outSide, rnd(0.3, 1), across * 1.3, up * 1.4, 0.55, some(turn * 2), 2.6, CLUMP, 0.1, 0.3); // lumps that outrun the cloud
+          throwFrom(outSide, rnd(0.2, 0.8), across * 0.45, up * 0.5, 0.3, some(turn * 2), 1.4, HANG, 0.5, 0.6);
+          // Deep enough and it comes up over the skis and breaks round the body.
+          if (bank > 0.6 && turn > 0.45) throwFrom(inSide, rnd(0.6, 1), across * 0.3, up * 1.1, 0.8, some((turn - 0.45) * 3), 1.6, { ...CREST, alpha: 0.75 }, 0.4);
         }
-        // And a cloud of the lightest snow is left hanging in the air behind.
-        if (Math.random() < deep * go * 0.9) {
+        // And the lightest of it is left hanging in the air behind, turn or no turn.
+        if (Math.random() < deep * go * 0.45) {
           emitSpray((s.p[0] - fx * 0.6) * M, surfaceY(s.p[0] * M, s.p[2] * M) + 0.3 * M, (s.p[2] - fz * 0.6) * M,
-            s.v[0] * 0.32 * M, 0.3 * M, s.v[2] * 0.32 * M, 1 + Math.round(deep * go), 1.6, 1, CLOUD);
+            s.v[0] * 0.3 * M, s.v[1] * 0.3 * M, s.v[2] * 0.3 * M, 1, 1.4, 1, { ...HANG, alpha: 0.16, shadow: 0 });
         }
       }
       // Rock under the skis: chips and grit.
-      if (s.snow.rock > 0.5 && s.speed > 0.5) {
+      if (rock && s.speed > 0.5) {
         emitSpray(wp.x, surfaceY(wp.x, wp.z) + 0.004, wp.z, s.v[0] * 0.4 * M, 1.4 * M, s.v[2] * 0.4 * M, 6, 3, 0.34, CHIPS);
       }
     }
@@ -914,6 +1059,8 @@ export function createMountainSkier({
     rebuildSolids();
     rider.reset({ x: mx / M, z: mz / M, yaw: heading, speed });
     animator.reset();
+    gateCue.w = gateCue.punch = gateHold = 0;
+    duck = duckHold = 0;
     mode = 'ride';
     crash = null;
     trick = null;
@@ -1011,6 +1158,8 @@ export function createMountainSkier({
         }
       }
       if (mode === 'ride') {
+        rideGates(dt);
+        rideRopes(dt);
         poseRide(dt);
         stampRide(dt);
       }
@@ -1042,7 +1191,10 @@ export function createMountainSkier({
     if (lastPos) {
       const dm = Math.hypot(wp.x - lastPos[0], wp.z - lastPos[1]) / M;
       if (dm < 20) distanceTraveledM += dm;
+      // A tumbling body takes the gates down with it.
+      if (gates && mode === 'ragdoll' && dm < 20 && dt > 0) gates.sweep([wp.x / M, wp.y / M - BODY_HEIGHT, wp.z / M], [(wp.x - lastPos[0]) / M / dt, 0, (wp.z - lastPos[1]) / M / dt]);
     }
+    if (gates) gates.update(dt);
     lastPos = [wp.x, wp.z];
     updateShadow();
   }
@@ -1096,6 +1248,7 @@ export function createMountainSkier({
     powder.texture.dispose();
     scene.remove(root);
     spray.dispose();
+    shade.dispose();
     shadowTex.dispose();
   }
 
@@ -1112,6 +1265,10 @@ export function createMountainSkier({
     feel: () => feel,
     ski: () => skiId,
     rider,
+    ducking: () => duck, // 0..1: folding down under a rope line
+    ropes: ropeSegs,
+    gates, // the race gates (gates.mjs): poles, their lean, what is coming up
+    gateCue,
     skiArt, // per model: the painted meshes and material (the art is material.map.image)
     terrain: rideTerrain,
     snowfield,

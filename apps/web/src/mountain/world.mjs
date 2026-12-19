@@ -23,7 +23,7 @@ import {deckAt} from './ramps.mjs'
 import {inIce} from './chute.mjs'
 import {pondSites,shapePonds,pondField,pondMeshes,shoreRing} from './ponds.mjs'
 import {planPark,buildPark} from './park.mjs'
-import {painter,netFence,ropeLine,runEdge,crossedPoles} from './fences.mjs'
+import {painter,netFence,ropeLine,runEdge,crossedPoles,openRing} from './fences.mjs'
 import {lightMasts,nightLights} from './lights.mjs'
 import {animalTracks} from './tracks.mjs'
 
@@ -171,17 +171,22 @@ export async function prepareWorld(g,seed,load){
  }
  for(const tarn of ponds.sites){
   if(tarn.kind==='frozen')continue
-  const ring=shoreRing(tarn,1.24)
-  ropeLine(roping,surface,ring)
-  for(const k of [3,12,21])crossedPoles(roping,surface,...shoreRing(tarn,1.36)[k],k)
+  // Roped all round but for a 6 m way in on the uphill side.
+  const {line,gap}=openRing(shoreRing(tarn,1.24),surface)
+  ropeLine(roping,surface,line)
+  for(const k of [3,12,21]){
+   const [x,z]=shoreRing(tarn,1.36)[k]
+   if(Math.hypot(x-gap[0],z-gap[1])>.4)crossedPoles(roping,surface,x,z,k)
+  }
  }
  const ropes=roping.mesh('Rope lines')
  assets.add(edging.mesh('Piste netting and floodlights'),ropes)
  if(park)assets.add(park.group)
  const wild=(x,z,pad)=>excluded(x,z,pad+.05)||ponds.inside(x,z,pad)||cabins.some(([u,v])=>Math.hypot(x-u,z-v)<.3+pad)
- const resort={ponds,park,lamps,soft:[ropes,...(park?.soft??[])],skip:park?.skip??[],
+ // Rope lines are ducked under, so they are not among the things to run into.
+ const resort={ponds,park,lamps,soft:park?.soft??[],skip:[ropes,...(park?.skip??[])],ropes:[...roping.ropes,...(park?.ropes??[])],
    tarns:pondMeshes(ponds.sites,bare),tracks:animalTracks(surface,trees,wild,seed)}
- const landmarks={Course:runs[0].at(3),Moguls:mesh.userData.moguls,
+ const landmarks={Course:runs[0].at(3),Slalom:runs[1]?.at(3),Moguls:mesh.userData.moguls,
    Ramp:ramps.reduce((a,b)=>!a||Math.hypot(b.x,b.z)<Math.hypot(a.x,a.z)?b:a,null),
    Catwalk:links[0]?.at(links[0].length/2),Chute:site(3),Lip:lip,Lifts:routes.at(-1)?.[0],Powder:site(2),Park:park?.middle,ParkEntry:park?.entry,Pond:ponds.sites[0]}
  return {h,surface,mesh,runs,links,trees,roots,assets,chairs,animate,routes,ramps,guards,cabins,courses,landmarks,resort,chute}
@@ -522,7 +527,8 @@ export async function build(r,scene,g,seed=178){
    {reach:Math.min(24,axis.at(-1)-1,-axis[0]-1)})
  scene.add(debrisMeshes(debris.items))
  // What stands on the mountain, for the skier to run into (solids.mjs).
- const structures={objects:assets.children.slice(),soft:[...courses,...resort.soft],skip:[...chairs,...resort.skip]}
+ // Race gates are not in that grid: they fold (gates.mjs).
+ const structures={objects:assets.children.slice(),soft:resort.soft,skip:[...chairs,...resort.skip,...courses],gates:courses,ropes:resort.ropes}
  // Lakes, animal tracks and the night are drawn but never stood on, hit or baked into the shadows.
  for(const m of resort.tarns.userData.materials){
   m.uniforms.horizon.value=horizon

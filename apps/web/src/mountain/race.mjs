@@ -3,24 +3,40 @@ import {brush} from './pigment.mjs'
 
 // Horizontal world distances, shared with the dye shader. Leave the whole
 // runout ungated; the snowcat parks there.
-const start=1.24, spacing=.88
-const count=run=>Math.max(0,1+Math.floor((run.length-2.15-start)/spacing))
-// The dye ladder is the racing corridor and fills half the piste: its two
-// rails are a quarter of the run's width either side of the line. The line
-// swings so the outer rail reaches the groomed edge at every turn.
+const start=1.24
+// Two courses. Giant slalom: panels 11.7 m apart down the hill. Slalom: single
+// poles 9.3 m apart, set for what a slalom ski carves when it is rolled from
+// edge to edge about every half second (9 to 10 m a turn, 1.3 to 1.7 m either
+// side of the line; an all-mountain ski at that rhythm swings half as far).
+// The turning pole stands .85 m off the line, so a carved arc takes the feet
+// round the outside of it with the body leaning across its foot.
+const COURSE={gs:{spacing:.88,pole:.104},slalom:{spacing:.7,pole:.125,turn:.064,gate:.3}}
+/** Which course a race piste carries: giant slalom on the first, slalom on the second. */
+export const courseKind=run=>run.id===1?'slalom':'gs'
+const count=run=>Math.max(0,1+Math.floor((run.length-2.15-start)/COURSE[courseKind(run)].spacing))
+// The dye ladder is the racing corridor. Giant slalom fills half the piste: its
+// two rails are a quarter of the run's width either side of the line, and the
+// line swings so the outer rail reaches the groomed edge at every turn. In
+// slalom the rails run through the turning pole and the outside pole.
 function layout(run){
+  const kind=courseKind(run),{spacing,turn,gate}=COURSE[kind]
   let narrow=Infinity
   for(let s=start;s<=start+Math.max(0,count(run)-1)*spacing+.01;s+=.04)
     narrow=Math.min(narrow,run.at(s).halfWidth)
+  if(kind==='slalom'){
+    const ladder=Math.min(gate,narrow-.03-turn)/2
+    return {kind,spacing,ladder,swing:turn+ladder,inset:0}
+  }
   const ladder=narrow/2
-  return {ladder,swing:narrow-ladder-.045}
+  return {kind,spacing,ladder,swing:narrow-ladder-.045,inset:.02}
 }
 const red=[0x861f39,0xe62e36,0xff6946,0xffb583]
 const blue=[0x162b66,0x164ec3,0x2588ef,0x94d6ff]
 
 // A gate is two panels standing just inside the ladder's rails: the turning
 // panel on the inner rail, the outside panel on the outer one.
-const pole=.104, panel=.05, cloth=[.054,.097]
+// A slalom gate is two bare poles, the turning pole and the outside pole.
+const panel=.05, cloth=[.054,.097]
 // Key light, as in world.mjs; shadows fall away from it.
 const sun=new T.Vector3(.9,.81,-.44).normalize()
 
@@ -37,10 +53,15 @@ function castOnSnow(heightAt,x,y,z){
 
 export function raceCourse(heightAt,run){
   const pos=[],rgb=[],indices=[],gates=[]
+  // What folds: every pole's foot, and for each vertex the pole (or the two
+  // poles, for cloth) it hangs from. gates.mjs turns the poles about their feet.
+  const feet=[],bindA=[],bindB=[],bindT=[]
+  const bound=(a,b=a,t=0)=>{while(bindA.length<pos.length/3){bindA.push(a);bindB.push(b);bindT.push(t)}}
   let seed=178+run.id
   const jitter=a=>a*((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/2147483648-1)
   const mark=brush(jitter,pos,rgb,indices)
-  const {swing,ladder}=layout(run)
+  const {kind,spacing,swing,ladder,inset}=layout(run)
+  const pole=COURSE[kind].pole
   for(let i=0;i<count(run);i++){
     const s=start+i*spacing, side=i%2?1:-1
     const {x,z,dx,dz}=run.at(s)
@@ -50,27 +71,34 @@ export function raceCourse(heightAt,run){
       return {x:px,y:heightAt(px,pz),z:pz}
     }
     // Turning panel first, each panel listed from the line outward.
-    const inner=swing-ladder+.02,outer=swing+ladder-.02
-    const panels=[[inner,inner-panel],[outer-panel,outer]]
+    const inner=swing-ladder+inset,outer=swing+ladder-inset
+    const panels=(kind==='slalom'?[[inner],[outer]]:[[inner,inner-panel],[outer-panel,outer]])
       .map(pair=>pair.map(u=>foot(side*u)))
     const poles=panels.flat()
     const shadows=panels.map(pair=>({
       poles:pair.map(p=>[[p.x,p.z],castOnSnow(heightAt,p.x,p.y+pole,p.z)]),
-      cloth:pair.flatMap(p=>cloth.map(h=>castOnSnow(heightAt,p.x,p.y+h,p.z)))
+      cloth:pair.length>1?pair.flatMap(p=>cloth.map(h=>castOnSnow(heightAt,p.x,p.y+h,p.z))):[]
     }))
-    gates.push({s,side,color:side>0?'blue':'red',poles,panels,shadows})
+    gates.push({s,side,kind,color:side>0?'blue':'red',poles,panels,shadows})
     const across=[dz,0,-dx]
+    for(const [k,pair] of panels.entries())for(const p of pair){
+      p.index=feet.length
+      feet.push({x:p.x,y:p.y,z:p.z,h:pole,kind,gate:i,panel:k,turning:k===0,side,mates:pair})
+    }
     for(const p of poles){
       // Sunk a little into the snow, with a dark collar where it is drilled in.
       const at=(y,d=0)=>[p.x+dx*d,p.y+y,p.z+dz*d]
       mark(at(-.014),at(pole),across,.0024,.0023,palette[0],.05)
       mark(at(-.008,-.0007),at(pole-.001,-.0007),across,.0019,.0019,palette[1],.04)
       mark(at(pole-.024,-.002),at(pole-.002,-.002),across,.0011,.001,palette[3],.4)
+      bound(p.index)
+      // The collar stays in the snow when the pole goes over.
       mark(at(-.006),at(.006),across,.0034,.0034,0x22233f)
+      bound(-1)
     }
     // Double-sided cloth with a bowed hem, narrow stitched edges and
     // irregular vertical folds. Each sleeve follows its own pole's footing.
-    for(const [a,b] of panels){
+    for(const [a,b] of kind==='slalom'?[]:panels){
       const folds=[0,2,1,1,2,1,0,1,2,1,0]
       const rows=[0,.07,.86,.94,1]
       const bow=.005+jitter(.0015)
@@ -85,6 +113,7 @@ export function raceCourse(heightAt,run){
             a.z+(b.z-a.z)*t+dz*d)
           const wash=new T.Color(palette[k===0?0:k===4?2:folds[j]])
           wash.multiplyScalar(1+jitter(.14)).toArray(rgb,pos.length-3)
+          bound(a.index,b.index,t)
           if(j&&k){
             const m=n-rows.length
             indices.push(m-1,m,n,m-1,n,n-1)
@@ -99,9 +128,13 @@ export function raceCourse(heightAt,run){
   geometry.setIndex(indices)
   const mesh=new T.Mesh(geometry,new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide,toneMapped:false}))
   mesh.name='Race gates '+run.id
+  for(const f of feet)f.mates=f.mates.map(p=>p.index)
   mesh.userData.gates=gates
+  mesh.userData.kind=kind
+  mesh.userData.spacing=spacing
   mesh.userData.swing=swing
   mesh.userData.ladder=ladder
+  mesh.userData.fold={feet,a:Int16Array.from(bindA),b:Int16Array.from(bindB),t:Float32Array.from(bindT),rest:Float32Array.from(pos)}
   return mesh
 }
 
@@ -160,6 +193,7 @@ export function gateShadows(courses){
       segment(base,base,.0062,.7)
     }
     // Near pole low, near pole high, far pole high, far pole low.
+    if(s.cloth.length<4)continue
     const [a0,a1,b0,b1]=s.cloth
     quad([a0,a1,b1,b0],.48)
   }
@@ -191,10 +225,10 @@ function rolls(run,heightAt,end){
 // side-slips: short rungs across the line, heavier where the wand turns.
 export function racePaint(runs,heightAt){
   const courses=runs.filter(run=>(run.id===0||run.id===1)&&count(run)>0).map(run=>{
+    const {swing,ladder,spacing}=layout(run)
     const end=start+(count(run)-1)*spacing
-    const {swing,ladder}=layout(run)
     const data=[end,...rolls(run,heightAt,end)].map(x=>x.toFixed(5))
-    return `if(abs(track.w-${run.id}.)<.01){course=vec3(${data.join(',')});swing=${swing.toFixed(5)};ladder=${ladder.toFixed(5)};}`
+    return `if(abs(track.w-${run.id}.)<.01){course=vec3(${data.join(',')});swing=${swing.toFixed(5)};ladder=${ladder.toFixed(5)};rhythm=${(Math.PI/spacing).toFixed(6)};}`
   })
   return `
   // One person with a hand sprayer: a stroke is a few tens of centimetres
@@ -236,14 +270,14 @@ export function racePaint(runs,heightAt){
     float u=track.x,s=track.y;
     float pixel=max(fwidth(u),fwidth(s));
     vec3 course=vec3(-1.);
-    float swing=0.,ladder=0.;
+    float swing=0.,ladder=0.,rhythm=0.;
     ${courses.join('\n')}
     if(course.x<0. || track.z<.3 || abs(u)>swing+ladder+.08) return snowColor;
-    float phase=(s-${start})*${Math.PI/spacing};
+    float phase=(s-${start})*rhythm;
     float grain=noise2(track.xy*480.);
     float drift=.003*(noise2(track.xy*36.)-.5)+.002*(grain-.5);
     float du=u+swing*cos(phase)+drift;
-    float slope=swing*${(Math.PI/spacing).toFixed(6)}*sin(phase);
+    float slope=swing*rhythm*sin(phase);
     float norm=sqrt(1.+slope*slope);
     float line=sprayLadder(du/norm,s+slope*du/norm,pixel,track.w*13.+1.,ladder);
     float edge=1.-smoothstep(swing+ladder-.05,swing+ladder+.03,abs(u));

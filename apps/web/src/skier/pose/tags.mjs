@@ -69,6 +69,11 @@ export const TAGS = {
   "49": T("neutral"),
   "50": T("neutral"),
   "51": T("skate", "L"),
+  // Authored, not lifted (scripts/author-gate-poses.mjs): clearing a gate, pole on the left.
+  "52": T("init", "L"), // slalom: reaching for the pole, outside hand rising
+  "53": T("apex", "L"), // slalom: the cross-block, shins over the pole's foot
+  "54": T("apex", "L"), // giant slalom: inside arm drawn in ahead of the panel
+  "55": T("apex", "L"), // giant slalom: through the panel, forearm first
 };
 
 // Neutral poses that also get a symmetrised copy ("15s"): the pose slerped

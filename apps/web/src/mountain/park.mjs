@@ -7,7 +7,7 @@
 // The boxes are part of the surface: `cap` raises the ground to their decks.
 import * as T from 'three'
 import {makeRun} from './groom.mjs'
-import {painter,netFence,ropeLine,runEdge,crossedPoles} from './fences.mjs'
+import {painter,netFence,ropeLine,runEdge,crossedPoles,withOpenings} from './fences.mjs'
 
 const LENGTH=5.6,HALF=.6
 const clamp=(v,a=0,b=1)=>Math.max(a,Math.min(b,v))
@@ -80,7 +80,9 @@ export function buildPark(run,surface){
  sign.name='Park banner'
 
  // Below the fences: rope lines to the bottom, and crossed poles where the lane ends.
- for(const side of [-1,1])ropeLine(soft,surface,runEdge(run,1.7,run.length-1.2,side,.07,.13))
+ // Openings every 20 m or so, 5 m wide: ways in from the open snow either side, and out again.
+ for(const side of [-1,1])for(const piece of withOpenings(runEdge(run,1.7,run.length-1.2,side,.07,.13),{every:1.5,width:.4,first:.8}))
+  ropeLine(soft,surface,piece)
  for(const side of [-1,1]){
   const e=spot(run.length-1.1,side*(HALF+.08))
   crossedPoles(soft,surface,e.x,e.z,Math.atan2(e.dx,-e.dz))
@@ -146,7 +148,7 @@ export function buildPark(run,surface){
  group.add(fences,sign,ropes,decks)
  const start=run.at(.25)
  return {
-  group,soft:[ropes],skip:[decks,sign],ramps,
+  group,soft:[],skip:[decks,sign,ropes],ropes:soft.ropes,ramps,
   entry:{x:start.x,z:start.z,heading:Math.atan2(start.dx,start.dz)},
   middle:run.at(run.length*.45),
   cap:(y,x,z)=>Math.max(y,boxTop(x,z)),

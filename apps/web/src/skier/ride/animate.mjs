@@ -41,6 +41,11 @@ const KEY = {
   skate: ["24", "41s", "24m", "41s"], push: "23", backseat: "06",
 };
 
+// Clearing a race gate, pole on the left: the reach, then the hit. Authored skeletons
+// (scripts/author-gate-poses.mjs): slalom after Mikaela Shiffrin's cross-block, giant slalom after
+// Ted Ligety's forearm-first line through a panel.
+export const GATE = { slalom: ["52", "53"], gs: ["54", "55"] };
+
 const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
 
@@ -82,7 +87,7 @@ export function createAnimator(library) {
 
   const pick = (list, i) => list[((i % list.length) + list.length) % list.length];
 
-  function target(s, style) {
+  function target(s, style, cue) {
     const S = STYLES[style] || STYLES.allMountain;
     const deep = clamp(s.sink / 0.2, 0, 1);
     const St = deep > 0.5 && style !== "powder" ? STYLES.powder : S;
@@ -125,6 +130,12 @@ export function createAnimator(library) {
     if (s.stumble > 0 || Math.abs(s.backseat) > 0.05) {
       pose = blend(pose, get(KEY.backseat, s.turnSign > 0), clamp(Math.max(s.stumble * 1.2, Math.abs(s.backseat)), 0, 0.8));
     }
+    // A gate coming: reach for it, then block it. A pole about to go under the skis is braced for, not punched.
+    if (cue && cue.w > 0.02 && GATE[cue.kind]) {
+      const [reach, hit] = GATE[cue.kind];
+      const shape = blend(get(reach, cue.right), get(hit, cue.right), clamp(cue.punch, 0, 1));
+      pose = blend(pose, shape, clamp(cue.w, 0, 1) * (cue.how === "over" ? 0.5 : 0.92));
+    }
     return pose;
   }
 
@@ -134,8 +145,9 @@ export function createAnimator(library) {
    * footLift(side) -> metres the snow under that foot sits above the stance
    * plane (so each foot can find its own ground); omit in the air.
    * up: straight up, in the stance frame ([x, y, z]); the body stands toward it.
+   * cue: a race gate about to be met, { w, punch, right, kind, how } (mountain/skier.mjs); omit for none.
    */
-  function update(s, style, dt, footLift, up = [0, 1, 0]) {
+  function update(s, style, dt, footLift, up = [0, 1, 0], cue = null) {
     // Turn bookkeeping: a new turn picks the next variants; coming off an edge fires a release.
     const turning = Math.abs(s.edge) > 0.12;
     if (turning && !wasTurning) turn++;
@@ -149,8 +161,9 @@ export function createAnimator(library) {
       wasGrounded = s.grounded;
     }
 
-    const want = target(s, style);
-    const tau = !s.grounded ? 0.1 : s.landT < 0.3 ? 0.06 : 0.12;
+    const want = target(s, style, cue);
+    // A block is thrown, not eased into.
+    const tau = !s.grounded ? 0.1 : s.landT < 0.3 || (cue && cue.w > 0.3) ? 0.06 : 0.12;
     shown = shown ? blend(shown, want, 1 - Math.exp(-dt / tau)) : { local: { ...want.local }, stance: want.stance.clone() };
 
     const root = solveRoot(shown).root;

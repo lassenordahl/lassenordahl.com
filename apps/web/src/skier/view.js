@@ -62,11 +62,11 @@ async function start() {
     card.dataset.style = pose.style;
     card.innerHTML = `
       <div class="pair">
-        <div class="frame"><img loading="lazy" alt="${pose.label}, frame at ${pose.time}" src="./${pose.frame}"></div>
+        <div class="frame${pose.frame ? "" : " is-authored"}">${pose.frame ? `<img loading="lazy" alt="${pose.label}, frame at ${pose.time}" src="./${pose.frame}">` : ""}</div>
         <div class="stage"></div>
       </div>
       <div class="title"><span>${pose.label}</span><button class="pick" type="button">use for size</button></div>
-      <div class="meta"><span>${pose.style}</span><span>${pose.athlete}</span><a href="${pose.url}" target="_blank" rel="noopener" title="${pose.source}">${pose.time}</a>
+      <div class="meta"><span>${pose.style}</span><span>${pose.athlete}</span>${pose.url ? `<a href="${pose.url}" target="_blank" rel="noopener" title="${pose.source}">${pose.time}</a>` : `<span title="${pose.source}">authored, no footage</span>`}
         <span class="${pose.rig === "hand" ? "hand" : ""}">${pose.rig === "hand" ? "hand rig" : "auto rig"}</span><span>${pose.id}</span></div>`;
     card.querySelector(".frame").append(svgSkeleton(pose, data.bones));
     card.querySelector(".pick").addEventListener("click", () => pickScale(pose.id, true));

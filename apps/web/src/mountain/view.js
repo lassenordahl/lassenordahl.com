@@ -73,7 +73,7 @@ async function start(){
     else delete views[name]
   }
   // The park and the first tarn are found on every mountain, the authored one included.
-  for(const [name,d] of [['Park',5],['Pond',4.5]])if(landmarks[name])views[name]=[landmarks[name].x,landmarks[name].z,d]
+  for(const [name,d] of [['Slalom',6],['Park',5],['Pond',4.5]])if(landmarks[name])views[name]=[landmarks[name].x,landmarks[name].z,d]
   const skier=createMountainSkier({scene,renderer,ground,axis,surface,groves,runs,links,ramps,structures,cover,berm,library,seed,features})
   const feelUI=mountFeel({panel:$('#feel'),picker:skisEl,toggle:$('#feel-toggle'),skier})
   if(window.ToolState)window.ToolState.mountBadge()
@@ -136,8 +136,10 @@ async function start(){
 
   // Smart ski drop-in coordinates per landmark (e.g. top of Course, uphill run-in to Ramp).
   function skiDropFor(name){
-    if(name==='Course'&&runs&&runs[0]){
-      const p=runs[0].at(Math.min(.6,runs[0].length*.1))
+    // The giant slalom is on the first race piste, the slalom on the second.
+    const piste=name==='Course'?runs?.[0]:name==='Slalom'?runs?.[1]:null
+    if(piste){
+      const p=piste.at(Math.min(.6,piste.length*.1))
       return {x:p.x,z:p.z,heading:Math.atan2(p.dx,p.dz),speed:5.2}
     }
     if(name==='Ramp'&&landmarks.Ramp){
@@ -163,11 +165,9 @@ async function start(){
   // --- Controls ---
   // Keyboard: ←/→ (A/D) carve; hold Shift or ↓ (S) with them to slide and check speed;
   // ↑ (W) tuck; hold Space to crouch and let go to pop. In the air ←/→ spin and ↑/↓ flip.
-  // Steering is by screen side: press left and the skier comes round toward the left of the
-  // screen, whichever way they happen to be facing. (Skiing down toward the camera that is the
-  // skier's right; pointed back up the hill it is their left.) The choice is made when the press
-  // starts and kept while it is held, so a carve held right round and up the hill keeps turning
-  // the same way, and holding either side when pointed uphill brings the skis back down.
+  // Steering is set for skiing down toward the camera: press left and the skier comes round toward
+  // the left of the screen, which is their own right. That holds whichever way they face: a key is
+  // always the same turn for the skier, so heading back up the hill does not swap the keys over.
   //
   // Touch: hold a side to carve; drag that thumb down to slide (further is harder); push it up
   // to tuck. Flick a thumb up to jump: both thumbs is a two-legged pop straight up, one thumb is
@@ -181,12 +181,9 @@ async function start(){
   let poleArmed=true, poleKeyWas=false
   let hikeLatch=false, upWas=false // holding up (or a thumb pushed up) from a near standstill hikes; from speed it tucks
 
-  // Which way the skier must turn (+1 their right) to come round toward a screen side (+1 right).
-  function steerFor(screen){
-    const st=skier.rider.state
-    const facing=Math.cos(st.yaw-skiCamAngle) // +1 skiing toward the camera, -1 away up the hill
-    return (Math.abs(facing)<.12?1:Math.sign(facing))*-screen
-  }
+  // Which way the skier turns (+1 their right) for a screen side (+1 right): the same turn
+  // whether they are coming down toward the camera or heading away up the hill.
+  const steerFor=screen=>-screen
   function noteFlick(side,power){
     flicks.push({side,at:performance.now(),power})
   }

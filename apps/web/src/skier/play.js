@@ -204,7 +204,7 @@ async function start() {
   }
 
   // --------------------------------------------------------------- readouts
-  const frameOf = (k) => `../${P[k].frame}`;
+  const frameOf = (k) => (P[k].frame ? `../${P[k].frame}` : ""); // authored poses have no frame behind them
   function drawRefs(from, to) {
     const refs = $("#refs");
     refs.replaceChildren();
@@ -212,7 +212,8 @@ async function start() {
       const fig = document.createElement("figure");
       fig.dataset.end = end;
       const img = new Image();
-      img.src = frameOf(k);
+      if (!frameOf(k)) img.hidden = true;
+      else img.src = frameOf(k);
       img.alt = `${P[k].label}, the frame it was rigged from`;
       img.classList.toggle("is-mirrored", k.endsWith("m"));
       const cap = document.createElement("figcaption");
@@ -410,7 +411,7 @@ async function start() {
     g.addEventListener("click", go);
     g.addEventListener("keydown", (ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); go(); } });
     const show = () => {
-      tip.innerHTML = `<img alt="" src="${frameOf(k)}" class="${k.endsWith("m") ? "is-mirrored" : ""}">${describe(k)}`;
+      tip.innerHTML = `${frameOf(k) ? `<img alt="" src="${frameOf(k)}" class="${k.endsWith("m") ? "is-mirrored" : ""}">` : ""}${describe(k)}`;
       tip.hidden = false;
       const box = $("#graph").getBoundingClientRect(), scale = box.width / W;
       const left = clamp(x * scale + 20, 4, box.width - 190), top = y * scale + 14;

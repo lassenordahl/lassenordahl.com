@@ -36,7 +36,9 @@ export function painter(seed=178){
   m.name=name
   return m
  }
- return {mark,quad,vertex,idx,rand,jitter,pick,mesh,get empty(){return !pos.length}}
+ // Rope lines painted with this brush, as [{poles:[{x,y,z}],height}]: a skier ducks under them.
+ const ropes=[]
+ return {mark,quad,vertex,idx,rand,jitter,pick,mesh,ropes,get empty(){return !pos.length}}
 }
 
 /** Points every `step` along a polyline of [x, z]. */
@@ -52,6 +54,38 @@ export function resample(pts,step){
  const last=pts.at(-1),end=out.at(-1)
  if(Math.hypot(last[0]-end[0],last[1]-end[1])>step*.35)out.push(last)
  return out
+}
+
+/**
+ * A line with openings to ski through: `width` of every `every` along it is left out,
+ * the first one centred `first` from its start. Returns the pieces that are left.
+ */
+export function withOpenings(pts,{every=1.6,width=.4,first=every/2}={}){
+ const fine=resample(pts,.03),out=[]
+ let d=0,piece=[]
+ for(let i=0;i<fine.length;i++){
+  if(i)d+=Math.hypot(fine[i][0]-fine[i-1][0],fine[i][1]-fine[i-1][1])
+  const k=((d-first+width/2)%every+every)%every
+  if(d>=first-width/2&&k<width){if(piece.length>5)out.push(piece);piece=[]}
+  else piece.push(fine[i])
+ }
+ if(piece.length>5)out.push(piece)
+ return out
+}
+
+/** A closed ring opened for `width` about its highest point, where a skier comes down to it. */
+export function openRing(ring,surface,width=.45){
+ const fine=resample(ring,.03)
+ let top=0
+ for(let i=1;i<fine.length;i++)if(surface(...fine[i])>surface(...fine[top]))top=i
+ const turned=fine.slice(top).concat(fine.slice(0,top)),out=[]
+ let d=0,total=0
+ for(let i=1;i<turned.length;i++)total+=Math.hypot(turned[i][0]-turned[i-1][0],turned[i][1]-turned[i-1][1])
+ for(let i=0;i<turned.length;i++){
+  if(i)d+=Math.hypot(turned[i][0]-turned[i-1][0],turned[i][1]-turned[i-1][1])
+  if(d>=width/2&&d<=total-width/2)out.push(turned[i])
+ }
+ return {line:out,gap:turned[0]}
 }
 
 /** The edge of a run from s0 to s1, `offset` outside its groomed width on `side` (+1 or -1). */
@@ -90,6 +124,8 @@ export function netFence(P,surface,pts,{height=.082,spacing=.12}={}){
 /** A rope on bamboo poles with small orange flags: a boundary, not a barrier. */
 export function ropeLine(P,surface,pts,{height=.088,spacing=.26,flags=true}={}){
  const poles=resample(pts,spacing).map(([x,z])=>({x,z,y:surface(x,z)}))
+ if(poles.length<2)return
+ P.ropes.push({poles,height})
  for(let i=0;i<poles.length;i++){
   const p=poles[i],q=poles[i+1]??poles[i-1]
   const along=[q.x-p.x,0,q.z-p.z],lean=P.jitter(.006)

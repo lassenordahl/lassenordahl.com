@@ -29,7 +29,7 @@ test("the skeleton is the one in poses.json", () => {
   const named = { hip: "pelvis-lhip", thigh: "lhip-lknee", shin: "lknee-lankle", foot: "lankle-ltoe", spine: "pelvis-neck",
     head: "neck-head", clavicle: "neck-lshoulder", upperarm: "lshoulder-lelbow", forearm: "lelbow-lwrist" };
   for (const k in named) assert.equal(LENGTHS[k], data.lengths[named[k]], k);
-  assert.equal(data.poses.length, 51);
+  assert.equal(data.poses.length, 55);
   assert.deepEqual(Object.keys(TAGS).sort(), data.poses.map((p) => p.id.split("-")[0]).sort());
   // One body per bone, apart from the two hip stubs the pelvis carries.
   assert.equal(BODIES.filter((b) => b.end).length, data.bones.length - 2);
@@ -87,7 +87,7 @@ test("mirroring swaps sides, and twice is the identity", () => {
 });
 
 test("every library pose is finite, on the skeleton and stood in its stance frame", () => {
-  assert.equal(library.keys.length, 51 * 2 + 8);
+  assert.equal(library.keys.length, 55 * 2 + 8);
   for (const key of library.keys) {
     const e = P[key];
     assert.ok(finite(e), key);
