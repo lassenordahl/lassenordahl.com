@@ -159,9 +159,12 @@ export async function build(r,scene,g,seed=178){
  const axis=Float32Array.from({length:gridSize},(_,i)=>mesh.attributes.position.getX(i))
  const cover=apronCover(mesh.attributes.snow.array,axis,axis,(x,z)=>H.layers(x,z).depth)
  const horizon=horizonShadow(r,mesh,axis,H)
+ const emptyTrack=new T.DataTexture(new Uint8Array(4),1,1,T.RGBAFormat)
+ emptyTrack.needsUpdate=true
  ground.material=new T.ShaderMaterial({
  uniforms:Object.fromEntries(Object.entries({occ,light,relief,sun,roots,rootFrame:new T.Vector3(0,0,64),
    gateShade:gates.texture,gateFrame:gates.frame,
+   trackMap:emptyTrack,trackFrame:new T.Vector4(0,0,1,1),
    coverMap:coverTexture(cover.grid,cover.w,cover.h),coverSize:new T.Vector2(cover.w,cover.h),
    coverX:new T.Vector4(1,-1,0,0),coverZ:new T.Vector4(1,-1,0,0),coverOn:1,
    horizon,horizonFrame:new T.Vector2(axis[0],axis.at(-1))}).map(([k,value])=>[k,{value}])),
@@ -170,7 +173,7 @@ export async function build(r,scene,g,seed=178){
  void main(){piste=groom;hollow=shelter;frost=glacier;cover=snow;n=normal;p=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);}`,
  fragmentShader:`varying vec4 piste;
  varying float hollow;varying float frost;varying float cover;varying vec3 n,p;
- uniform sampler2D occ,relief,roots,gateShade,coverMap,horizon; uniform vec2 horizonFrame; uniform vec3 rootFrame; uniform vec4 gateFrame,coverX,coverZ;
+ uniform sampler2D occ,relief,roots,gateShade,trackMap,coverMap,horizon; uniform vec2 horizonFrame; uniform vec3 rootFrame; uniform vec4 gateFrame,trackFrame,coverX,coverZ;
  uniform vec2 coverSize; uniform float coverOn; uniform mat4 light,sun;
  float hash(vec2 a){return fract(sin(dot(a,vec2(37.51,71.17)))*4567.89);}
  float noise2(vec2 v){vec2 i=floor(v),u=smoothstep(0.,1.,fract(v));return mix(mix(hash(i),hash(i+vec2(1,0)),u.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),u.x),u.y);}
@@ -312,6 +315,9 @@ export async function build(r,scene,g,seed=178){
  vec4 turn=catTurn(p.xz);
  float managed=max(smoothstep(.02,.96,piste.z+.18*(noise2(p.xz*31.)-.5)*(1.-piste.z)*piste.z*4.),turn.z);
  root*=1.-smoothstep(.0,.23,max(piste.z,turn.z));
+ vec2 tq=(p.xz-trackFrame.xy)/max(trackFrame.z,1e-6)+.5;
+ float inTrack=step(.01,tq.x)*step(.01,tq.y)*step(tq.x,.99)*step(tq.y,.99);
+ vec4 tr=inTrack>.5?texture2D(trackMap,tq):vec4(0.);
  bool moguls=abs(piste.w-2.)<.25&&turn.z==0.;
  if(managed>0.&&!moguls){
   float walk=abs(piste.w-3.)<.25?1.:0.;

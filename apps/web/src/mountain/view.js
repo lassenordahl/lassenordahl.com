@@ -6,11 +6,13 @@ import {plantBatches} from './trees.mjs'
 import {stream} from './stream.mjs'
 import {aim,coordinates,landmark,presets,railHeight} from './rail.mjs'
 import {createMountainSkier} from './skier.mjs'
+import {buildLibrary} from '../skier/pose/index.mjs'
 
 const $=s=>document.querySelector(s)
 const canvas=$('canvas'),status=$('output'),hud=$('#hud'),wipeoutEl=$('#wipeout')
 const hintLeft=$('#hint-left'),hintRight=$('#hint-right'),modeBtn=$('#mode'),helpEl=$('#help')
 const TILT=55.7*Math.PI/180
+const SKI_DISTANCE=11
 
 function fail(error){
   console.error(error)
@@ -31,9 +33,16 @@ async function start(){
   scene.background=new T.Color(0xceddef)
   const query=new URLSearchParams(location.search)
   const seed=parseSeed(query.get('seed'))
-  const response=await fetch('./winter.bin')
+  const [response,posesResponse]=await Promise.all([
+    fetch('./winter.bin'),
+    fetch('/tools/skier/poses.json').catch(()=>null),
+  ])
   if(!response.ok)throw Error(response.status)
-  const core=await response.arrayBuffer()
+  const [core,posesJson]=await Promise.all([
+    response.arrayBuffer(),
+    posesResponse&&posesResponse.ok?posesResponse.json().catch(()=>null):null,
+  ])
+  const library=posesJson?buildLibrary(posesJson):null
   const buffer=seed===178?core:await new Promise((resolve,reject)=>{
     const worker=new Worker(new URL('./worker.mjs',import.meta.url),{type:'module'})
     worker.onmessage=({data})=>{worker.terminate();resolve(data)}
@@ -50,7 +59,7 @@ async function start(){
     if(p)views[name]=[p.x,p.z,presets[name][2]]
     else delete views[name]
   }
-  const skier=createMountainSkier({scene,axis,surface,groves,runs,links,ramps,seed})
+  const skier=createMountainSkier({scene,renderer,ground,axis,surface,groves,runs,links,ramps,library,seed})
 
   let frame=0,last=0,failed=false,idleTimer,idleFrame
   let mode='explore'
@@ -126,17 +135,17 @@ async function start(){
     //   screen RIGHT = skier's own LEFT  -> controller.left  = 1
     let screenLeft=keys.has('ArrowLeft')||keys.has('KeyA')
     let screenRight=keys.has('ArrowRight')||keys.has('KeyD')
-    const tuckKey=keys.has('ArrowDown')||keys.has('KeyS')
+    const tuckKey=keys.has('ArrowUp')||keys.has('KeyW')
+    const brakeKey=keys.has('ArrowDown')||keys.has('KeyS')
     for(const side of skiTouches.values()){
       if(side==='left')screenLeft=true
       if(side==='right')screenRight=true
     }
-    if(tuckKey){screenLeft=true;screenRight=true}
     const jump=jumpQueued
     jumpQueued=false
     hintLeft.classList.toggle('on',mode==='ski'&&screenLeft)
     hintRight.classList.toggle('on',mode==='ski'&&screenRight)
-    return {left:screenRight?1:0,right:screenLeft?1:0,jump}
+    return {left:screenRight?1:0,right:screenLeft?1:0,tuck:tuckKey,brake:brakeKey,jump}
   }
 
   function updateModeUI(){
@@ -187,8 +196,7 @@ async function start(){
     updateModeUI()
     if(mode==='ski'){
       skier.setVisible(true)
-      const targetDist=goal.distance>5?2.2:Math.max(1,goal.distance)
-      distance(targetDist)
+      distance(Number.isFinite(goal?.distance)?goal.distance:SKI_DISTANCE)
       if(!skier.isActive()||dropName){
         await dropSkier(dropName||activeLandmark)
       }else{
@@ -360,7 +368,7 @@ async function start(){
     updateModeUI()
   }else{
     mode='ski'
-    select({...landmark('Course',views),distance:2.0})
+    select({...landmark('Course',views),distance:SKI_DISTANCE})
     await setMode('ski','Course')
   }
 

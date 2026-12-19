@@ -1,27 +1,31 @@
 // Playable physics skier on the procedural snow mountain.
 //
-// Bridges the Jolt 13-segment active ragdoll + real ski-snow contact model
-// (SI metres) onto /tools/mountain/ (1 mountain unit = 1 / METRE = 33.33 m).
-// Uses a rolling 160 m x 160 m local Jolt heightfield + nearby static tree
-// trunks so you can ski seamlessly anywhere on the core or streamed outer
-// slopes, including over the graded runs, moguls, ice chute, and Red Bull
-// kickers.
+// Bridges:
+//   - Jolt 13-segment active ragdoll driven by the real Ligety/Eder pose library
+//   - Two-layer Bekker/Mossner ski-snow contact physics (snow/index.mjs)
+//   - Persistent writable 3D snowpack deformation field (snowfield.mjs) feeding
+//     both the mountain shader (carved trenches, dark recessed troughs, raised
+//     sunlit berms) and physics track read-back
+//   - Exact unsmoothed terrain height matching visual surface(mx, mz) + kickers
+//     + static tree trunk colliders.
 
 import * as THREE from 'three';
 import { winter } from './winter.mjs';
 import { inIce } from './chute.mjs';
+import { createSnowfield } from './snowfield.mjs';
+import { createSnowTracks3D } from './snowtracks3d.mjs';
 import { createSkierBody, SEGMENTS } from '../skier/physics/body/index.mjs';
-import { LENGTHS } from '../skier/pose/skeleton.mjs';
 import { createSkiController } from '../skier/physics/body/controller.mjs';
+import { LENGTHS } from '../skier/pose/skeleton.mjs';
 import { createSnow, SNOW } from '../skier/physics/snow/index.mjs';
 import { snowSki } from '../skier/ski/index.mjs';
 import { skiGeometry } from '../skier/ski/mesh-three.mjs';
 import { createSkier } from '../skier/rig.mjs';
 import {
-  clamp, lerp, add, sub, scale, dot, cross, len, unit, qaxis, qbasis,
+  clamp, lerp, sub, scale, dot, cross, len, unit, qbasis,
 } from '../skier/physics/body/math.mjs';
 
-export const METRE = 0.075; // 2.5x stylized game scale so the 1.8 m skier reads clearly against gates & trees
+export const METRE = 0.075; // stylized alpine scale so the 1.8 m skier reads clearly against gates, trees & cam distance 11
 
 const PATCH_SIZE = 160; // local Jolt heightfield size in metres
 const PATCH_HALF = PATCH_SIZE * 0.5;
@@ -39,6 +43,59 @@ const smoothstep = (t) => {
   const c = clamp(t, 0, 1);
   return c * c * (3 - 2 * c);
 };
+
+// Real snow/types.mjs-compatible snowpack layers for the mountain:
+// - Groomed runs have a thin compressible top crust (0.06 m) over firm corduroy
+//   so skis press into the surface and carve crisp twin 3D trenches.
+// - Off-piste powder is genuinely deep (0.44 m) compressible Bekker snow where
+//   skis sink 16-26 cm, plough snow aside into raised berms, and feel real drag.
+const MOUNTAIN_GROOMED = {
+  name: 'hardpack',
+  H: 0.08, S: 0.16,
+  k: 220, n: 1.3,
+  rho0: 420, rhoF: 800,
+  depth: 0.06,
+  mu0: 0.04, muV: 0.01, muT: 0.2, muS: 0.1,
+  cD: 2, temperature: -5,
+};
+
+const MOUNTAIN_POWDER = {
+  name: 'powder',
+  H: null, S: null,
+  k: 30, n: 1.6,
+  rho0: 110, rhoF: 500,
+  depth: 0.44,
+  mu0: 0.06, muV: 0.02, muT: 0.2, muS: 0.1,
+  cD: 2, temperature: -8,
+};
+
+// Blend two real snow/types.mjs presets cleanly (preserving Bekker k/n & Mössner H/S).
+function blendSnow(a, b, t) {
+  if (t <= 0.01) return a;
+  if (t >= 0.99) return b;
+  const lerpOpt = (u, v) => {
+    if (u == null && v == null) return null;
+    if (u == null) return v * t;
+    if (v == null) return u * (1 - t);
+    return lerp(u, v, t);
+  };
+  return {
+    name: t > 0.55 ? b.name : a.name,
+    H: lerpOpt(a.H, b.H),
+    S: lerpOpt(a.S, b.S),
+    k: lerpOpt(a.k, b.k),
+    n: lerpOpt(a.n, b.n),
+    rho0: lerp(a.rho0, b.rho0, t),
+    rhoF: lerp(a.rhoF, b.rhoF, t),
+    depth: lerp(a.depth, b.depth, t),
+    mu0: lerp(a.mu0, b.mu0, t),
+    muV: lerp(a.muV, b.muV, t),
+    muT: lerp(a.muT, b.muT, t),
+    muS: lerp(a.muS, b.muS, t),
+    cD: lerp(a.cD, b.cD, t),
+    temperature: lerp(a.temperature, b.temperature, t),
+  };
+}
 
 // Precompute run stations once for fast groomed-run distance checks.
 function buildRunLookup(runs, links) {
@@ -107,37 +164,17 @@ function rampHeightAt(mx, mz, groundY, ramps) {
   return { y, onRamp };
 }
 
-// Blend snow properties continuously between groomed hardpack and off-piste powder
-// so crossing a piste boundary never creates a depth step or force spike.
-function blendSnow(a, b, t) {
-  if (t <= 0.001) return a;
-  if (t >= 0.999) return b;
-  return {
-    name: t > 0.55 ? b.name : a.name,
-    density: lerp(a.density, b.density, t),
-    hardness: lerp(a.hardness, b.hardness, t),
-    muBase: lerp(a.muBase, b.muBase, t),
-    muSpeedSlope: lerp(a.muSpeedSlope, b.muSpeedSlope, t),
-    shearStrength: lerp(a.shearStrength, b.shearStrength, t),
-    edgeGrip: lerp(a.edgeGrip, b.edgeGrip, t),
-    depth: lerp(a.depth, b.depth, t),
-    buoyancy: lerp(a.buoyancy, b.buoyancy, t),
-    compaction: lerp(a.compaction, b.compaction, t),
-    roughness: lerp(a.roughness, b.roughness, t),
-  };
-}
-
-// Slightly gentler powder depth (0.26 m) for fun mountain off-piste carving.
-const MOUNTAIN_POWDER = { ...SNOW.powder, depth: 0.26 };
-
 export function createMountainSkier({
   scene,
+  renderer,
+  ground,
   axis,
   surface,
   groves,
   runs,
   links,
   ramps,
+  library = null,
   seed = 178,
 }) {
   const outer = winter(seed);
@@ -146,13 +183,22 @@ export function createMountainSkier({
   const axisMin = axis[0];
   const axisMax = axis[axis.length - 1];
 
+  // --- Persistent snowpack physics field + real 3D extruded dual-ski tracks ---
+  const snowfield = createSnowfield();
+  const tracks3d = createSnowTracks3D(scene);
+  if (ground?.material?.uniforms?.trackMap) {
+    ground.material.uniforms.trackMap.value = snowfield.texture;
+    ground.material.uniforms.trackFrame.value = snowfield.frame;
+  }
+
   function visualSurfaceAt(mx, mz) {
     const inside = mx >= axisMin && mx < axisMax && mz >= axisMin && mz < axisMax;
     const baseY = inside ? surface(mx, mz) : outer(mx, mz);
     return rampHeightAt(mx, mz, baseY, ramps);
   }
+  const surfaceYOnly = (mx, mz) => visualSurfaceAt(mx, mz).y;
 
-  // --- Visual meshes (1.8 m box skier scaled by METRE = 0.03) ---
+  // --- Visual meshes (1.8 m box skier scaled by METRE) ---
   const root = new THREE.Group();
   root.name = 'mountain-skier';
   root.visible = false;
@@ -165,7 +211,7 @@ export function createMountainSkier({
 
   const skiMatAttached = new THREE.MeshLambertMaterial({ color: 0xf2d14b });
   const skiMatReleased = new THREE.MeshLambertMaterial({ color: 0xff5a45 });
-  const skiGeom = skiGeometry('allMountain');
+  const skiGeom = skiGeometry('slalom');
   skiGeom.rotateY(-Math.PI / 2); // align ski +x forward to Jolt body +z forward
   const skiMeshes = {
     l: new THREE.Mesh(skiGeom, skiMatAttached),
@@ -175,14 +221,14 @@ export function createMountainSkier({
   skiMeshes.r.scale.setScalar(METRE);
   root.add(skiMeshes.l, skiMeshes.r);
 
-  // Soft contact shadow right on the snow under the skier so airborne jumps read clearly.
+  // Soft ground contact shadow under the skier so airborne jumps read clearly.
   const shadowCanvas = document.createElement('canvas');
   shadowCanvas.width = 64;
   shadowCanvas.height = 64;
   const sctx = shadowCanvas.getContext('2d');
   const grad = sctx.createRadialGradient(32, 32, 4, 32, 32, 30);
-  grad.addColorStop(0, 'rgba(32, 54, 92, 0.55)');
-  grad.addColorStop(0.55, 'rgba(32, 54, 92, 0.24)');
+  grad.addColorStop(0, 'rgba(32, 54, 92, 0.52)');
+  grad.addColorStop(0.55, 'rgba(32, 54, 92, 0.22)');
   grad.addColorStop(1, 'rgba(32, 54, 92, 0)');
   sctx.fillStyle = grad;
   sctx.fillRect(0, 0, 64, 64);
@@ -200,61 +246,21 @@ export function createMountainSkier({
   shadowMesh.rotation.x = -Math.PI / 2;
   root.add(shadowMesh);
 
-  // --- Twin ski carve tracks (ring buffer of line segments in mountain space) ---
-  const MAX_TRACK_SEGS = 900;
-  const trackPositions = new Float32Array(MAX_TRACK_SEGS * 6);
-  const trackGeom = new THREE.BufferGeometry();
-  trackGeom.setAttribute('position', new THREE.BufferAttribute(trackPositions, 3));
-  trackGeom.setDrawRange(0, 0);
-  const trackMat = new THREE.LineBasicMaterial({
-    color: 0x5d82b0,
-    transparent: true,
-    opacity: 0.45,
-    depthWrite: false,
-  });
-  const trackLines = new THREE.LineSegments(trackGeom, trackMat);
-  trackLines.frustumCulled = false;
-  root.add(trackLines);
-  let trackHead = 0;
-  let trackCount = 0;
-  const prevSkiPt = { l: null, r: null };
-
-  function clearTracks() {
-    trackHead = 0;
-    trackCount = 0;
-    prevSkiPt.l = null;
-    prevSkiPt.r = null;
-    trackGeom.setDrawRange(0, 0);
-  }
-
-  function pushTrackSeg(side, x, y, z, grounded) {
-    if (!grounded) {
-      prevSkiPt[side] = null;
-      return;
-    }
-    const prev = prevSkiPt[side];
-    if (prev) {
-      const dist = Math.hypot(x - prev[0], z - prev[2]);
-      if (dist < 0.008) return; // skip tiny duplicates
-      if (dist < 0.25) {
-        const off = trackHead * 6;
-        trackPositions[off] = prev[0];
-        trackPositions[off + 1] = prev[1];
-        trackPositions[off + 2] = prev[2];
-        trackPositions[off + 3] = x;
-        trackPositions[off + 4] = y;
-        trackPositions[off + 5] = z;
-        trackHead = (trackHead + 1) % MAX_TRACK_SEGS;
-        if (trackCount < MAX_TRACK_SEGS) trackCount++;
-        trackGeom.attributes.position.needsUpdate = true;
-        trackGeom.setDrawRange(0, trackCount * 2);
-      }
-    }
-    prevSkiPt[side] = [x, y, z];
-  }
-
-  // --- Snow spray particles ---
-  const MAX_SPRAY = 220;
+  // --- Soft circular snow-puff spray particles ---
+  const sprayTex = (() => {
+    const c = document.createElement('canvas');
+    c.width = 32;
+    c.height = 32;
+    const g = c.getContext('2d');
+    const grad = g.createRadialGradient(16, 16, 1, 16, 16, 16);
+    grad.addColorStop(0, 'rgba(255,255,255,0.95)');
+    grad.addColorStop(0.55, 'rgba(244,249,255,0.52)');
+    grad.addColorStop(1, 'rgba(235,244,255,0)');
+    g.fillStyle = grad;
+    g.fillRect(0, 0, 32, 32);
+    return new THREE.CanvasTexture(c);
+  })();
+  const MAX_SPRAY = 260;
   const sprayPos = new Float32Array(MAX_SPRAY * 3);
   const sprayVel = new Float32Array(MAX_SPRAY * 3);
   const sprayLife = new Float32Array(MAX_SPRAY);
@@ -262,9 +268,10 @@ export function createMountainSkier({
   sprayGeom.setAttribute('position', new THREE.BufferAttribute(sprayPos, 3));
   const sprayMat = new THREE.PointsMaterial({
     color: 0xffffff,
-    size: 0.75 * METRE,
+    map: sprayTex,
+    size: 0.72 * METRE,
     transparent: true,
-    opacity: 0.82,
+    opacity: 0.62,
     depthWrite: false,
     sizeAttenuation: true,
   });
@@ -285,13 +292,13 @@ export function createMountainSkier({
     for (let k = 0; k < count; k++) {
       const i = sprayCursor;
       sprayCursor = (sprayCursor + 1) % MAX_SPRAY;
-      sprayPos[i * 3] = x + (Math.random() - 0.5) * 0.5 * METRE;
-      sprayPos[i * 3 + 1] = y + Math.random() * 0.35 * METRE;
-      sprayPos[i * 3 + 2] = z + (Math.random() - 0.5) * 0.5 * METRE;
-      sprayVel[i * 3] = vx + (Math.random() - 0.5) * 2.8 * METRE;
-      sprayVel[i * 3 + 1] = vy + (1.2 + Math.random() * 2.6) * METRE;
-      sprayVel[i * 3 + 2] = vz + (Math.random() - 0.5) * 2.8 * METRE;
-      sprayLife[i] = 0.28 + Math.random() * 0.34;
+      sprayPos[i * 3] = x + (Math.random() - 0.5) * 0.6 * METRE;
+      sprayPos[i * 3 + 1] = y + Math.random() * 0.4 * METRE;
+      sprayPos[i * 3 + 2] = z + (Math.random() - 0.5) * 0.6 * METRE;
+      sprayVel[i * 3] = vx + (Math.random() - 0.5) * 3.4 * METRE;
+      sprayVel[i * 3 + 1] = vy + (1.5 + Math.random() * 3.2) * METRE;
+      sprayVel[i * 3 + 2] = vz + (Math.random() - 0.5) * 3.4 * METRE;
+      sprayLife[i] = 0.34 + Math.random() * 0.42;
     }
   }
 
@@ -306,8 +313,8 @@ export function createMountainSkier({
         continue;
       }
       sprayVel[i * 3 + 1] -= 9.81 * METRE * dt;
-      sprayVel[i * 3] *= 1 - 1.8 * dt;
-      sprayVel[i * 3 + 2] *= 1 - 1.8 * dt;
+      sprayVel[i * 3] *= 1 - 1.6 * dt;
+      sprayVel[i * 3 + 2] *= 1 - 1.6 * dt;
       sprayPos[i * 3] += sprayVel[i * 3] * dt;
       sprayPos[i * 3 + 1] += sprayVel[i * 3 + 1] * dt;
       sprayPos[i * 3 + 2] += sprayVel[i * 3 + 2] * dt;
@@ -326,9 +333,9 @@ export function createMountainSkier({
   let lastMountainPos = null;
   let spawnPoint = { x: 1.676, z: 8.624, heading: null };
 
-  // Build local terrain backed by a pre-sampled, gently smoothed PATCH_N x PATCH_N
-  // height grid so Jolt's heightfield and createSnow() agree 100% and sharp
-  // mesh-triangle creases on steep faces never spike the ski tips.
+  // Build local terrain with EXACT unsmoothed base height matching visual surface(mx, mz)
+  // minus soft snow depth (zero visual floating gap!), smooth wider-stencil normals,
+  // and live track compaction read-back from snowfield.sample().
   function createLocalTerrain(ox, oy, oz) {
     const N = PATCH_N;
     const step = PATCH_SIZE / (N - 1);
@@ -348,13 +355,13 @@ export function createMountainSkier({
         const isIce = (!onRamp && gw < 0.3 && inIce(mx, mz, chuteSite)) ? 1 : 0;
         groomGrid[k] = gw;
         iceGrid[k] = isIce;
-        const depth = isIce ? 0 : (1 - gw) * MOUNTAIN_POWDER.depth;
+        const depth = isIce ? 0 : lerp(MOUNTAIN_POWDER.depth, MOUNTAIN_GROOMED.depth, gw);
         rawH[k] = (y - oy) / METRE - depth;
       }
     }
 
-    // One light separable [1, 2, 1] / 4 binomial pass removes facet creases while
-    // keeping rollers, chutes, moguls, and kicker lips crisp.
+    // Light [0.15, 0.70, 0.15] crease filter removes sharp triangle edges (< 1 cm shift)
+    // so skis stay flush with visual snow without bouncing off facet seams.
     const tmpH = new Float32Array(N * N);
     const heightGrid = new Float32Array(N * N);
     for (let iz = 0; iz < N; iz++) {
@@ -362,14 +369,14 @@ export function createMountainSkier({
       tmpH[row] = rawH[row];
       tmpH[row + N - 1] = rawH[row + N - 1];
       for (let ix = 1; ix < N - 1; ix++) {
-        tmpH[row + ix] = 0.25 * rawH[row + ix - 1] + 0.5 * rawH[row + ix] + 0.25 * rawH[row + ix + 1];
+        tmpH[row + ix] = 0.15 * rawH[row + ix - 1] + 0.70 * rawH[row + ix] + 0.15 * rawH[row + ix + 1];
       }
     }
     for (let ix = 0; ix < N; ix++) {
       heightGrid[ix] = tmpH[ix];
       heightGrid[(N - 1) * N + ix] = tmpH[(N - 1) * N + ix];
       for (let iz = 1; iz < N - 1; iz++) {
-        heightGrid[iz * N + ix] = 0.25 * tmpH[(iz - 1) * N + ix] + 0.5 * tmpH[iz * N + ix] + 0.25 * tmpH[(iz + 1) * N + ix];
+        heightGrid[iz * N + ix] = 0.15 * tmpH[(iz - 1) * N + ix] + 0.70 * tmpH[iz * N + ix] + 0.15 * tmpH[(iz + 1) * N + ix];
       }
     }
 
@@ -392,16 +399,35 @@ export function createMountainSkier({
       const iceW = sampleGrid(iceGrid, lx, lz);
       if (iceW > 0.5) return SNOW.ice;
       const groomW = sampleGrid(groomGrid, lx, lz);
-      if (groomW >= 0.96) return SNOW.hardpack;
-      return blendSnow(MOUNTAIN_POWDER, SNOW.hardpack, groomW);
+      const base = groomW >= 0.96
+        ? MOUNTAIN_GROOMED
+        : blendSnow(MOUNTAIN_POWDER, MOUNTAIN_GROOMED, groomW);
+
+      // Physics read-back from persistent snowfield: riding over an already-carved
+      // compacted track gives firmer Bekker support and less remaining uncompressed sink.
+      const mx = ox + lx * METRE;
+      const mz = oz + lz * METRE;
+      const sf = snowfield.sample(mx, mz);
+      if (sf.compaction > 0.08 && base.depth > 0.02 && base.k != null) {
+        const comp = sf.compaction;
+        return {
+          ...base,
+          k: base.k * (1 + 2.0 * comp),
+          depth: Math.max(0.02, base.depth * (1 - 0.45 * comp)),
+          mu0: Math.max(0.035, base.mu0 * (1 - 0.15 * comp)),
+        };
+      }
+      return base;
     }
 
     function heightAt(lx, lz) {
       return sampleGrid(heightGrid, lx, lz);
     }
 
+    // Wider 1.5-cell stencil keeps slope normals smooth over mesh triangles
+    // without lifting or lowering the contact surface away from visual snow.
     function normalAt(lx, lz) {
-      const e = step;
+      const e = step * 1.5;
       const hx = (heightAt(lx + e, lz) - heightAt(lx - e, lz)) / (2 * e);
       const hz = (heightAt(lx, lz + e) - heightAt(lx, lz - e)) / (2 * e);
       return unit([-hx, 1, -hz]);
@@ -447,7 +473,6 @@ export function createMountainSkier({
     }
   }
 
-  // Compute downhill slope heading at (mx, mz) from terrain gradient (or radial outward).
   function downhillHeadingAt(mx, mz) {
     const e = 0.04;
     const gx = visualSurfaceAt(mx - e, mz).y - visualSurfaceAt(mx + e, mz).y;
@@ -460,18 +485,19 @@ export function createMountainSkier({
     const { y: oy } = visualSurfaceAt(ox, oz);
     const terrain = createLocalTerrain(ox, oy, oz);
 
-    const skiSpec = snowSki('allMountain');
+    const skiSpec = snowSki('slalom');
     const snow = createSnow({ terrain, skis: [skiSpec, skiSpec] });
     const startSt = terrain.snowTypeAt(startOffsetL[0], startOffsetL[1]);
     const startVisY = terrain.heightAt(startOffsetL[0], startOffsetL[1]) + (startSt.depth || 0);
     const nStart = terrain.normalAt(startOffsetL[0], startOffsetL[1]);
-    const spawnPos = [startOffsetL[0], startVisY + FOOT_DROP / Math.max(0.55, nStart[1]) + 0.04, startOffsetL[1]];
+    // Place skis right on the snow top (minimal 2 cm clearance so he immediately sinks into soft snow)
+    const spawnPos = [startOffsetL[0], startVisY + FOOT_DROP / Math.max(0.55, nStart[1]) + 0.02, startOffsetL[1]];
 
     const nextSkier = await createSkierBody({
       terrain,
       snow,
       din: 12,
-      bindingHoldTime: 0.22,
+      bindingHoldTime: 0.25,
       heading,
       position: spawnPos,
       maxBodies: 512,
@@ -483,19 +509,22 @@ export function createMountainSkier({
         n: PATCH_N,
       },
     });
+    // Lock bindings against spurious roller spikes during clean carving;
+    // real tree/slam crashes still pop both bindings via triggerWipeout(..., true).
+    nextSkier.setLockBindings(true);
 
     populateTreeColliders(nextSkier.world, ox, oy, oz);
 
     const nextCtrl = createSkiController({
       skier: nextSkier,
       terrain,
-      maxLeanDeg: 32,
-      maxBalanceTorque: 680,
+      library,
+      maxLeanDeg: 28,
+      maxBalanceTorque: 850,
       driftAssist: 1.05,
     });
 
     if (carryState) {
-      // Seamless rolling-window transfer: preserve every body's exact pose & velocity.
       const shiftX = (carryState.ox - ox) / METRE;
       const shiftY = (carryState.oy - oy) / METRE;
       const shiftZ = (carryState.oz - oz) / METRE;
@@ -514,7 +543,6 @@ export function createMountainSkier({
       if (carryState.wipedOut) nextCtrl.triggerWipeout(carryState.wipeoutReason || 'wipeout', false);
       nextCtrl.updatePose(carryState.lastInput || { left: 0, right: 0 }, 1 / 60);
     } else {
-      // Align initial body frame with slope pitch along heading and give a gentle push.
       const n = terrain.normalAt(startOffsetL[0], startOffsetL[1]);
       const fwdHoriz = [Math.sin(heading), 0, Math.cos(heading)];
       let fwdSlope = sub(fwdHoriz, scale(n, dot(fwdHoriz, n)));
@@ -541,13 +569,20 @@ export function createMountainSkier({
     try {
       const heading = Number.isFinite(opts.heading) ? opts.heading : downhillHeadingAt(mx, mz);
       spawnPoint = { x: mx, z: mz, heading };
-      // Shift patch center slightly downhill of spawn so the skier gets ~100 m before recentering.
       const leadM = 28;
       const ox = mx + Math.sin(heading) * leadM * METRE;
       const oz = mz + Math.cos(heading) * leadM * METRE;
       const lx0 = (mx - ox) / METRE;
       const lz0 = (mz - oz) / METRE;
-      clearTracks();
+      if (opts.clearTracks !== false) {
+        snowfield.clear(mx, mz);
+        tracks3d.clear();
+      } else {
+        snowfield.resetStrokes();
+        snowfield.recenter(mx, mz);
+        tracks3d.breakAll();
+      }
+      snowfield.flush(renderer);
       clearSpray();
       distanceTraveledM = 0;
       lastMountainPos = [mx, visualSurfaceAt(mx, mz).y, mz];
@@ -560,6 +595,7 @@ export function createMountainSkier({
       });
       active = true;
       root.visible = true;
+      tracks3d.group.visible = true;
       syncVisuals();
     } finally {
       recentering = false;
@@ -574,7 +610,8 @@ export function createMountainSkier({
     if (!skier) return;
     const pos = worldPosition();
     const heading = downhillHeadingAt(pos.x, pos.z);
-    await spawn(pos.x, pos.z, { heading, speed: 3.5 });
+    // Keep the crash tracks you just left behind when standing back up!
+    await spawn(pos.x, pos.z, { heading, speed: 3.5, clearTracks: false });
   }
 
   async function maybeRecenter() {
@@ -636,29 +673,129 @@ export function createMountainSkier({
     };
   }
 
+  function stampSnowpack() {
+    if (!skier) return;
+    const wp = worldPosition();
+    snowfield.recenter(wp.x, wp.z);
+
+    // 1. Stamp real per-station ski contact into both physics snowfield & 3D dual-rail track ribbons
+    const snowOut = skier.lastSnow();
+    const tel = controller ? controller.telemetry : null;
+    const inPowder = tel && tel.snowType === 'powder';
+    if (snowOut) {
+      for (let i = 0; i < 2; i++) {
+        const s = i === 0 ? 'l' : 'r';
+        const out = snowOut[i];
+        const b = skier.bodies[`${s}ski`];
+        const bp = b.position();
+        const bv = b.velocity();
+        const mx = origin.x + bp[0] * METRE;
+        const mz = origin.z + bp[2] * METRE;
+
+        if (skier.bindings[s].released) {
+          snowfield.stampSki(i, null, origin, METRE);
+          tracks3d.ribbons[s].breakStroke();
+          const my = origin.y + bp[1] * METRE;
+          const surfY = visualSurfaceAt(mx, mz).y;
+          const depthM = (surfY - my) / METRE + 0.08;
+          snowfield.stampBody(`free_${s}ski`, mx, mz, 0.14, depthM, METRE, depthM > 0.01);
+        } else {
+          snowfield.stampSki(i, out, origin, METRE);
+          const grounded = out && out.contacts > 0 && out.load > 20;
+          if (grounded) {
+            const vHoriz = Math.hypot(bv[0], bv[2]);
+            const dirX = vHoriz > 0.4 ? bv[0] / vHoriz : Math.sin(spawnPoint.heading || 0);
+            const dirZ = vHoriz > 0.4 ? bv[2] / vHoriz : Math.cos(spawnPoint.heading || 0);
+            const sink = out.sinkDepth || 0;
+            const skidFrac = clamp(Math.abs(out.lateralSpeed || 0) / 5.0, 0, 1);
+            const pushSide = (out.lateralSpeed || 0) >= 0 ? 1 : -1;
+            // Two distinct, slight 3D ski grooves on hardpack; deeper pushed-up 3D snow berms in powder/skids!
+            const halfGroove = inPowder
+              ? (0.0040 + sink * 0.006 + skidFrac * 0.0020)
+              : (0.0026 + skidFrac * 0.0014);
+            const bigBerm = (inPowder ? 0.012 + sink * 0.028 : 0.0055) + skidFrac * 0.012;
+            const smallBerm = inPowder ? 0.0055 + sink * 0.012 : 0.0024;
+            const depthVis = clamp(
+              (inPowder ? 0.52 + sink * 1.1 : 0.36) + skidFrac * 0.24 + clamp(out.load / 900, 0, 0.16),
+              0.30,
+              0.85,
+            );
+            // +side in snowtracks3d is left of travel; push bigger 3D snow berm to outside of turn
+            const bermOut = pushSide < 0 ? bigBerm : smallBerm;
+            const bermIn = pushSide > 0 ? bigBerm : smallBerm;
+            tracks3d.ribbons[s].addPoint(mx, mz, dirX, dirZ, surfaceYOnly, {
+              halfGroove,
+              bermOut,
+              bermIn,
+              depth: depthVis,
+              alphaScale: inPowder ? 0.92 : 0.84,
+            });
+          } else {
+            tracks3d.ribbons[s].breakStroke();
+          }
+        }
+      }
+    }
+
+    // 2. Stamp ragdoll body crash furrow whenever torso/pelvis/head plough snow
+    const wiped = controller && controller.isWipedOut();
+    if (wiped) {
+      const tb = skier.bodies.torso;
+      const tp = tb.com();
+      const tv = tb.velocity();
+      const mx = origin.x + tp[0] * METRE;
+      const mz = origin.z + tp[2] * METRE;
+      const my = origin.y + tp[1] * METRE;
+      const surfY = visualSurfaceAt(mx, mz).y;
+      const depthM = (surfY - my) / METRE + 0.28;
+      if (depthM > 0.02 && Math.hypot(tv[0], tv[2]) > 0.5) {
+        tracks3d.ribbons.crash.addPoint(mx, mz, tv[0], tv[2], surfaceYOnly, {
+          halfGroove: 0.022,
+          bermOut: 0.016,
+          bermIn: 0.016,
+          depth: 0.68,
+          alphaScale: 0.85,
+        });
+      } else {
+        tracks3d.ribbons.crash.breakStroke();
+      }
+    } else {
+      tracks3d.ribbons.crash.breakStroke();
+    }
+    for (const part of ['pelvis', 'torso', 'head']) {
+      const b = skier.bodies[part];
+      const bp = b.com();
+      const mx = origin.x + bp[0] * METRE;
+      const mz = origin.z + bp[2] * METRE;
+      const my = origin.y + bp[1] * METRE;
+      const surfY = visualSurfaceAt(mx, mz).y;
+      const radiusM = part === 'head' ? 0.16 : 0.28;
+      const depthM = (surfY - my) / METRE + radiusM;
+      snowfield.stampBody(part, mx, mz, radiusM * 1.15, depthM, METRE, wiped && depthM > 0.02);
+    }
+
+    snowfield.flush(renderer);
+  }
+
   function syncVisuals() {
     if (!skier) return;
-    // Update box skier rig (rig.group sits at patch origin scaled by METRE).
+    // Update box skier rig with settled: true so boots/limbs match exact Jolt skeleton!
     rig.group.position.set(origin.x, origin.y, origin.z);
-    rig.pose({ joints: skier.joints17() });
+    rig.pose({ joints: skier.joints17() }, { settled: true });
 
-    const snowOut = skier.lastSnow();
     for (let i = 0; i < 2; i++) {
       const s = i === 0 ? 'l' : 'r';
       const body = skier.bodies[`${s}ski`];
       const mesh = skiMeshes[s];
       const p = body.position();
       const q = body.rotation();
-      const mx = origin.x + p[0] * METRE;
-      const my = origin.y + p[1] * METRE;
-      const mz = origin.z + p[2] * METRE;
-      mesh.position.set(mx, my, mz);
+      mesh.position.set(
+        origin.x + p[0] * METRE,
+        origin.y + p[1] * METRE,
+        origin.z + p[2] * METRE,
+      );
       mesh.quaternion.set(q[0], q[1], q[2], q[3]);
       mesh.material = skier.bindings[s].released ? skiMatReleased : skiMatAttached;
-
-      const load = snowOut && !skier.bindings[s].released ? snowOut[i].load : 0;
-      const surf = visualSurfaceAt(mx, mz).y;
-      pushTrackSeg(s, mx, surf + 0.0018, mz, load > 35);
     }
 
     // Ground contact shadow right under pelvis.
@@ -671,26 +808,26 @@ export function createMountainSkier({
     shadowMesh.scale.set(sc, sc, 1);
     shadowMesh.material.opacity = fade;
 
-    // Emit snow spray when carving / drifting / skiing powder.
+    // Emit snow spray rooster-tail proportional to carve drift & deep powder ploughing.
     if (controller && !controller.isWipedOut()) {
       const tel = controller.telemetry;
-      if (!tel.airborne && tel.speed > 3.5 && tel.snowLoad > 120) {
-        const driftFactor = clamp(Math.abs(tel.driftAngleDeg) / 28, 0, 1);
-        const powBonus = tel.snowType === 'powder' ? 0.55 : 0;
-        const intensity = clamp(driftFactor * 0.85 + powBonus, 0, 1.2) * clamp(tel.speed / 12, 0.25, 1.2);
-        if (intensity > 0.18 && Math.random() < intensity * 0.9) {
+      if (!tel.airborne && tel.speed > 3.2 && tel.snowLoad > 100) {
+        const driftFactor = clamp(Math.abs(tel.driftAngleDeg) / 24, 0, 1.1);
+        const powBonus = tel.snowType === 'powder' ? 0.65 : 0.12;
+        const intensity = clamp(driftFactor * 0.9 + powBonus, 0, 1.4) * clamp(tel.speed / 11, 0.3, 1.3);
+        if (intensity > 0.18 && Math.random() < Math.min(1, intensity * 0.95)) {
           const outside = tel.steer >= 0 ? 'l' : 'r';
           const sp = skier.bodies[`${outside}ski`].position();
           const sv = skier.bodies[`${outside}ski`].velocity();
           const smx = origin.x + sp[0] * METRE;
           const smz = origin.z + sp[2] * METRE;
-          const smy = visualSurfaceAt(smx, smz).y + 0.005;
+          const smy = visualSurfaceAt(smx, smz).y + 0.006;
           emitSpray(
             smx, smy, smz,
-            sv[0] * METRE * 0.35,
-            (1.0 + intensity * 2.5) * METRE,
-            sv[2] * METRE * 0.35,
-            tel.snowType === 'powder' ? 3 : 2,
+            sv[0] * METRE * 0.32,
+            (1.2 + intensity * 3.0) * METRE,
+            sv[2] * METRE * 0.32,
+            tel.snowType === 'powder' ? 4 : 2,
           );
         }
       }
@@ -724,12 +861,14 @@ export function createMountainSkier({
     }
     lastMountainPos = [wp.x, wp.y, wp.z];
 
+    stampSnowpack();
     syncVisuals();
     maybeRecenter();
   }
 
   function setVisible(on) {
     root.visible = !!on && active;
+    tracks3d.group.visible = !!on && active;
   }
 
   function destroy() {
@@ -738,9 +877,10 @@ export function createMountainSkier({
       skier.destroy();
       skier = null;
     }
+    snowfield.dispose();
+    tracks3d.dispose();
     scene.remove(root);
-    trackGeom.dispose();
-    trackMat.dispose();
+    sprayTex.dispose();
     sprayGeom.dispose();
     sprayMat.dispose();
     shadowTex.dispose();
@@ -756,9 +896,10 @@ export function createMountainSkier({
     worldPosition,
     setVisible,
     destroy,
-    telemetry: () => controller ? controller.telemetry : null,
+    snowfield,
+    telemetry: () => (controller ? controller.telemetry : null),
     distanceM: () => distanceTraveledM,
     isActive: () => active,
-    isWipedOut: () => controller ? controller.isWipedOut() : false,
+    isWipedOut: () => (controller ? controller.isWipedOut() : false),
   };
 }

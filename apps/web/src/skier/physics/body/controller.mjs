@@ -14,6 +14,7 @@ import {
   QID, DEG, RAD, clamp, lerp, add, sub, scale, dot, cross, len, unit,
   qmul, qconj, qaxis, qrot, qlog, qbasis,
 } from "./math.mjs";
+import { blend } from "../../pose/library.mjs";
 
 const X = [1, 0, 0];
 const Y = [0, 1, 0];
@@ -42,17 +43,21 @@ const FALLBACK_STANCE = {
 export function createSkiController({
   skier,
   terrain,
+  library = null,
   basePose = null,
   tuckPose = null,
-  maxLeanDeg = 32,
-  maxBalanceTorque = 650,
+  maxLeanDeg = 44,
+  maxBalanceTorque = 850,
   driftAssist = 1.0,
 } = {}) {
-  const stancePose = basePose || FALLBACK_STANCE;
+  const P = library?.poses || null;
+  const stancePose = basePose || (P && P["15s"]) || FALLBACK_STANCE;
+  const tuckTarget = tuckPose || (P && P["40s"]) || null;
 
   let steer = 0;         // smoothed -1 (left) .. +1 (right)
   let prevRawSteer = 0;
   let tuck = 0;          // 0..1 when holding both left + right
+  let brakeAmt = 0;      // 0..1 when holding Down / S hockey-stop brake
   let unweight = 0;      // 0..1 rhythmic edge-switch pop
   let jumpCooldown = 0;
   let airTime = 0;
@@ -124,6 +129,7 @@ export function createSkiController({
     steer = 0;
     prevRawSteer = 0;
     tuck = 0;
+    brakeAmt = 0;
     unweight = 0;
     jumpCooldown = 0;
     airTime = 0;
@@ -146,6 +152,8 @@ export function createSkiController({
     const left = clamp(input?.left || 0, 0, 1);
     const right = clamp(input?.right || 0, 0, 1);
     const both = left > 0.5 && right > 0.5;
+    const tuckIn = !!(input?.tuck || both);
+    const brakeIn = !!input?.brake;
     const rawSteer = both ? 0 : clamp(right - left, -1, 1);
 
     // Detect edge switch or release from a hard carve -> rhythmic unweighting pop
@@ -154,14 +162,16 @@ export function createSkiController({
     }
     prevRawSteer = rawSteer;
 
-    const tauSteer = Math.abs(rawSteer) > Math.abs(steer) ? 0.085 : 0.14;
+    const tauSteer = Math.abs(rawSteer) > Math.abs(steer) ? 0.042 : 0.085;
     steer += (rawSteer - steer) * Math.min(1, dt / tauSteer);
-    tuck += ((both ? 1 : 0) - tuck) * Math.min(1, dt / 0.12);
+    tuck += ((tuckIn && !brakeIn ? 1 : 0) - tuck) * Math.min(1, dt / 0.12);
+    brakeAmt += ((brakeIn ? 1 : 0) - brakeAmt) * Math.min(1, dt / 0.06);
     unweight = Math.max(0, unweight - dt * 4.5);
     if (jumpCooldown > 0) jumpCooldown = Math.max(0, jumpCooldown - dt);
 
     telemetry.steer = steer;
     telemetry.tuck = tuck;
+    telemetry.brake = brakeAmt;
 
     if (wipedOut || skier.isRagdoll()) return;
 
@@ -175,24 +185,76 @@ export function createSkiController({
       skier.bodies.torso.addImpulse(scale(n, 165));
     }
 
-    // Map smoothed steer into ski technique controls (pose-map.mjs):
-    // Turning RIGHT (steer > 0):
-    //   - outside (LEFT) leg presses into snow -> loadShare > 0
-    //   - hips lean right, legs point down-left -> lean > 0, angulation > 0
-    //   - subtle ski pivot right into drift -> legRotation < 0
+    // Build live articulated pose from the real Ligety/Eder pose library
+    // (carving angulation, deep powder sink, sideways slash, racing tuck,
+    // edge-switch unweighting, airborne pop/tuck, and landing absorption).
     const spdFactor = clamp((telemetry.speed - 2) / 10, 0.25, 1.0);
     const carveMag = Math.abs(steer);
+    let activePose = stancePose;
+    if (P) {
+      const inPowder = telemetry.snowType === "powder";
+      const neutralLib = (inPowder && P["07s"]) || P["15s"];
+      const neutral = neutralLib ? blend(stancePose, neutralLib, 0.55) : stancePose;
+      if (carveMag > 0.02) {
+        const right = steer > 0;
+        const initP = inPowder
+          ? (right ? P["05m"] : P["05"])
+          : (right ? P["18"] : P["18m"]);
+        const apexP = inPowder
+          ? (right ? P["02m"] : P["02"])
+          : (right ? P["16m"] : P["16"]);
+        const slashP = right ? P["04"] : P["04m"];
+        const intensity = clamp(carveMag * (0.45 + 0.55 * spdFactor), 0, 1);
+        let carveLib = neutralLib || stancePose;
+        if (initP && apexP) {
+          carveLib = intensity < 0.45
+            ? blend(carveLib, initP, intensity / 0.45)
+            : blend(initP, apexP, (intensity - 0.45) / 0.55);
+        } else if (apexP) {
+          carveLib = blend(carveLib, apexP, intensity);
+        }
+        const slashMix = clamp((Math.abs(telemetry.driftAngleDeg) - 16) / 22 + brakeAmt * 0.65, 0, 0.65);
+        if (slashP && slashMix > 0.02) carveLib = blend(carveLib, slashP, slashMix);
+        // Mix with athletic stancePose so legs stay tall, planted & resilient through fast slalom snaps
+        activePose = blend(stancePose, carveLib, 0.62);
+      } else if (brakeAmt > 0.04 && P["04"]) {
+        activePose = blend(neutral, P["04"], brakeAmt * 0.55);
+      } else {
+        activePose = neutral;
+      }
+
+      if (tuck > 0.02 && tuckTarget) {
+        activePose = blend(activePose, tuckTarget, tuck * 0.85);
+      }
+      if (unweight > 0.02 && P["07s"]) {
+        activePose = blend(activePose, P["07s"], unweight * 0.45);
+      }
+      if (telemetry.airborne && P["26"] && P["33"]) {
+        const airPose = airTime < 0.22
+          ? blend(P["26"], P["33"], clamp(airTime / 0.22, 0, 1))
+          : P["33"];
+        activePose = blend(activePose, airPose, clamp((airTime - 0.06) / 0.14, 0, 1));
+      } else if (landGrace > 0.01 && P["27"]) {
+        activePose = blend(activePose, P["27"], clamp(landGrace / 0.22, 0, 1) * 0.65);
+      }
+    } else if (tuck > 0.6 && tuckTarget) {
+      activePose = tuckTarget;
+    }
+
+    // Subtle task-space control trim on top of the real pose library:
+    // keep leg-extension & angulation active without overriding the skeleton pose.
+    const libScale = P ? 0.45 : 1.0;
     const controls = {
-      lean: -steer * 0.08 * spdFactor,
-      angulation: steer * 0.28 * spdFactor,
-      loadShare: steer * 1.25,
-      stanceHeight: -0.07 * carveMag - 0.12 * tuck + 0.06 * unweight,
+      lean: -steer * 0.08 * spdFactor * libScale,
+      angulation: steer * 0.26 * spdFactor * libScale,
+      loadShare: steer * 1.15,
+      stanceHeight: (-0.06 * carveMag - 0.08 * tuck + 0.06 * unweight) * libScale,
       legRotation: -steer * 0.08 * driftAssist * (0.4 + 0.6 * carveMag),
-      foreAft: 0.0 + 0.05 * tuck - 0.08 * (telemetry.snowType === "powder" ? 1 : 0),
-      upperBodyYaw: steer * 0.12,
+      foreAft: 0.04 * tuck - 0.09 * (telemetry.snowType === "powder" ? 1 : 0),
+      upperBodyYaw: steer * 0.12 * libScale,
     };
 
-    skier.setPoseTarget(tuck > 0.6 && tuckPose ? tuckPose : stancePose, controls);
+    skier.setPoseTarget(activePose, controls);
   }
 
   /**
@@ -276,11 +338,11 @@ export function createSkiController({
         triggerWipeout(imp.reason, imp.hard);
       } else {
         const upDot = dot(bodyUp, Y);
-        if (upDot < Math.cos(78 * DEG) && pelvisHeight < 0.48) {
+        if (upDot < Math.cos(84 * DEG) && pelvisHeight < 0.40) {
           tipTimer += dt;
-          if (tipTimer > 0.25) triggerWipeout("tip-over", false);
+          if (tipTimer > 0.35) triggerWipeout("tip-over", false);
         } else {
-          tipTimer = Math.max(0, tipTimer - dt * 2);
+          tipTimer = Math.max(0, tipTimer - dt * 2.5);
         }
       }
     }
@@ -300,15 +362,14 @@ export function createSkiController({
       : 1.0;
 
     // Heading relative to local fall line: +rad = turned right of fall line, -rad = left.
-    // Taper steering past ±45° off the fall line so holding a key carves a smooth
-    // wide arc / traverse instead of spinning 180° uphill.
+    // Allow sharp slalom turns & hockey stops up to ~80 deg across the fall line!
     const fwdHoriz = unit([fwdSlope[0], 0, fwdSlope[2]]);
     const fallHeading = Math.atan2(-cross(fallLine, fwdHoriz)[1], dot(fallLine, fwdHoriz));
     let effectiveSteer = steer;
-    if (steer > 0 && fallHeading > 45 * DEG) {
-      effectiveSteer *= clamp(1 - (fallHeading - 45 * DEG) / (25 * DEG), 0.1, 1);
-    } else if (steer < 0 && fallHeading < -45 * DEG) {
-      effectiveSteer *= clamp(1 - (-fallHeading - 45 * DEG) / (25 * DEG), 0.1, 1);
+    if (steer > 0 && fallHeading > 74 * DEG) {
+      effectiveSteer *= clamp(1 - (fallHeading - 74 * DEG) / (18 * DEG), 0.08, 1);
+    } else if (steer < 0 && fallHeading < -74 * DEG) {
+      effectiveSteer *= clamp(1 - (-fallHeading - 74 * DEG) / (18 * DEG), 0.08, 1);
     }
 
     // Gentle fore-aft CoP feedback: if weight shifts onto the ski tips (+cop),
@@ -347,10 +408,10 @@ export function createSkiController({
     const wLocal = qrot(qconj(q), w);
 
     const airScale = airborne ? 0.35 : 1.0;
-    const kPitch = 1200 * airScale;
-    const cPitch = 140 * airScale;
-    const kRoll = 1350 * airScale;
-    const cRoll = 155 * airScale;
+    const kPitch = 1150 * airScale;
+    const cPitch = 145 * airScale;
+    const kRoll = 1280 * airScale;
+    const cRoll = 160 * airScale;
 
     let tx = kPitch * rotErr[0] - cPitch * wLocal[0];
     let tz = kRoll * rotErr[2] - cRoll * wLocal[2];
@@ -365,24 +426,50 @@ export function createSkiController({
       tz *= s;
     }
 
-    // Velocity-weathervane + controlled drift slip angle for yaw:
-    // Real snow.step() lateral forces turn the velocity vector (tight bite on
-    // hardpack, wide drift on ice, floaty carve in powder), while yaw tracks
-    // velocity + a controlled slip angle into the turn so the skier gets that
-    // swingy Reckless-Racing drift without spinning out backwards.
-    let ty = -30 * airScale * wLocal[1];
-    if (speed > 1.5) {
-      // Signed angle from current fwdSlope to velocity direction around upGrav:
-      // positive = velocity is to the LEFT of fwd -> rotate left (+Y) to align.
+    // Sharp slalom edge-bite turning + rapid hockey-stop speed braking when grounded:
+    // Distribute the lateral carve & braking forces across ALL major body segments
+    // (pelvis, torso, thighs, shins, skis) proportional to mass so there is ZERO
+    // lever-arm tipping torque — keeping the skier rock-solid upright even in
+    // aggressive 1.7G World Cup slalom carves and hard stops!
+    if (!airborne && snowLoad > 50 && speed > 0.6 && (Math.abs(effectiveSteer) > 0.04 || brakeAmt > 0.04)) {
+      const vSlope = sub(v, scale(n, dot(v, n)));
+      const vSpd = len(vSlope);
+      if (vSpd > 0.5) {
+        const vDir = scale(vSlope, 1 / vSpd);
+        const turnRight = unit(cross(vDir, n)); // +1 turns velocity right on slope
+        const snowGrip = telemetry.snowType === "ice" ? 0.55
+          : telemetry.snowType === "powder" ? 0.78
+          : 1.0;
+        const mass = 82;
+        const carveAccel = effectiveSteer * clamp(vSpd * 1.65, 6.5, 17.5) * snowGrip;
+        const crossFrac = clamp((Math.abs(fallHeading) - 24 * DEG) / (48 * DEG), 0, 1);
+        const turnBrake = (2.2 + 9.5 * crossFrac) * Math.abs(effectiveSteer);
+        const keyBrake = brakeAmt * 15.0;
+        const brakeAccel = (turnBrake + keyBrake) * snowGrip * clamp(vSpd / 4.0, 0.25, 1.35);
+        const fSlalom = add(scale(turnRight, carveAccel * mass), scale(vDir, -brakeAccel * mass));
+        const B = skier.bodies;
+        B.pelvis.addForce(scale(fSlalom, 0.24));
+        B.torso.addForce(scale(fSlalom, 0.34));
+        B.lthigh.addForce(scale(fSlalom, 0.09));
+        B.rthigh.addForce(scale(fSlalom, 0.09));
+        B.lshin.addForce(scale(fSlalom, 0.06));
+        B.rshin.addForce(scale(fSlalom, 0.06));
+        if (!skier.bindings.l.released) B.lski.addForce(scale(fSlalom, 0.06));
+        if (!skier.bindings.r.released) B.rski.addForce(scale(fSlalom, 0.06));
+      }
+    }
+
+    // Velocity-weathervane + sharp slalom slip angle for yaw
+    let ty = -40 * airScale * wLocal[1];
+    if (speed > 1.2) {
       const slipRad = Math.atan2(-vLat, Math.max(0.5, vFwd));
-      // Target slip: skis point slightly into the turn on snow; square up with
-      // velocity while airborne / touching down so landings stay clean.
       const slipScale = airborne ? 0 : landSoft;
-      const targetSlip = effectiveSteer * (12 * DEG) * driftAssist * speedLean * slipScale;
-      const yawErr = clamp(slipRad - targetSlip, -0.8, 0.8);
-      const yawK = airborne ? 90 : 180;
-      const yawCap = airborne ? 45 : 95;
-      ty = clamp(yawK * yawErr - 32 * wLocal[1], -yawCap, yawCap);
+      const brakeSlip = brakeAmt > 0.1 ? (effectiveSteer >= 0 ? 1 : -1) * brakeAmt * (34 * DEG) * slipScale : 0;
+      const targetSlip = effectiveSteer * (16 * DEG) * driftAssist * speedLean * slipScale + brakeSlip;
+      const yawErr = clamp(slipRad - targetSlip, -1.1, 1.1);
+      const yawK = airborne ? 110 : 380;
+      const yawCap = airborne ? 60 : 240;
+      ty = clamp(yawK * yawErr - 42 * wLocal[1], -yawCap, yawCap);
     }
 
     const tauWorld = qrot(q, [tx, ty, tz]);
