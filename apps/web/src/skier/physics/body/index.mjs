@@ -460,9 +460,11 @@ export async function createSkierBody(options = {}) {
 
     lastSnowOut = snow.step(skiRecords);
 
-    // Apply snow wrenches to skis
+    // Apply snow wrenches to attached skis only; released skis are independent
+    // layer-3 Jolt rigid bodies with terrain/body collision and ski-brake friction.
     for (let i = 0; i < 2; i++) {
       const s = sides[i];
+      if (bindings[s].released) continue;
       const ski = bodyMap[`${s}ski`];
       const out = lastSnowOut[i];
       if (out) {
@@ -471,10 +473,10 @@ export async function createSkierBody(options = {}) {
       }
     }
 
-    // Soft-snow bearing & drag on non-ski body parts (powder pit, test 10i)
+    // Soft-snow bearing & drag on non-ski body parts and released skis (powder pit, test 10i)
     if (snow.bodyInSnow) {
       for (const seg of SEGMENTS) {
-        if (seg.isSki) continue;
+        if (seg.isSki && !bindings[seg.side].released) continue;
         const b = bodyMap[seg.name];
         const f = snow.bodyInSnow({
           position: b.com(),

@@ -229,7 +229,7 @@ async function buildSim() {
   prevTarget.set(p[0], p[1], p[2]);
   controls.target.copy(prevTarget);
   camera.position.set(p[0] - 4.2, p[1] + 2.4, p[2] + 5.2);
-  renderSkier();
+  renderSkier(true);
 }
 
 function applyPoseForTime(t) {
@@ -242,7 +242,11 @@ const clockEl = document.getElementById("clock");
 const readoutEl = document.getElementById("readout");
 const jointTableEl = document.getElementById("jointTable");
 
-function renderSkier() {
+let fpsSmoothed = 60;
+let simMsSmoothed = 0;
+let lastHudAt = 0;
+
+function renderSkier(forceHud = false) {
   if (!skier) return;
   const j17 = skier.joints17();
   rig.pose({ joints: j17 }, { settled: true });
@@ -279,14 +283,20 @@ function renderSkier() {
     prevTarget.set(p[0], p[1], p[2]);
   }
 
+  const nowHud = performance.now();
+  if (!forceHud && nowHud - lastHudAt < 100) return;
+  lastHudAt = nowHud;
+
   const v = skier.bodies.torso.velocity();
   const spd = Math.hypot(v[0], v[1], v[2]);
   const snowOut = skier.lastSnow();
-  const load = snowOut ? (snowOut[0].load + snowOut[1].load) : 0;
+  const load = snowOut
+    ? ((skier.bindings.l.released ? 0 : snowOut[0].load) + (skier.bindings.r.released ? 0 : snowOut[1].load))
+    : 0;
   const bl = skier.bindings.l, br = skier.bindings.r;
   const bText = (b) => b.released ? `<span class="warn">POP (${b.releaseReason})</span>` : `<span class="ok">ON</span>`;
 
-  clockEl.textContent = `t = ${skier.time().toFixed(2)} s · ${skier.isRagdoll() ? "RAGDOLL" : "ACTIVE"}`;
+  clockEl.textContent = `t = ${skier.time().toFixed(2)} s · ${skier.isRagdoll() ? "RAGDOLL" : "ACTIVE"} · ${fpsSmoothed.toFixed(0)} fps (${simMsSmoothed.toFixed(1)} ms sim)`;
   readoutEl.innerHTML = `
     <tr><th>Metric</th><th>Value</th><th>Metric</th><th>Value</th></tr>
     <tr><td>Speed</td><td>${spd.toFixed(2)} m/s</td><td>Snow load</td><td>${load.toFixed(0)} N</td></tr>
@@ -382,6 +392,7 @@ document.getElementById("releaseBtn").addEventListener("click", () => {
   if (!skier) return;
   skier.releaseBinding("l", "manual");
   skier.releaseBinding("r", "manual");
+  renderSkier(true);
 });
 pauseBtn.addEventListener("click", () => { state.paused = !state.paused; syncChips(); });
 document.getElementById("stepBtn").addEventListener("click", () => {
@@ -389,7 +400,7 @@ document.getElementById("stepBtn").addEventListener("click", () => {
   state.paused = true; syncChips();
   applyPoseForTime(skier.time());
   skier.stepFrame();
-  renderSkier();
+  renderSkier(true);
 });
 document.getElementById("resetBtn").addEventListener("click", () => buildSim());
 pinBtn.addEventListener("click", () => { state.pinned = !state.pinned; syncChips(); writeUrl(); buildSim(); });
@@ -442,19 +453,25 @@ resize();
 
   let accum = 0;
   let last = performance.now();
+  const DT_SUB = 1 / 480;
   function tick(now) {
     requestAnimationFrame(tick);
-    const dtWall = Math.min(0.05, (now - last) / 1000);
+    const dtMs = Math.max(1, now - last);
+    const dtWall = Math.min(0.05, dtMs / 1000);
     last = now;
+    fpsSmoothed = fpsSmoothed * 0.9 + (1000 / dtMs) * 0.1;
     if (skier && !state.paused) {
       accum += dtWall * state.slow;
-      const frameDt = 1 / 60;
-      while (accum >= frameDt) {
+      const steps = Math.min(16, Math.floor(accum / DT_SUB));
+      if (steps > 0) {
+        const t0 = performance.now();
         applyPoseForTime(skier.time());
-        skier.stepFrame();
-        accum -= frameDt;
+        for (let i = 0; i < steps; i++) skier.stepSubstep(DT_SUB);
+        const simMs = performance.now() - t0;
+        simMsSmoothed = simMsSmoothed * 0.9 + simMs * 0.1;
+        accum -= steps * DT_SUB;
       }
-      renderSkier();
+      renderSkier(false);
     }
     controls.update();
     renderer.render(scene, camera);
