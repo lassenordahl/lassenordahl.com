@@ -9,6 +9,7 @@ import {createMountainSkier} from './skier.mjs'
 import {surveyedRuns} from './groom.mjs'
 import {buildLibrary} from '../skier/pose/index.mjs'
 import {mountFeel} from './feel-panel.js'
+import {hourName} from './lights.mjs'
 
 const $=s=>document.querySelector(s)
 const canvas=$('canvas'),status=$('output'),hud=$('#hud'),wipeoutEl=$('#wipeout')
@@ -43,6 +44,13 @@ function savedCamera(){
   }catch{}
   return cam
 }
+
+// The hour of the day (0 to 24) the mountain is shown at, as last chosen. Sunrise until changed.
+const TIME_KEY='ski-time',SUNRISE=6.75
+// Where the mountain ends, in its own units from the summit, at 100%: about two minutes of skiing.
+// Measured by sending the rider down eight fall lines with linked turns, braking above 80 km/h: the runs
+// that stayed on their feet were 97 to 105 units out after 120 s.
+const SIZE_KEY='ski-size',BASE_RADIUS=100
 
 function fail(error){
   console.error(error)
@@ -80,7 +88,7 @@ async function start(){
     worker.postMessage({core,seed},[core])
   })
   const {geometry,axis}=unpack(buffer)
-  const {surface,ground,trees:sites,animate,landmarks,runs,links,ramps,structures,cover,berm,tips,features,setNight}=await build(renderer,scene,geometry,seed)
+  const {surface,ground,trees:sites,animate,landmarks,runs,links,ramps,structures,cover,berm,tips,features,setTime,roamLights,lampLevel}=await build(renderer,scene,geometry,seed)
   const groves=new Map([['core',sites],['tips',tips]])
   const trees=plantBatches(scene,groves,sites.length+tips.length)
   const height=railHeight(axis,surface,seed)
@@ -104,20 +112,61 @@ async function start(){
   window.__skiPerf={perf,lastMs,renderer,scene,camera,draw:now=>draw(now),get scale(){return resScale},get period(){return period},outerRuns:()=>surveyedRuns(seed),features}
 
   let frame=0,last=0,failed=false,idleTimer,idleFrame
-  // Night follows the clock here (dark from five until seven), unless ?night=1 or ?night=0 says otherwise; N flips it.
-  const hour=new Date().getHours()
-  let night=query.has('night')?query.get('night')!=='0':hour>=17||hour<7
-  setNight(night?1:0)
-  function toggleNight(){
-    night=!night
-    setNight(night?1:0)
+  // The hour of the day is chosen, not read off the clock: the Time slider (desktop) sets it and it is kept
+  // across page loads. It starts at sunrise. ?night=1 or ?night=0 overrides it; N flips between night and the chosen hour.
+  const timeInput=$('#time'),timeValue=$('#time-value')
+  let hourOfDay=SUNRISE
+  try{
+    const kept=parseFloat(localStorage.getItem(TIME_KEY))
+    if(kept>=0&&kept<=24)hourOfDay=kept
+  }catch{}
+  if(query.has('night'))hourOfDay=query.get('night')!=='0'?22:12
+  let dayHour=lampLevelAt(hourOfDay)?SUNRISE:hourOfDay
+  function lampLevelAt(h){return h<5.5||h>19}
+  function showTime(h,keep){
+    hourOfDay=h
+    setTime(h)
+    if(timeInput){
+      timeInput.value=h
+      const m=Math.round(h*60)%1440
+      timeValue.textContent=`${String(Math.floor(m/60)).padStart(2,'0')}:${String(m%60).padStart(2,'0')} · ${hourName(h)}`
+    }
+    if(keep)try{localStorage.setItem(TIME_KEY,String(h))}catch{}
     request()
+  }
+  showTime(hourOfDay,false)
+  if(timeInput)timeInput.oninput=()=>{
+    if(!lampLevelAt(timeInput.valueAsNumber))dayHour=timeInput.valueAsNumber
+    showTime(timeInput.valueAsNumber,true)
+  }
+  function toggleNight(){
+    showTime(lampLevelAt(hourOfDay)?dayHour:22,true)
+  }
+  // How big the mountain is: the run ends this far from the summit. 100% is about two minutes of skiing
+  // top to bottom; the Mountain slider (desktop) scales it, and it is kept across page loads.
+  const sizeInput=$('#size'),sizeValue=$('#size-value')
+  let sizePct=100
+  try{
+    const kept=parseFloat(localStorage.getItem(SIZE_KEY))
+    if(kept>=25&&kept<=300)sizePct=kept
+  }catch{}
+  const baseRadius=()=>BASE_RADIUS*sizePct/100
+  function showSize(){
+    if(!sizeInput)return
+    sizeInput.value=sizePct
+    sizeValue.textContent=`${Math.round(sizePct)}% · ${(baseRadius()/.075/1000).toFixed(1)} km`
+  }
+  showSize()
+  if(sizeInput)sizeInput.oninput=()=>{
+    sizePct=sizeInput.valueAsNumber
+    try{localStorage.setItem(SIZE_KEY,String(sizePct))}catch{}
+    showSize()
   }
   let mode='explore'
   let activeLandmark='Course'
   let skiCamAngle=0,skiCamY=0,skiCamInit=false
   const cam=savedCamera()
-  let wipeoutShownAt=0,hudLastUpdate=0,spawning=false,slowSince=0
+  let wipeoutShownAt=0,hudLastUpdate=0,spawning=false,slowSince=0,baseLeftM=0,roamAt=0
   const hikeEl=$('#hike')
   const riderU=ground.material.uniforms.rider,riderTimeU=ground.material.uniforms.riderTime
 
@@ -212,6 +261,25 @@ async function start(){
 
   showBeacon()
 
+  // --- The bottom: past the edge of the mountain the run is over. The skier pulls up, the card says how
+  // it went, and a lift takes them back to the summit. ---
+  const finishEl=document.createElement('div')
+  finishEl.className='finish'
+  finishEl.hidden=true
+  canvas.parentElement.append(finishEl)
+  let runStart=0,finishedAt=0
+  const clockText=ms=>`${Math.floor(ms/60000)}:${String(Math.floor(ms/1000)%60).padStart(2,'0')}`
+  function finishRun(now){
+    finishedAt=now
+    finishEl.hidden=false
+    finishEl.innerHTML=`<strong>Bottom of the mountain</strong>${clockText(Math.max(0,now-runStart))} · ${Math.round(skier.distanceM()/10)*10} m<br><button class="ld-chip">Lift to the summit · T</button>`
+  }
+  function endFinish(){
+    finishedAt=0
+    finishEl.hidden=true
+  }
+  finishEl.onclick=e=>{if(e.target.closest('button'))dropSkier('Summit')}
+
   // --- Signposts: a marker at each side of the screen, pointing at the nearest kind of terrain that can be
   // reached from here by skiing down to it. ---
   const guideEls=['left','right'].map(side=>{
@@ -247,10 +315,10 @@ async function start(){
     guideV.set(wp.x,wp.y,wp.z).project(camera)
     const mx=(guideV.x*.5+.5)*w,my=(.5-guideV.y*.5)*h
     // Reachable: below here, on a slope that keeps the skis running, and not a whole mountain away.
-    const best=[new Map(),new Map()]
+    const best=[new Map(),new Map()],cap=baseRadius()
     const weigh=t=>{
       const dx=t.x-wp.x,dz=t.z-wp.z,d=Math.hypot(dx,dz)
-      if(d<2.2||d>42||wp.y-t.y<.13*d)return
+      if(d<2.2||d>42||wp.y-t.y<.13*d||Math.hypot(t.x,t.z)>cap)return
       if(t.kind==='Groomed run'&&tel.snowType==='groomed')return
       guideV.set(t.x,t.y,t.z).project(camera)
       const sx=(guideV.x*.5+.5)*w-mx,sy=(.5-guideV.y*.5)*h-my
@@ -259,6 +327,8 @@ async function start(){
     }
     for(const t of places)weigh(t)
     for(const p of surveyedRuns(seed))weigh({kind:p.kind||'Groomed run',x:p.x,y:p.y,z:p.z})
+    // What stands in the open snow of the outer mountain (wild.mjs).
+    for(const f of skier.wild.near(wp.x,wp.z,42))weigh({kind:f.kind,x:f.x,z:f.z,y:f.y??=skier.surfaceY(f.x,f.z)})
     const nearest=(side,not)=>{
       let pick=null
       for(const c of side.values()){
@@ -438,7 +508,7 @@ async function start(){
       hintRight.classList.remove('on')
     }
     helpEl.textContent=skiing
-      ?'←/→ turn toward that side of the screen · Shift or ↓ with them to slide and check speed · ↓ alone when slow: pole push · ↑ tuck; from a standstill hold ↑ to hike up the hill (←/→ aim) · hold Space, let go to pop · in the air ←/→ spin, ↑/↓ flip · 1 2 3 skis · B plant a beacon, R restart there (Shift+B removes it) · T summit · F feel · N night.'
+      ?'←/→ turn toward that side of the screen · Shift or ↓ with them to slide and check speed · ↓ alone when slow: pole push · ↑ tuck; from a standstill hold ↑ to hike up the hill (←/→ aim) · hold Space, let go to pop · in the air ←/→ spin, ↑/↓ flip · 1 2 3 skis · B plant a beacon, R restart there (Shift+B removes it) · T summit · F feel · N night and back.'
       :'Swipe up or scroll down to descend. Drag sideways to circle the summit. Pinch to set distance.'
   }
 
@@ -450,6 +520,7 @@ async function start(){
     status.textContent='Dropping in…'
     wipeoutEl.hidden=true
     wipeoutShownAt=0
+    endFinish()
     try{
       const drop=skiDropFor(name)
       await skier.spawn(drop.x,drop.z,{heading:drop.heading,speed:drop.speed})
@@ -461,6 +532,7 @@ async function start(){
       goal={...current}
       status.hidden=true
       last=performance.now()
+      runStart=last
       request()
     }catch(err){
       fail(err)
@@ -505,9 +577,10 @@ async function start(){
     if(tel.tuck>.5)tags.push('tuck')
     if(tel.airborne)tags.push('air')
     if(tel.hiking)tags.push('hiking')
-    if(tel.stumble)tags.push('sketchy')
+    if(tel.backseat)tags.push('back seat')
+    else if(tel.stumble)tags.push('sketchy')
     else if(tel.wobble>.35)tags.push('chatter')
-    hud.textContent=`${Math.round(tel.kmh)} km/h · ${tags.join(' · ')} · ${Math.round(skier.distanceM())} m`
+    hud.textContent=`${Math.round(tel.kmh)} km/h · ${tags.join(' · ')} · ${Math.round(skier.distanceM())} m${baseLeftM>0?` · ↓ ${Math.round(baseLeftM/10)*10} m to the bottom`:''}`
     // Stopped or nearly: say how to get back up the hill.
     const stuck=tel.slow&&!tel.hiking&&!tel.wipedOut&&!tel.airborne
     if(stuck&&!slowSince)slowSince=now
@@ -569,13 +642,36 @@ async function start(){
 
     if(mode==='ski'){
       if(spawning)return
-      const input=readSkiInput()
+      let input=readSkiInput()
+      // At the bottom the skier throws the skis sideways and stops, whatever is held.
+      if(finishedAt)input={...input,steer:0,slide:1,tuck:false,crouch:false,jump:null,pole:false,hike:false}
       let t0=performance.now()
       perf.frame+=(dtMs-perf.frame)*.05
       skier.step(dtMs/1000,input)
       tick('step',t0)
       const wp=skier.worldPosition()
       const r=Math.hypot(wp.x,wp.z)
+      if(!finishedAt&&r>baseRadius()&&!skier.isWipedOut())finishRun(now)
+      if(finishedAt&&now-finishedAt>5000&&!spawning)dropSkier('Summit')
+      baseLeftM=(baseRadius()-r)/.075
+      // Lamps for the outer mountain, which has no fixed masts: on its runs and at what is built in the open snow.
+      if(lampLevel()>.02&&now-roamAt>300){
+        roamAt=now
+        const wanted=[]
+        surveyedRuns(seed).forEach((p,k)=>{
+          if(p.kind||k%2||!p.dx&&!p.dz)return
+          const d=Math.hypot(p.x-wp.x,p.z-wp.z)
+          if(d>24)return
+          const side=k%4?1:-1,u=side*(p.halfWidth+.15)
+          wanted.push({key:'r'+Math.round(p.x*20)+':'+Math.round(p.z*20),d,x:p.x+p.dz*u,z:p.z-p.dx*u,tx:p.x-p.dz*side*.12,tz:p.z+p.dx*side*.12})
+        })
+        for(const f of skier.wild.near(wp.x,wp.z,24)){
+          const u=1.25*f.size
+          wanted.push({key:'w'+f.i+':'+f.j,d:Math.hypot(f.x-wp.x,f.z-wp.z),x:f.x-.3*f.dx+f.dz*u,z:f.z-.3*f.dz-f.dx*u,tx:f.x+.6*f.dx,tz:f.z+.6*f.dz})
+        }
+        wanted.sort((a,b)=>a.d-b.d)
+        roamLights(wanted,skier.surfaceY,3)
+      }
       {
         // For the uphill chevrons on the snow: where the skier is and which way they are going.
         const st=skier.rider.state,vh=Math.hypot(st.v[0],st.v[2])

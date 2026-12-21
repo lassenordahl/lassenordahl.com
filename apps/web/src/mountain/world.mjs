@@ -26,7 +26,8 @@ import {pondSites,shapePonds,pondField,pondMeshes,shoreRing} from './ponds.mjs'
 import {planPark,buildPark,joinParks} from './park.mjs'
 import {cliffSites,shapeCliffs,onCliff} from './cliffs.mjs'
 import {painter,netFence,ropeLine,runEdge,crossedPoles,openRing} from './fences.mjs'
-import {lightMasts,nightLights} from './lights.mjs'
+import {lightMasts,mast,nightLights} from './lights.mjs'
+import {rampWidth} from './ramps.mjs'
 import {animalTracks} from './tracks.mjs'
 
 export function sampler(g){
@@ -195,6 +196,29 @@ export async function prepareWorld(g,seed,load){
  const edging=painter(431),roping=painter(432)
  const offPiste=(x,z,pad)=>onRun(links,x,z,pad)||nearLift(x,z,pad)
  const lamps=lightMasts(edging,surface,runs.slice(0,2),{blocked:offPiste})
+ // Night skiing is lit all the way down: a mast every thirty metres on every other run too, one at each
+ // kicker and cliff looking at its landing, two on each lake shore. Lift towers and cabins carry lamps of their own.
+ for(const run of runs.slice(2))lamps.push(...lightMasts(edging,surface,[run],{spacing:2.3,
+   blocked:(x,z,pad)=>offPiste(x,z,pad)||onRun(runs.filter(r=>r!==run),x,z,pad+.05)||ponds.inside(x,z,pad+.1)}))
+ const lit=(x,z)=>!onRun(managed,x,z,.1)&&!nearLift(x,z,.15)&&!ponds.inside(x,z,.15)&&Math.max(Math.abs(x),Math.abs(z))<28.5
+ for(const r of ramps){
+  const u=rampWidth/2+.22,x=r.x-.25*r.dx+r.dz*u,z=r.z-.25*r.dz-r.dx*u
+  if(lit(x,z))lamps.push(mast(edging,surface,x,z,r.x+.9*r.dx,r.z+.9*r.dz))
+ }
+ for(const c of cliffs){
+  const x=c.x-.2*c.dx+c.dz*1.5,z=c.z-.2*c.dz-c.dx*1.5
+  if(lit(x,z))lamps.push(mast(edging,surface,x,z,c.x+1.1*c.dx,c.z+1.1*c.dz))
+ }
+ for(const tarn of ponds.sites){
+  const ring=shoreRing(tarn,1.5)
+  for(const k of [Math.floor(ring.length*.2),Math.floor(ring.length*.7)]){
+   const [x,z]=ring[k]
+   if(lit(x,z))lamps.push(mast(edging,surface,x,z,x+.55*(tarn.x-x),z+.55*(tarn.z-z)))
+  }
+ }
+ // No mast under these: the lamp hangs on what is already standing there.
+ for(const route of routes)for(const p of route)lamps.push({x:p.x,y:surface(p.x,p.z)+.42,z:p.z,tx:p.x+.25,ty:surface(p.x+.25,p.z+.2),tz:p.z+.2})
+ for(const [x,z] of cabins)lamps.push({dim:true,x,y:surface(x,z)+.06,z,tx:x+.3,ty:surface(x+.3,z+.3),tz:z+.3})
  for(const run of runs.slice(0,2))for(let s=1.7,side=run.id%2?-1:1;s<run.length-2.6;s+=2.6,side=-side){
   const line=runEdge(run,s,s+1.3,side,.05)
   if(!line.some(([x,z])=>offPiste(x,z,.12)))netFence(edging,surface,line)
@@ -496,16 +520,16 @@ export async function build(r,scene,g,seed=178){
  if(rider.z!=0.||rider.w!=0.){
   vec2 rel=p.xz-rider.xy,up=-N.xz/max(.25,N.y);
   float climb=dot(up,rider.zw),dist=length(rel);
-  float show=smoothstep(.1,.3,climb)*smoothstep(-.2,.25,dot(rel,rider.zw))*smoothstep(.12,.3,dist)*(1.-smoothstep(1.8,3.4,dist))*(1.-bare);
+  float show=smoothstep(.1,.3,climb)*smoothstep(-.2,.25,dot(rel,rider.zw))*smoothstep(.12,.3,dist)*(1.-smoothstep(2.8,5.,dist))*(1.-bare);
   if(show>.01){
    vec2 g=normalize(up+vec2(1e-5)),q=p.xz/.17,f=fract(q)-.5;
    // Offset alternate rows so the marks do not line up into a grid.
    f.x=fract(q.x+.5*mod(floor(q.y),2.))-.5;
    float along=dot(f,g),across=dot(f,vec2(g.y,-g.x));
    float arm=abs(along-(.17-abs(across)*.95));
-   float mark=(1.-smoothstep(.035,.075,arm))*(1.-smoothstep(.24,.3,abs(across)));
-   float pulse=.62+.38*sin(6.2831853*(dot(p.xz,g)/.9-riderTime*.9));
-   base=mix(base,vec3(.27,.5,.93),.34*show*mark*pulse);
+   float mark=(1.-smoothstep(.05,.095,arm))*(1.-smoothstep(.26,.32,abs(across)));
+   float pulse=.7+.3*sin(6.2831853*(dot(p.xz,g)/.9-riderTime*.9));
+   base=mix(base,vec3(.16,.4,.95),.62*show*mark*pulse);
   }
  }
  vec2 gq=(p.xz-gateFrame.xy)/max(gateFrame.zw,vec2(1e-6));
@@ -582,5 +606,5 @@ export async function build(r,scene,g,seed=178){
  const key=new T.DirectionalLight(0xfff3de,2.16)
  key.position.set(.9,.81,-.44)
  scene.add(new T.HemisphereLight(0xe0efff,0x9bb7d7,1.65),key,...assets.children.slice())
- return {surface,ground,trees,animate:tick,landmarks,runs,links,ramps,structures,cover:coverAtJS,berm:berms.heightAt,tips:debris.tips,features,setNight:night.userData.setNight}
+ return {surface,ground,trees,animate:tick,landmarks,runs,links,ramps,structures,cover:coverAtJS,berm:berms.heightAt,tips:debris.tips,features,setTime:night.userData.setTime,roamLights:night.userData.roam,lampLevel:night.userData.lamps}
 }

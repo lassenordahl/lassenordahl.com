@@ -21,6 +21,7 @@ import { deckAt } from './ramps.mjs';
 import { createSpray } from './spray.mjs';
 import { createSkierShadow } from './skier-shadow.mjs';
 import { districtField } from './groom.mjs';
+import { wildField } from './wild.mjs';
 import { createGates } from './gates.mjs';
 import { createSkierBody, SEGMENTS } from '../skier/physics/body/index.mjs';
 import { LUMBAR_Y } from '../skier/physics/body/pose-map.mjs';
@@ -141,6 +142,9 @@ export function createMountainSkier({
   // Beyond the core the mountain is streamed in tiles, and its pistes are the districts of groom.mjs:
   // the skier rides the same cut and the same pack the tile meshes are shaped with.
   const district = districtField(outer);
+  // And its open snow has the knolls, drops and kickers of wild.mjs.
+  const wild = wildField(outer);
+  const wildLift = wild.drawn(axis);
   const inCore = (mx, mz) => mx >= axis[0] && mx < axis[axis.length - 1] && mz >= axis[0] && mz < axis[axis.length - 1];
   // Asked for the same point several times over (height, then pack, then the slope round it): keep the last few.
   const outerMemo = new Map();
@@ -148,7 +152,7 @@ export function createMountainSkier({
     const key = mx * 7919.13 + mz;
     let hit = outerMemo.get(key);
     if (hit && hit.x === mx && hit.z === mz) return hit;
-    hit = district(mx, mz, outer(mx, mz));
+    hit = district(mx, mz, outer(mx, mz) + wildLift(mx, mz));
     hit.x = mx; hit.z = mz;
     if (outerMemo.size > 4096) outerMemo.clear();
     outerMemo.set(key, hit);
@@ -199,7 +203,8 @@ export function createMountainSkier({
     const ice = slick || (!onRamp && firm < 0.3 && inIce(mx, mz, chuteSite)) ? 1 : 0;
     // Bare rock: where the mountain's own snow cover runs out (the same test the ground is drawn with).
     // Rock as the ground shader draws it: where the snow cover has run out, sooner on steep ground.
-    const rock = !onRamp && firm < 0.3 && cover && Math.hypot(mx, mz) > 1.9 && bareAt(mx, mz, 0.009) ? 1 : 0;
+    // A knoll, drop or kicker in the open snow is built of snow: its steep face is never rock.
+    const rock = !onRamp && firm < 0.3 && cover && Math.hypot(mx, mz) > 1.9 && !(wildLift(mx, mz) > 0.004) && bareAt(mx, mz, 0.009) ? 1 : 0;
     const depth = ice || rock ? 0 : lerp(powder.depthAt(mx, mz), GROOMED_DEPTH, firm);
     return { depth, firm, ice, rock };
   }
@@ -1095,7 +1100,7 @@ export function createMountainSkier({
   }
 
   function nameTrick(ev) {
-    if (ev.airTime < 0.45) return null;
+    if (ev.airTime < 0.45 && ev.quality !== 'backseat') return null;
     const parts = [];
     const spins = Math.round(Math.abs(ev.spinDeg) / 180) * 180;
     const flips = Math.round(Math.abs(ev.flips));
@@ -1103,7 +1108,7 @@ export function createMountainSkier({
     if (spins) parts.push(String(spins));
     if (ev.switch) parts.push('to switch');
     const what = parts.length ? parts.join(' ') : 'Air';
-    return `${what[0].toUpperCase()}${what.slice(1)} · ${ev.airTime.toFixed(1)} s${ev.quality === 'sketchy' ? ' · sketchy' : ''}`;
+    return `${what[0].toUpperCase()}${what.slice(1)} · ${ev.airTime.toFixed(1)} s${ev.quality === 'sketchy' ? ' · sketchy' : ev.quality === 'backseat' ? ' · saved it' : ''}`;
   }
 
   // --- Public: spawn, step, recover ---
@@ -1299,6 +1304,7 @@ export function createMountainSkier({
       tuck: s.tuck,
       wobble: s.wobble,
       stumble: s.stumble > 0,
+      backseat: s.lockT > 0,
       trick: trick && clock - trick.at < 2.2 ? trick.text : null,
       wipedOut: down,
       wipeoutReason: down ? crash?.reason : null,
@@ -1342,6 +1348,8 @@ export function createMountainSkier({
     gateCue,
     skiArt, // per model: the painted meshes and material (the art is material.map.image)
     terrain: rideTerrain,
+    wild, // the outer mountain's knolls, drops and kickers: near(x, z, r)
+    surfaceY, // the drawn snow height anywhere on the mountain
     snowfield,
     powder,
     telemetry,

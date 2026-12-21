@@ -40,6 +40,7 @@ export const FEEL = {
   pivotRate: { v: 2.2, min: 0, max: 8, step: 0.1, group: "Turn", about: "Foot steering at a standstill (rad/s). Fades with speed." },
   pivotFade: { v: 5, min: 1, max: 20, step: 0.5, group: "Turn", about: "Speed at which foot steering has dropped to half." },
   swing: { v: 0.13, min: 0.02, max: 0.6, step: 0.01, group: "Turn", about: "Seconds the skis take to pick up a new rate of turn. Higher is swingier." },
+  ridgeEase: { v: 0.09, min: 0, max: 0.4, step: 0.01, group: "Turn", about: "Seconds the skis take to roll onto a new pitch when the slope changes under them, as over a ridge. 0 follows every crease at once." },
   alignRate: { v: 3.2, min: 0, max: 12, step: 0.1, group: "Turn", about: "How fast idle skis line up with the direction of travel." },
   gripCarve: { v: 34, min: 3, max: 60, step: 0.5, group: "Turn", about: "Sideways hold of an edged ski (m/s²). Ask for more and it drifts." },
   gripFlat: { v: 8, min: 0.5, max: 20, step: 0.1, group: "Turn", about: "Sideways hold of a flat ski (m/s²)." },
@@ -82,13 +83,15 @@ export const FEEL = {
   crashPitchDeg: { v: 68, min: 20, max: 120, step: 1, group: "Landing", about: "Back seat or over the tips by more than this crashes." },
   crashImpact: { v: 13, min: 3, max: 25, step: 0.5, group: "Landing", about: "Speed straight into the snow that crashes (m/s). Flat landings from big air." },
   landKeep: { v: 0.5, min: 0, max: 1, step: 0.05, group: "Landing", about: "Share of the speed a landing would cost that is given back." },
+  landSave: { v: 0.4, min: 0, max: 1, step: 0.05, group: "Landing", about: "How far past the crash limits a landing is still saved: thrown into the back seat, slowed, no steering for a moment. 0.4 saves up to 40% past (60% in deep snow). 0 crashes at the limits." },
+  backseatTime: { v: 0.55, min: 0, max: 1.5, step: 0.05, group: "Landing", about: "Seconds with no steering at all after a landing saved from the back seat." },
   stumbleTime: { v: 0.75, min: 0.1, max: 2, step: 0.05, group: "Landing", about: "Seconds of reduced control after a sketchy landing." },
 
   // --- crashing ------------------------------------------------------------
   rockCrash: { v: 5, min: 0.5, max: 15, step: 0.5, group: "Crash", about: "Speed over bare rock that throws you (m/s). Always a yardsale." },
   treeCrash: { v: 6, min: 0.5, max: 10, step: 0.1, group: "Crash", about: "Speed into something solid that crashes (m/s)." },
   ragdollGravity: { v: 7, min: 3, max: 9.81, step: 0.1, group: "Crash", about: "Gravity on the tumbling body. Takes effect on the next stretch of slope." },
-  yardsale: { v: 16, min: 2, max: 25, step: 0.5, group: "Crash", about: "Crash speed above which skis, poles and hat all come off." },
+  yardsale: { v: 19, min: 2, max: 25, step: 0.5, group: "Crash", about: "Crash speed above which skis, poles and hat all come off." },
 
   // --- snow ----------------------------------------------------------------
   floatMax: { v: 0.78, min: 0.3, max: 0.95, step: 0.01, group: "Snow", about: "Share of the snow depth the best-floating ski rides above at planing speed. Lower sinks everything deeper." },

@@ -90,12 +90,14 @@ test("ride: the kicker floats about two seconds and lands clean ridden straight"
 test("ride: landings — close is clean, off is sketchy, stupid is a crash", () => {
   assert.equal(landing({ yawDeg: 15 }), "clean");
   assert.equal(landing({ yawDeg: 40 }), "sketchy");
-  assert.equal(landing({ yawDeg: 70 }), "sideways");
+  assert.equal(landing({ yawDeg: 60 }), "backseat", "a little past the limit is saved, in the back seat");
+  assert.equal(landing({ yawDeg: 80 }), "sideways");
   assert.equal(landing({ yawDeg: 180 }), "sideways");
   assert.equal(landing({ yawDeg: 180, ski: "powder" }), "clean", "a twin lands backwards");
   assert.equal(landing({ pitchDeg: 30 }), "clean", "room in the back seat");
   assert.equal(landing({ pitchDeg: -30 }), "clean", "and over the tips");
-  assert.equal(landing({ pitchDeg: 80 }), "backslap");
+  assert.equal(landing({ pitchDeg: 80 }), "backseat", "sat back hard is saved too");
+  assert.equal(landing({ pitchDeg: 100 }), "backslap");
 });
 
 test("ride: tricks — a held spin is a 360, half of one is a crash, and a flip goes round", () => {

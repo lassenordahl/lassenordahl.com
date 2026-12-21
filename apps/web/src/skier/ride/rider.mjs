@@ -68,6 +68,8 @@ export function createRider({ terrain, feel = feelDefaults(), ski = SKIS[DEFAULT
     skatePhase: 0,
     wobble: 0, // 0..1 chatter; 1 falls
     stumble: 0, // seconds of reduced control left
+    lockT: 0, // seconds of no steering left, after a landing saved from the back seat
+    nEase: null, // the tilt of the slope across the direction of travel, eased over ridges
     backseat: 0, // -1 over the tips .. +1 back seat, from the last landing
     crouchTime: 0,
     rockT: 0, poleT: 0, poling: 0, spinMomentum: 0, spinGoal: 0,
@@ -101,6 +103,18 @@ export function createRider({ terrain, feel = feelDefaults(), ski = SKIS[DEFAULT
     return { f, l: cross(n, f) };
   }
 
+  // Only the tilt across the direction of travel is eased (s.nEase holds it); the pitch along it is felt
+  // at once, so a kicker still kicks and a roll-over still drops away. h = 0 reads without advancing.
+  function easedNormal(raw, h) {
+    const tau = F.ridgeEase ?? 0;
+    const vh = Math.hypot(s.v[0], s.v[2]);
+    const tx = vh > 1 ? s.v[0] / vh : Math.sin(s.yaw), tz = vh > 1 ? s.v[2] / vh : Math.cos(s.yaw);
+    const along = raw[0] * tx + raw[2] * tz, across = raw[0] * tz - raw[2] * tx;
+    if (!(tau > 0) || s.nEase == null) { s.nEase = across; return raw; }
+    const eased = h > 0 ? (s.nEase = lerp(s.nEase, across, 1 - Math.exp(-h / tau))) : s.nEase;
+    return unit([tx * along + tz * eased, raw[1], tz * along - tx * eased]);
+  }
+
   let brushed = false;
   function crash(reason, extra = {}) {
     if (s.crashed) return;
@@ -109,7 +123,7 @@ export function createRider({ terrain, feel = feelDefaults(), ski = SKIS[DEFAULT
     const speed = len(s.v);
     events.push({
       type: "crash", reason, speed,
-      yardsale: speed > F.yardsale || reason === "slam" || reason === "rock" || ((reason === "tree" || reason === "wall") && speed > F.yardsale * 0.6),
+      yardsale: speed > F.yardsale || reason === "rock" || ((reason === "tree" || reason === "wall") && speed > F.yardsale * 0.6),
       ...extra,
     });
   }
@@ -162,7 +176,9 @@ export function createRider({ terrain, feel = feelDefaults(), ski = SKIS[DEFAULT
 
   function ground(input, h) {
     const [x, , z] = s.p;
-    const n = terrain.normal(x, z);
+    // Over a ridge or a side-hill crest the slope changes in a step. The skis roll onto the new
+    // pitch over a moment (ridgeEase), so a turn across one is one arc and not two with a jolt between.
+    const n = easedNormal(terrain.normal(x, z), h);
     const { f, l } = slopeFrame(n, s.yaw);
     const snow = terrain.snow(x, z);
     s.n = n;
@@ -183,7 +199,8 @@ export function createRider({ terrain, feel = feelDefaults(), ski = SKIS[DEFAULT
     const beta = speed > 0.3 ? Math.atan2(vl, vf) : 0;
     s.speed = speed;
     s.beta = beta;
-    const control = s.stumble > 0 ? 0.5 : 1;
+    // Thrown into the back seat by a landing: no steering at all until the skier is back over the skis.
+    const control = s.lockT > 0 ? 0 : s.stumble > 0 ? 0.5 : 1;
 
     // --- jump: a flick. Both legs push straight up off the snow; one leg pushes less and, being
     // off-centre, twists the body round: the spin it starts is kept until the landing (see air).
@@ -407,7 +424,8 @@ export function createRider({ terrain, feel = feelDefaults(), ski = SKIS[DEFAULT
       return;
     }
     const nx = x + vt[0] * h, nz = z + vt[2] * h;
-    const n2 = terrain.normal(nx, nz);
+    // The same eased slope a step on, so crossing a crest does not kick the legs.
+    const n2 = easedNormal(terrain.normal(nx, nz), 0);
     const into = -dot(vt, n2);
     let v2 = [vt[0] + n2[0] * into, vt[1] + n2[1] * into, vt[2] + n2[2] * into];
     const sp2 = len(v2);
@@ -537,10 +555,20 @@ export function createRider({ terrain, feel = feelDefaults(), ski = SKIS[DEFAULT
 
     let quality = "clean";
     let keep = sp + (total - sp) * F.landKeep;
+    // A landing that used to be a crash is now, up to a point, saved: the skier is thrown into the
+    // back seat, loses speed and cannot steer for a moment. Soft snow forgives the most. Only well
+    // past the old limits (landSave times them, a little more in powder) is it still a fall.
+    const soft = clamp(snow.depth / 0.4, 0, 1);
+    const save = 1 + (F.landSave ?? 0) * (1 + 0.5 * soft);
+    let saved = false;
     if (!micro) {
-      if (sp > 4 && Math.abs(yawErr) > F.crashYawDeg * DEG) quality = "sideways";
-      else if (Math.abs(pitchErr) > F.crashPitchDeg * DEG) quality = pitchErr > 0 ? "backslap" : "faceplant";
-      else if (impact > F.crashImpact * cushion) quality = "slam";
+      const yawBad = sp > 4 ? Math.abs(yawErr) / (F.crashYawDeg * DEG) : 0;
+      const pitchBad = Math.abs(pitchErr) / (F.crashPitchDeg * DEG);
+      const hitBad = impact / (F.crashImpact * cushion);
+      if (yawBad > Math.min(save, 85 / F.crashYawDeg)) quality = "sideways";
+      else if (pitchBad > save) quality = pitchErr > 0 ? "backslap" : "faceplant";
+      else if (hitBad > save) quality = "slam";
+      else if (yawBad > 1 || pitchBad > 1 || hitBad > 1) { quality = "backseat"; saved = true; }
       else if ((sp > 3 && Math.abs(yawErr) > F.sketchyYawDeg * DEG) || Math.abs(pitchErr) > F.sketchyPitchDeg * DEG
         || impact > 0.68 * F.crashImpact * cushion) {
         quality = s.stumble > 0 ? "stumble" : "sketchy";
@@ -553,6 +581,7 @@ export function createRider({ terrain, feel = feelDefaults(), ski = SKIS[DEFAULT
     s.load = clamp(1 + impact / 3, 1, 3);
     s.yawRate = s.spinRate * 0.3;
     s.n = n;
+    s.nEase = null;
     const land = {
       type: "land", quality, airTime: s.airTime, switch: sw, impact,
       spinDeg: s.spinTotal / DEG, flips: s.flipTotal / TAU,
@@ -561,6 +590,19 @@ export function createRider({ terrain, feel = feelDefaults(), ski = SKIS[DEFAULT
 
     if (quality === "clean") {
       s.v = sp > 1e-6 ? [vt[0] * keep / sp, vt[1] * keep / sp, vt[2] * keep / sp] : vt;
+    } else if (saved) {
+      // Sat back on the tails: a good part of the speed goes into the snow, the skis are dragged
+      // round into the direction of travel, and there is no turning until the skier is forward again.
+      const worst = Math.max(sp > 4 ? Math.abs(yawErr) / (F.crashYawDeg * DEG) : 0, Math.abs(pitchErr) / (F.crashPitchDeg * DEG), impact / (F.crashImpact * cushion));
+      keep = sp * clamp(0.82 - 0.22 * (worst - 1) / Math.max(0.05, save - 1), 0.55, 0.82);
+      s.v = sp > 1e-6 ? [vt[0] * keep / sp, vt[1] * keep / sp, vt[2] * keep / sp] : vt;
+      if (sp > 1) s.yaw = wrap(s.yaw - yawErr * 0.7);
+      s.yawRate = 0;
+      s.lockT = F.backseatTime ?? 0.5;
+      s.stumble = s.lockT + F.stumbleTime;
+      s.wobble = Math.min(0.8, s.wobble + 0.25);
+      s.backseat = pitchErr < -F.sketchyPitchDeg * DEG ? -1 : 1;
+      s.revertT = 1.2;
     } else if (quality === "sketchy") {
       keep = sp * (1 - 0.35 * Math.abs(Math.sin(yawErr)));
       s.v = sp > 1e-6 ? [vt[0] * keep / sp, vt[1] * keep / sp, vt[2] * keep / sp] : vt;
@@ -583,6 +625,7 @@ export function createRider({ terrain, feel = feelDefaults(), ski = SKIS[DEFAULT
     if (Math.abs(steerIn) > 0.1) s.turnSign = Math.sign(steerIn);
     if (s.stumble > 0) s.stumble = Math.max(0, s.stumble - h);
     if (s.revertT > 0) s.revertT -= h;
+    if (s.lockT > 0) s.lockT -= h;
     s.landT += h;
     s.backseat = toward(s.backseat, 0, h, 0.35);
     if (s.crashed) return;
@@ -609,7 +652,7 @@ export function createRider({ terrain, feel = feelDefaults(), ski = SKIS[DEFAULT
       t: 0, p: [x, footprint(x, z, yaw), z], v: [f[0] * speed, f[1] * speed, f[2] * speed],
       yaw, yawRate: 0, grounded: true, crashed: false, crashReason: null,
       steer: 0, slide: 0, tuck: 0, edge: 0, skid: 0, beta: 0, speed, load: 1, sink: 0,
-      pushing: 0, hiking: 0, wobble: 0, stumble: 0, backseat: 0, crouchTime: 0, rockT: 0, poleT: 0, poling: 0, spinMomentum: 0, rest: false, wasHiking: false, landT: 9, revertT: 0, spinOutT: 0, stallT: 0,
+      pushing: 0, hiking: 0, wobble: 0, stumble: 0, lockT: 0, nEase: null, backseat: 0, crouchTime: 0, rockT: 0, poleT: 0, poling: 0, spinMomentum: 0, rest: false, wasHiking: false, landT: 9, revertT: 0, spinOutT: 0, stallT: 0,
       airTime: 0, pitch: 0, spinRate: 0, pitchRate: 0, spinTotal: 0, flipTotal: 0, n,
     });
     acc = 0;

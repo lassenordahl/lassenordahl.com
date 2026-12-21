@@ -152,12 +152,14 @@ const BUILT=[
  {kind:'Rollers',rise:.04,approach:2.7,fall:.1},
  {kind:'Drop',rise:.27,approach:2.3,fall:.32},
  {kind:'Kicker',rise:.16,approach:1.6,fall:.28},
+ {kind:'Knoll',rise:.2,approach:1.1,fall:.5},
+ {kind:'Kicker',rise:.2,approach:1.9,fall:.3},
 ]
 function furnish(line,seed){
  const marks=[],length=line[line.length-1].s
  const rand=k=>{const v=Math.sin((seed%9973)*12.9898+k*78.233)*43758.5453;return v-Math.floor(v)}
  const lift=new Float32Array(line.length),built=new Float32Array(line.length)
- for(let s0=4.2+rand(0)*1.5,n=1;s0<length-3.6;s0+=3.5+rand(n)*1.7,n++){
+ for(let s0=3.4+rand(0)*1.5,n=1;s0<length-3.2;s0+=2.7+rand(n)*1.4,n++){
   const {kind,rise,approach,fall}=BUILT[Math.floor(rand(n+40)*BUILT.length)]
   let at=null
   for(let i=0;i<line.length;i++){
@@ -167,7 +169,7 @@ function furnish(line,seed){
    if(d>=-approach&&d<=0){
     const e=(d+approach)/approach
     // A kicker steepens to its lip; a bench levels off before it falls away; rollers come three in a row.
-    y=kind==='Rollers'?rise*.5*(1-Math.cos(6*Math.PI*e)):kind==='Drop'?rise*e*e*(3-2*e):rise*e*e
+    y=kind==='Rollers'?rise*.5*(1-Math.cos(6*Math.PI*e)):kind==='Drop'||kind==='Knoll'?rise*e*e*(3-2*e):rise*e*e
    }else if(d>0&&d<fall)y=kind==='Rollers'?0:rise*(1-ease(d/fall))
    lift[i]=Math.max(lift[i],y)
    built[i]=Math.max(built[i],ease((d+approach+.4)/.4)*ease((fall+.4-d)/.4))

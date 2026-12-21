@@ -5,10 +5,13 @@ import {stands,contacts} from './trees.mjs'
 import * as T from 'three'
 import {axisStrip,tilesNear} from './tiles.mjs'
 import {smoothNormals,coverTexture,axisMapping} from './core.mjs'
+import {winter} from './winter.mjs'
+import {wildField} from './wild.mjs'
 
 export function stream(axis,core,scene,material,groves,redraw,fail,seed=178){
   const worker=new Worker(new URL('./worker.mjs',import.meta.url),{type:'module'})
   const live=new Map()
+  const wild=wildField(winter(seed))
   let wanted=[],busy=false
   // Neighbouring tiles must include shadows cast across their common edge.
   function refreshContacts(key){
@@ -80,7 +83,8 @@ export function stream(axis,core,scene,material,groves,redraw,fail,seed=178){
           coverOn:{value:surface===g?1:0}}
       })
       const mesh=new T.Mesh(surface,tileMaterial)
-      const trees=stands(g)
+      // Nothing grows on the line of a knoll, a drop or a kicker (wild.mjs).
+      const trees=stands(g).filter(t=>!wild.clear(t.x,t.z))
       groves.set(key,trees)
       const packed=[]
       for(let i=0;i<snow.length;i++)if(groom[4*i+2]>0)packed.push([positions[i*3],positions[i*3+2]])
