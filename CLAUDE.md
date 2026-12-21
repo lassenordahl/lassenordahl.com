@@ -84,10 +84,10 @@ Use `var(--column)` instead of a hard-coded 608px for new column-width pieces.
 
 ### Tools (/tools/<tool>/)
 
-**"The ski game" means the Unity project, not this repo.** It lives in its own repo, `github.com/lassenordahl/skigame`,
-checked out beside this one at `../skigame` (Unity 6, URP; start with its `AGENTS.md` and `docs/port-status.md`).
+**"The ski game" means the Unity project, not this repo.** It lives in its own repo, `github.com/lassenordahl/yardsale`,
+checked out beside this one at `../yardsale` (Unity 6, URP; start with its `AGENTS.md` and `docs/port-status.md`).
 Questions about the ski game's architecture, performance or feel are about that code. The web game below is the
-prototype it was ported from, kept as the spec (`../skigame/reference/web/` is a frozen copy); only work on it when
+prototype it was ported from, kept as the spec (`../yardsale/reference/web/` is a frozen copy); only work on it when
 the web tool itself is what was asked for.
 
 The ski tools are one family: the main game is `/tools/ski/` (source `src/mountain/`), and the sub-tools (`poses`, `play`,
