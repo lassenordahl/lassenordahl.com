@@ -2,6 +2,7 @@ import { getSortedPosts, getPostBySlug, loadPostContent } from "./posts.js";
 import { formatDate, postDetailHtml } from "./post-template.js";
 import { getScroll, setScroll } from "../scroll.js";
 import { mountBlogApps, unmountBlogApps } from "./apps/index.js";
+import { addTitleLinks, dropTitleLinks } from "./title-links.js";
 
 // Store scroll position before navigating to a post
 let savedScrollPosition = 0;
@@ -58,6 +59,7 @@ async function activatePost(container, slug) {
   const content = container.querySelector(".post-content");
   if (!content) return;
   watchVideos(content);
+  if (getPostBySlug(slug)?.titleLinks) addTitleLinks(content);
   // One post sets a wordmark in Poppins; the font is fetched only for it.
   if (content.querySelector(".palette-logo-word") && !document.getElementById("poppins-font")) {
     const link = document.createElement("link");
@@ -309,6 +311,7 @@ async function renderPost(slug) {
   if (!post || !container) return;
 
   // Tear down any canvases from a previously viewed post
+  dropTitleLinks();
   unmountBlogCanvases();
   unmountBlogApps();
 
@@ -358,6 +361,7 @@ function showMainView() {
   const boardSection = document.getElementById("board-section");
 
   // Tear down any post canvases when leaving a post
+  dropTitleLinks();
   unmountBlogCanvases();
   unmountBlogApps();
   videoWatch?.disconnect();

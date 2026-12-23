@@ -2,16 +2,17 @@
 title: "3D Prints"
 date: "2026-11-06"
 icon: "printer"
+titleLinks: true
 ---
 
 ## X6 Glider
 
-![](/images/blog/3d-prints/x6-glider-snap-hill.avif)
+![](/images/blog/3d-prints/x6-glider-ski-hill.avif)
 ![](/images/blog/3d-prints/x6-glider-snap-parts.avif)
 ![](/images/blog/3d-prints/x6-glider-snap-model.avif)
 ![](/images/blog/3d-prints/x6-glider-snap-camera.avif)
 ![](/images/blog/3d-prints/x6-glider-snap-under.avif)
-![](/images/blog/3d-prints/x6-glider-snap-360-view.avif)
+![](/images/blog/3d-prints/x6-glider-ski-360-view.avif)
 
 ## Desk Cable Clip
 

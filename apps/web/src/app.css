@@ -959,6 +959,27 @@ html.is-post-page .post-detail {
   font-size: 0.9rem;
 }
 
+/* The link icon after a title, on posts with titleLinks (src/blog/title-links.js). */
+.post-content .title-link {
+  display: inline-block;
+  padding: 6px;
+  margin: -6px 0 -6px 2px;
+  color: #888;
+  vertical-align: middle;
+  line-height: 0;
+}
+
+.post-content .title-link:hover,
+.post-content .title-link:focus-visible,
+.post-content .title-link.is-copied {
+  color: white;
+}
+
+.post-content .title-link svg {
+  width: 14px;
+  height: 14px;
+}
+
 .post-content p {
   margin-bottom: 16px;
   font-size: 0.8rem;

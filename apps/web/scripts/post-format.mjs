@@ -25,6 +25,7 @@ export const FIELDS = [
   { key: "icon", type: "string" }, // lucide icon name
   { key: "thumbnail", type: "string" }, // image URL or /images/... path
   { key: "thumbnailInPost", type: "boolean" }, // false = feed picture only, no header picture on the post
+  { key: "titleLinks", type: "boolean" }, // true = a link icon after each "## Title", to link to that part
   { key: "previewVideo", type: "string" }, // video for link previews, instead of the home page's film
   { key: "originalUrl", type: "string" }, // set = external post ("View Original")
   { key: "isOwnProject", type: "boolean" }, // hide the domain on the External badge
