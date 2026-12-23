@@ -6,12 +6,12 @@ icon: "printer"
 
 ## X6 Glider
 
-![](/images/blog/3d-prints/x6-glider-hill.avif)
-![](/images/blog/3d-prints/x6-glider-model.avif)
-![](/images/blog/3d-prints/x6-glider-camera.avif)
-![](/images/blog/3d-prints/x6-glider-under.avif)
-![](/images/blog/3d-prints/x6-glider-parts.avif)
-![](/images/blog/3d-prints/x6-glider-360-view.avif)
+![](/images/blog/3d-prints/x6-glider-snap-hill.avif)
+![](/images/blog/3d-prints/x6-glider-snap-parts.avif)
+![](/images/blog/3d-prints/x6-glider-snap-model.avif)
+![](/images/blog/3d-prints/x6-glider-snap-camera.avif)
+![](/images/blog/3d-prints/x6-glider-snap-under.avif)
+![](/images/blog/3d-prints/x6-glider-snap-360-view.avif)
 
 ## Desk Cable Clip
 
