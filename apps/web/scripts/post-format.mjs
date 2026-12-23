@@ -25,6 +25,7 @@ export const FIELDS = [
   { key: "icon", type: "string" }, // lucide icon name
   { key: "thumbnail", type: "string" }, // image URL or /images/... path
   { key: "thumbnailInPost", type: "boolean" }, // false = feed picture only, no header picture on the post
+  { key: "previewVideo", type: "string" }, // video for link previews, instead of the home page's film
   { key: "originalUrl", type: "string" }, // set = external post ("View Original")
   { key: "isOwnProject", type: "boolean" }, // hide the domain on the External badge
   { key: "hasAuthor", type: "boolean" }, // false = no "Lasse Nordahl on <date>" byline
@@ -135,7 +136,7 @@ export function validatePost(slug, meta) {
     const real = DATE_RE.test(meta.date) && dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
     if (!real) errors.push(`date "${meta.date}" must be a real date in YYYY-MM-DD form`);
   }
-  for (const key of ["thumbnail", "originalUrl"]) {
+  for (const key of ["thumbnail", "previewVideo", "originalUrl"]) {
     const value = meta?.[key];
     if (typeof value === "string" && value && !/^(https?:\/\/|\/)/.test(value)) {
       errors.push(`${key} must start with http(s):// or /`);

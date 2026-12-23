@@ -111,9 +111,10 @@ function generatePostHtml(post, baseHtml) {
     `<title>${post.title} - lasse's website</title>`
   );
 
-  // Link-preview tags, after the title. Every post carries the home page's film (its og:video tags, lifted from
+  // Link-preview tags, after the title. A post without its own previewVideo carries the home page's film (its og:video tags, lifted from
   // the home page as built, so the file names live in one place: src/index.html). The still is the post's own
   // thumbnail, or the film's first frame for a post without one.
+  const absolute = (url) => (url.startsWith('/') ? `https://lassenordahl.com${url}` : url);
   const homeTags = html.match(/<meta (?:property="og:|name="twitter:)[^>]*>/g) || [];
   const pick = (names) => homeTags.filter((tag) => names.test(tag)).join('\n    ');
   const ogTags = `
@@ -124,7 +125,9 @@ function generatePostHtml(post, baseHtml) {
     <meta name="twitter:title" content="${post.title}" />
     ${post.thumbnail ? `<meta property="og:image" content="https://lassenordahl.com${post.thumbnail}" />
     <meta name="twitter:image" content="https://lassenordahl.com${post.thumbnail}" />` : pick(/"(?:og:image|twitter:image)/)}
-    ${pick(/"og:video/)}
+    ${post.previewVideo ? `<meta property="og:video" content="${absolute(post.previewVideo)}" />
+    <meta property="og:video:secure_url" content="${absolute(post.previewVideo)}" />
+    <meta property="og:video:type" content="video/mp4" />` : pick(/"og:video/)}
   `;
   // The home page's own tags come out; the post's go in.
   html = html.replace(/\s*<meta (?:property="og:|name="twitter:)[^>]*>/g, '');

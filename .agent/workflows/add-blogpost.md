@@ -18,6 +18,7 @@ title: "Post Title"                    # required
 date: "YYYY-MM-DD"                     # required, sorts the feed (newest first)
 icon: "pen-line"                       # optional lucide icon name
 thumbnail: "/images/blog/slug.avif"    # optional, shows the post as an image card
+previewVideo: "/images/blog/slug.mp4"  # optional, plays in link previews instead of the home page's film
 originalUrl: "https://..."             # optional, external post ("View Original")
 isOwnProject: true                     # optional, hide the domain on the External badge
 hasAuthor: false                       # optional, drop the "Lasse Nordahl on <date>" byline

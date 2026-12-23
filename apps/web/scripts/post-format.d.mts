@@ -5,6 +5,7 @@ export type PostMeta = {
   date?: string;
   icon?: string;
   thumbnail?: string;
+  previewVideo?: string;
   originalUrl?: string;
   isOwnProject?: boolean;
   hasAuthor?: boolean;

@@ -116,7 +116,7 @@ Cloudflare secrets). Worker secrets such as `TOOLS_TOKEN` stay on the worker.
 ### Blog posts and /admin
 
 A post is one file, `apps/web/content/blog/<slug>.md`. Its frontmatter
-(`title`, `date`, optional `icon`, `thumbnail`, `thumbnailInPost`, `originalUrl`,
+(`title`, `date`, optional `icon`, `thumbnail`, `thumbnailInPost`, `previewVideo`, `originalUrl`,
 `isOwnProject`, `hasAuthor`, `hidden`) is the source of truth. `thumbnailInPost: false`
 keeps the thumbnail in the feed but leaves the header picture off the post page
 (for posts whose interactive piece should sit at the top). `src/blog/posts.json` is
