@@ -9,6 +9,10 @@
 //   near canvas  the parts of the arm on the viewer's side of the page
 // Splitting the arm at the page's plane is what lets it pass correctly both in
 // front of and behind the content.
+//
+// Scrolling is the browser's own: a spacer as tall as the page stands in for it
+// in the document, the window scrolls over that, and each frame the sheet is
+// placed at the window's scroll position.
 
 import * as THREE from "three";
 import { CSS3DRenderer, CSS3DObject } from "three/examples/jsm/renderers/CSS3DRenderer.js";
@@ -116,6 +120,9 @@ export async function createSiteView(site) {
   insetFrame.append(insetCss.domElement, insetCanvas);
   inset.append(insetFrame, insetLabel);
 
+  const spacer = el("div");
+  spacer.style.flexShrink = "0";
+
   const mirror = el("div", "arm-page");
   mirror.inert = true;
   mirror.setAttribute("aria-hidden", "true");
@@ -208,8 +215,7 @@ export async function createSiteView(site) {
   const trimPos = new THREE.Vector3();
   const trimQuat = new THREE.Quaternion();
 
-  let scroll = 0;
-  let scrollGoal = 0;
+  let scroll = 0; // the window's, read once a frame
 
   const tmpPos = new THREE.Vector3();
   const tmpQuat = new THREE.Quaternion();
@@ -217,8 +223,6 @@ export async function createSiteView(site) {
   const solved = new Array(arm.joints.length).fill(0);
   const nearClip = new THREE.Vector4();
   const farClip = new THREE.Vector4();
-
-  const maxScroll = () => Math.max(0, pageHeight - height);
 
   const goalFromHead = () => {
     solver.headPose(goalPos, tmpQuat);
@@ -246,10 +250,11 @@ export async function createSiteView(site) {
     small.resize();
   };
 
-  const pageSize = new ResizeObserver(() => {
+  const measurePage = () => {
     pageHeight = site.offsetHeight;
-    scrollGoal = Math.min(scrollGoal, maxScroll());
-  });
+    spacer.style.height = `${pageHeight}px`;
+  };
+  const pageSize = new ResizeObserver(measurePage);
 
   const placePage = () => {
     // The document line at the middle of the screen sits level with the home
@@ -302,19 +307,21 @@ export async function createSiteView(site) {
   };
   const onContextMenu = (e) => e.preventDefault();
 
+  // Shift and the wheel move the outside view closer or further.
   const onWheel = (e) => {
+    if (!e.shiftKey) return;
     e.preventDefault();
     const delta = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
-    if (e.shiftKey && view === "outside") {
-      orbit.distance = THREE.MathUtils.clamp(orbit.distance * Math.exp(delta * 0.001), 0.8, 8);
-    } else {
-      scrollGoal = THREE.MathUtils.clamp(scrollGoal + delta, 0, maxScroll());
-    }
+    orbit.distance = THREE.MathUtils.clamp(orbit.distance * Math.exp(delta * 0.001), 0.8, 8);
   };
 
   function swapView() {
     view = view === "head" ? "outside" : "head";
     insetLabel.textContent = view === "head" ? "outside view" : "arm camera";
+    // Only while it has a use: a listener that may cancel the wheel makes the
+    // browser wait for this thread before every scroll.
+    if (view === "outside") window.addEventListener("wheel", onWheel, { passive: false });
+    else window.removeEventListener("wheel", onWheel);
   }
   inset.addEventListener("click", swapView);
   inset.addEventListener("keydown", (e) => {
@@ -438,8 +445,7 @@ export async function createSiteView(site) {
       }
     }
 
-    scroll += (scrollGoal - scroll) * (1 - Math.exp(-dt * 12));
-    if (Math.abs(scrollGoal - scroll) < 0.05) scroll = scrollGoal;
+    scroll = window.scrollY;
   };
 
   const updateHud = () => {
@@ -460,8 +466,15 @@ export async function createSiteView(site) {
     else layer.render(scene, camera, { clip, region: region.full ? null : region });
   };
 
-  const draw = () => {
+  const draw = (onlyScrolled) => {
     placePage();
+    // The page only slid: the arm in its three layers is as it was, and drawing
+    // it again would only take time from the scroll.
+    if (onlyScrolled) {
+      css.render(cssScene, view === "head" ? head : outside);
+      insetCss.render(insetScene, view === "head" ? outside : head);
+      return;
+    }
 
     outside.position
       .set(
@@ -511,12 +524,16 @@ export async function createSiteView(site) {
 
     // Redraw only when something on screen would differ.
     let same = true;
+    let onlyScrolled = true;
     const note = (i, value) => {
-      if (drawn[i] !== value) same = false;
+      if (drawn[i] !== value) {
+        same = false;
+        if (i !== SCROLL) onlyScrolled = false;
+      }
       drawn[i] = value;
     };
     for (let i = 0; i < angles.length; i++) note(i, angles[i]);
-    note(6, scroll);
+    note(SCROLL, scroll);
     note(7, orbit.azimuth);
     note(8, orbit.elevation);
     note(9, orbit.distance);
@@ -525,7 +542,7 @@ export async function createSiteView(site) {
     note(12, height);
     note(13, pageHeight);
     if (!same) {
-      draw();
+      draw(onlyScrolled);
       lastMoved = now;
     }
 
@@ -540,6 +557,7 @@ export async function createSiteView(site) {
     }
   };
   const drawn = new Array(14).fill(NaN);
+  const SCROLL = 6; // its place in `drawn`
   const SHARPEN_AFTER = 250; // ms
   let lastMoved = -Infinity;
   let pageMoving = false;
@@ -547,11 +565,10 @@ export async function createSiteView(site) {
   // --- enter / leave ----------------------------------------------------------
 
   const scrollImpl = {
-    get: () => scrollGoal,
+    get: () => window.scrollY,
     set: (y, smooth) => {
-      pageHeight = site.offsetHeight;
-      scrollGoal = THREE.MathUtils.clamp(y, 0, maxScroll());
-      if (!smooth) scroll = scrollGoal;
+      measurePage();
+      window.scrollTo({ top: y, behavior: smooth ? "smooth" : "auto" });
     },
     offsetOf: (node) => {
       let y = 0;
@@ -565,7 +582,8 @@ export async function createSiteView(site) {
     if (active) return;
     active = true;
 
-    scroll = scrollGoal = window.scrollY;
+    scroll = window.scrollY;
+    measurePage();
     angles.splice(0, angles.length, ...SITE_HOME);
     arm.setAngles(angles);
     goalFromHead();
@@ -583,14 +601,15 @@ export async function createSiteView(site) {
     // The arm, readout and small window fade in once the first frame of the
     // view is on screen (see site-view.css).
     stage.classList.add("is-entering");
-    document.body.append(stage);
+    document.body.append(spacer, stage);
     document.body.classList.add("arm-mode");
     page = new CSS3DObject(site);
     page.rotation.y = -Math.PI / 2; // face the arm
     site.style.userSelect = "";
     site.classList.add("arm-page");
     cssScene.add(page);
-    pageHeight = site.offsetHeight;
+    measurePage();
+    window.scrollTo(0, scroll);
     pageSize.observe(site);
     queueMirror(150);
     pageChanges.observe(site, { childList: true, subtree: true, attributes: true, characterData: true });
@@ -601,7 +620,6 @@ export async function createSiteView(site) {
     window.addEventListener("blur", onBlur);
     window.addEventListener("pointermove", onPointerMove);
     window.addEventListener("contextmenu", onContextMenu);
-    window.addEventListener("wheel", onWheel, { passive: false });
     window.addEventListener("resize", resize);
 
     resize();
@@ -613,6 +631,7 @@ export async function createSiteView(site) {
   function leave() {
     if (!active) return;
     active = false;
+    const y = window.scrollY;
     cancelAnimationFrame(frame);
 
     window.removeEventListener("keydown", onKeyDown);
@@ -620,6 +639,7 @@ export async function createSiteView(site) {
     window.removeEventListener("blur", onBlur);
     window.removeEventListener("pointermove", onPointerMove);
     window.removeEventListener("contextmenu", onContextMenu);
+    window.removeEventListener("wheel", onWheel);
     window.removeEventListener("wheel", onWheel);
     window.removeEventListener("resize", resize);
 
@@ -635,8 +655,9 @@ export async function createSiteView(site) {
     site.classList.remove("arm-page");
     document.body.prepend(site);
     stage.remove();
+    spacer.remove();
     document.body.classList.remove("arm-mode");
-    window.scrollTo(0, scrollGoal);
+    window.scrollTo(0, y);
   }
 
   // Draw each layer once off screen, so its shaders are compiled before the

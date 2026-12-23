@@ -1,9 +1,5 @@
 /* Arm view of the site: the page floats in 3D between two layers of arm. */
 
-body.arm-mode {
-  overflow: hidden;
-}
-
 .arm-stage {
   position: fixed;
   inset: 0;

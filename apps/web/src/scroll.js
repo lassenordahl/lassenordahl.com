@@ -1,6 +1,7 @@
 // One place the site reads and sets its scroll position. On the plain page this
-// is the window's scroll. The arm view swaps in its own, because there the page
-// is an object in 3D space that slides past the arm and the window never scrolls.
+// is the window's scroll. In the arm view it still is, but the page is an object
+// in 3D space that follows it, so the browser cannot scroll to an element by
+// itself: the arm view swaps in its own way to find where one is.
 
 let impl = null;
 
