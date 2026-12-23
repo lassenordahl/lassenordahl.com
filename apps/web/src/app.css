@@ -1008,6 +1008,13 @@ html.is-post-page .post-detail {
   margin-bottom: 16px;
 }
 
+/* The 3D Prints post is all pictures: they fill the column. */
+.post-content img[src^="/images/blog/3d-prints/"] {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+}
+
 /* Full-width captioned photos and clips (the Derailed post). */
 .post-content figure {
   margin: 0 0 16px;
