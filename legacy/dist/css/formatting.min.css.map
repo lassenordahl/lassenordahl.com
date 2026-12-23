@@ -1,0 +1,9 @@
+{
+    "version": 3,
+    "mappings": "AACI,AAAA,eAAe,AAAC,CACZ,KAAK,CAAE,GAAG,CACb",
+    "sources": [
+        "../../assets/sass/components/formatting.scss"
+    ],
+    "names": [],
+    "file": "formatting.min.css"
+}

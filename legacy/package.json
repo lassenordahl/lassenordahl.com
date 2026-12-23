@@ -1,0 +1,22 @@
+{
+  "name": "personal_website",
+  "version": "1.0.0",
+  "description": "Personal website project for www.lassenordahl.com",
+  "main": "index.html",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/LasseNordahl/personal_website.git"
+  },
+  "author": "Lasse Nordahl",
+  "license": "ISC",
+  "bugs": {
+    "url": "https://github.com/LasseNordahl/personal_website/issues"
+  },
+  "homepage": "https://github.com/LasseNordahl/personal_website#readme",
+  "dependencies": {
+    "particles.js": "^2.0.0"
+  }
+}

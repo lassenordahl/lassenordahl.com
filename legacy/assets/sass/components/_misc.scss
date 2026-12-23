@@ -1,0 +1,70 @@
+.particles {
+    position: fixed;
+    width: 100%;
+    height: 100%;
+    top: 0;
+    right: 0;
+    left: 0;
+    bottom: 0;
+    z-index: -1;
+}
+
+.highlight {
+    color: #304fff;
+}
+
+.intel-taskpage {
+    width: 50%;
+}
+
+.experience-title {
+    margin-bottom: 5px;
+}
+
+.experience-date {
+    margin-bottom: 20px;
+}
+
+.tri-column {
+    width: 33.33%; 
+    float: left;
+    margin: 20px;
+}
+
+.tri-column img {
+    width: 70%;
+}
+
+.tri-column h2 {
+    text-align: center;
+    font-size: 30px;
+    margin: 17px;
+}
+
+.side-explanation {
+    margin: 35px;
+}
+
+.side-explanation h2 {
+    font-size: 35px;
+}
+
+.penta-column {
+    width: 20%; 
+    float: left;
+    margin: 20px;
+}
+
+.penta-column img {
+    width: 70%;
+}
+
+.quad-column {
+    width: 25%; 
+    float: left;
+    margin: 20px;
+}
+
+.quad-column img {
+    width: 70%;
+}
