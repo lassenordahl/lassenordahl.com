@@ -254,7 +254,13 @@ export async function createSiteView(site) {
     pageHeight = site.offsetHeight;
     spacer.style.height = `${pageHeight}px`;
   };
-  const pageSize = new ResizeObserver(measurePage);
+  // The sheet is placed by its middle, so when the page grows (the board loads
+  // more as you scroll) it is placed again before this frame is painted. Left to
+  // the next one, the page would jump by half of what it grew.
+  const pageSize = new ResizeObserver(() => {
+    measurePage();
+    if (active) draw(true);
+  });
 
   const placePage = () => {
     // The document line at the middle of the screen sits level with the home
