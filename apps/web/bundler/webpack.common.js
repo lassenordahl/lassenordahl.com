@@ -150,6 +150,15 @@ module.exports = {
         },
       },
 
+      // WebAssembly a blog app fetches by URL
+      {
+        test: /[\\/]blog[\\/]apps[\\/].*\.wasm$/,
+        type: "asset/resource",
+        generator: {
+          filename: "assets/[hash][ext]",
+        },
+      },
+
       // Fonts
       {
         test: /\.(ttf|eot|woff|woff2)$/,

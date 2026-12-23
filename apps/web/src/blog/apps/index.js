@@ -4,6 +4,7 @@
 
 const APPS = {
   "asteroid-pareidolia": () => import(/* webpackChunkName: "asteroid-pareidolia" */ "./asteroid-pareidolia/index.js"),
+  bloodvh: () => import(/* webpackChunkName: "bloodvh" */ "./bloodvh/index.js"),
 };
 
 let mounted = [];
