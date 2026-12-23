@@ -6,6 +6,7 @@
 // the Markdown files are the source of truth, so a new post is one new file.
 // A post with bad frontmatter fails the build instead of shipping a broken feed.
 
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -38,7 +39,12 @@ for (const file of fs.readdirSync(contentDir).sort()) {
   // so the feed does not download every full-size picture.
   if (entry.thumbnail?.startsWith("/")) {
     const small = entry.thumbnail.replace(/\.[a-z0-9]+$/i, ".thumb.webp");
-    if (fs.existsSync(path.join(rootDir, "static", small))) entry.thumbnailSmall = small;
+    const file = path.join(rootDir, "static", small);
+    // The hash gets a changed picture past browsers that kept the old one.
+    if (fs.existsSync(file)) {
+      const hash = crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex").slice(0, 8);
+      entry.thumbnailSmall = `${small}?${hash}`;
+    }
   }
   posts.push(entry);
 }
