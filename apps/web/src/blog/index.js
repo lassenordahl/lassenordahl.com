@@ -121,7 +121,7 @@ function renderFeed() {
   container.innerHTML = posts.map(post => {
     if (post.thumbnail) {
       return `
-        <a href="/post/${post.slug}" class="post-card post-card--thumbnail" data-slug="${post.slug}">
+        <a href="/post/${post.slug}/" class="post-card post-card--thumbnail" data-slug="${post.slug}">
           <div class="post-thumbnail-container">
             <img ${thumbnailsReleased ? "src" : "data-src"}="${post.thumbnailSmall || post.thumbnail}" alt="${post.title}" class="post-thumbnail" data-fade loading="lazy" decoding="async" fetchpriority="low" />
           </div>
@@ -134,7 +134,7 @@ function renderFeed() {
       `;
     } else {
       return `
-        <a href="/post/${post.slug}" class="post-card post-card--text" data-slug="${post.slug}">
+        <a href="/post/${post.slug}/" class="post-card post-card--text" data-slug="${post.slug}">
           <div class="post-info">
             <h3 class="post-title">${post.title}</h3>
             <span class="post-date">${formatDate(post.date)}</span>

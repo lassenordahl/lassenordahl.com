@@ -1,7 +1,7 @@
 ---
 title: "Geometry libraries for Blood"
 date: "2026-12-23"
-description: "Three open source geometry libraries for Blood: bloodvh for raycasts and collision tests, blood-earcut for polygon triangulation, and blood-meshoptimizer for mesh simplification."
+description: "Three Blood libraries: bloodvh for raycasts and collision tests, blood-earcut for polygon triangulation, and blood-meshoptimizer for mesh simplification."
 icon: "droplet"
 thumbnail: "/images/blog/bloodvh/link.png"
 thumbnailInPost: false

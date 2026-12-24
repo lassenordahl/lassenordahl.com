@@ -133,6 +133,18 @@ function generatePostHtml(post, baseHtml) {
   const pick = (names) => homeTags.filter((tag) => names.test(tag)).join('\n    ');
   const url = `${SITE}/post/${post.slug}/`;
   const description = describe(post, htmlContent);
+  // Says who wrote it and when, for search engines.
+  const article = {
+    '@context': 'https://schema.org',
+    '@type': 'BlogPosting',
+    headline: post.title,
+    ...(post.description && { description: post.description }),
+    datePublished: post.date,
+    ...(post.thumbnail && { image: absolute(post.thumbnail) }),
+    author: { '@type': 'Person', name: DEFAULT_AUTHOR.name, url: `${SITE}/`, sameAs: [DEFAULT_AUTHOR.url] },
+    url,
+    mainEntityOfPage: url,
+  };
   const ogTags = `
     ${description ? `<meta name="description" content="${description}" />
     <meta property="og:description" content="${description}" />` : ''}
@@ -147,6 +159,7 @@ function generatePostHtml(post, baseHtml) {
     ${post.previewVideo ? `<meta property="og:video" content="${absolute(post.previewVideo)}" />
     <meta property="og:video:secure_url" content="${absolute(post.previewVideo)}" />
     <meta property="og:video:type" content="video/mp4" />` : pick(/"og:video/)}
+    ${content && post.author ? `<script type="application/ld+json">${JSON.stringify(article).replace(/</g, '\\u003c')}</script>` : ''}
   `;
   // The home page's own tags come out; the post's go in.
   html = html.replace(/\s*<(?:meta (?:property="og:|name="twitter:|name="description")|link rel="canonical")[^>]*>/g, '');
