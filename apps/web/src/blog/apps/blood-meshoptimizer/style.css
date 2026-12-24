@@ -1,0 +1,63 @@
+/* On top of bloodvh's: each scene is as wide as both columns, with its words and its code under it. */
+.post-content .blood-meshoptimizer figure {
+  grid-column: 1 / -1;
+  height: 560px;
+}
+
+.post-content .blood-meshoptimizer figure:has([data-kind="levels"]) {
+  height: 340px;
+}
+
+.post-content .blood-meshoptimizer p {
+  margin-bottom: 8px;
+}
+
+/* On the picture, to the left of the heart. */
+.blood-meshoptimizer .heart-slider {
+  position: absolute;
+  bottom: 20px;
+  left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: min(300px, 30%);
+  color: white;
+  font-variant-numeric: tabular-nums;
+}
+
+.blood-meshoptimizer .heart-slider input {
+  width: 100%;
+  margin: 0;
+  accent-color: #ff4258;
+}
+
+/* What the scene just did. It keeps its line while there's nothing to say yet. */
+.post-content .blood-meshoptimizer .stats {
+  min-height: 1.6em;
+  color: #888;
+  font-variant-numeric: tabular-nums;
+}
+
+.post-content .blood-meshoptimizer pre:not(:last-child) {
+  margin-bottom: 24px;
+}
+
+@media (max-width: 900px) {
+  .post-content .blood-meshoptimizer figure {
+    height: 460px;
+  }
+
+  .post-content .blood-meshoptimizer figure:has([data-kind="levels"]) {
+    height: 380px;
+  }
+
+  .blood-meshoptimizer .heart-slider {
+    right: 20px;
+    width: auto;
+  }
+}
+
+/* The example that uses all three libraries has no picture beside it. */
+.blood-together pre {
+  grid-column: 1 / -1;
+}
