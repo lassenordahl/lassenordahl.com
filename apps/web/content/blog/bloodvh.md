@@ -103,7 +103,7 @@ Cuts polygons into triangles, holes included. Use it for maps, floor plans, wall
 [Docs](https://lassenordahl.github.io/blood-earcut/docs/) · [GitHub](https://github.com/lassenordahl/blood-earcut)
 
 ```sh
-blood pkg add github:lassenordahl/blood-earcut@v0.2.0 --name=blood_earcut
+blood pkg add github:lassenordahl/blood-earcut@v0.1.0 --name=blood_earcut
 blood pkg add math
 ```
 
