@@ -1,5 +1,5 @@
 ---
-title: "bloodvh & things"
+title: "bloodvh & blood-earcut"
 date: "2026-12-23"
 icon: "droplet"
 thumbnail: "/images/blog/bloodvh/link.png"
