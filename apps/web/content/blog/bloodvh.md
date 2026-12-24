@@ -1,6 +1,7 @@
 ---
 title: "bloodvh & blood-earcut"
 date: "2026-12-23"
+description: "Two libraries for the Blood language: bloodvh for fast raycasts and collision tests on triangle meshes, and blood-earcut for cutting polygons into triangles."
 icon: "droplet"
 thumbnail: "/images/blog/bloodvh/link.png"
 thumbnailInPost: false

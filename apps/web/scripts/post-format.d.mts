@@ -7,6 +7,7 @@ export type PostMeta = {
   thumbnail?: string;
   titleLinks?: boolean;
   previewVideo?: string;
+  description?: string;
   originalUrl?: string;
   isOwnProject?: boolean;
   hasAuthor?: boolean;

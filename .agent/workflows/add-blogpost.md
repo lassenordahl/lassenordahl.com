@@ -16,6 +16,7 @@ You can also write posts in the browser at `/admin`, which commits the file for 
 ---
 title: "Post Title"                    # required
 date: "YYYY-MM-DD"                     # required, sorts the feed (newest first)
+description: "One sentence."           # optional, for search results; otherwise the first paragraph
 icon: "pen-line"                       # optional lucide icon name
 thumbnail: "/images/blog/slug.avif"    # optional, shows the post as an image card
 titleLinks: true                       # optional, a link icon after each "## Title"

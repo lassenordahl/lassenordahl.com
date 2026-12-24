@@ -55,6 +55,18 @@ function loadMarkdown(slug) {
   }
 }
 
+const SITE = 'https://lassenordahl.com';
+const attribute = (text) => text.replace(/&(?!#?\w+;)/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+
+// What search results and link previews say about a post: its own description, or its first paragraph.
+function describe(post, htmlContent) {
+  if (post.description) return attribute(post.description);
+  const paragraphs = [...htmlContent.matchAll(/<p\b[^>]*>([\s\S]*?)<\/p>/g)].map(([, inner]) => inner.replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim());
+  const first = paragraphs.find(Boolean);
+  if (!first) return '';
+  return attribute(first.length > 160 ? `${first.slice(0, 157).replace(/\s+\S*$/, '')}...` : first);
+}
+
 function generatePostHtml(post, baseHtml) {
   const content = loadMarkdown(post.slug);
   // Clips load as they come near the screen and play only while on it; the
@@ -117,10 +129,15 @@ function generatePostHtml(post, baseHtml) {
   const absolute = (url) => (url.startsWith('/') ? `https://lassenordahl.com${url}` : url);
   const homeTags = html.match(/<meta (?:property="og:|name="twitter:)[^>]*>/g) || [];
   const pick = (names) => homeTags.filter((tag) => names.test(tag)).join('\n    ');
+  const url = `${SITE}/post/${post.slug}/`;
+  const description = describe(post, htmlContent);
   const ogTags = `
+    ${description ? `<meta name="description" content="${description}" />
+    <meta property="og:description" content="${description}" />` : ''}
+    <link rel="canonical" href="${url}" />
     <meta property="og:title" content="${post.title}" />
     <meta property="og:type" content="article" />
-    <meta property="og:url" content="https://lassenordahl.com/post/${post.slug}" />
+    <meta property="og:url" content="${url}" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="${post.title}" />
     ${post.thumbnail ? `<meta property="og:image" content="https://lassenordahl.com${post.thumbnail}" />
@@ -130,8 +147,8 @@ function generatePostHtml(post, baseHtml) {
     <meta property="og:video:type" content="video/mp4" />` : pick(/"og:video/)}
   `;
   // The home page's own tags come out; the post's go in.
-  html = html.replace(/\s*<meta (?:property="og:|name="twitter:)[^>]*>/g, '');
-  html = html.replace('</title>', `</title>${ogTags}`);
+  html = html.replace(/\s*<(?:meta (?:property="og:|name="twitter:|name="description")|link rel="canonical")[^>]*>/g, '');
+  html = html.replace('</title>', () => `</title>${ogTags}`);
 
   // Add is-post-page class to html element
   html = html.replace('<html lang="en">', '<html lang="en" class="is-post-page">');
@@ -167,6 +184,14 @@ function main() {
 
     console.log(`  Generated: /post/${post.slug}/index.html`);
   }
+
+  // The pages for search engines to find. A post that only links to another site isn't one.
+  const pages = ['/', ...posts.filter((post) => loadMarkdown(post.slug)).map((post) => `/post/${post.slug}/`), '/tools/', '/tools/ski/'];
+  fs.writeFileSync(path.join(publicDir, 'sitemap.xml'), `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+${pages.map((page) => `  <url><loc>${SITE}${page}</loc></url>`).join('\n')}
+</urlset>
+`);
 
   console.log(`Done! Generated ${posts.length} post pages.`);
 }

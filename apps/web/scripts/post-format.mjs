@@ -22,6 +22,7 @@
 export const FIELDS = [
   { key: "title", type: "string", required: true },
   { key: "date", type: "string", required: true }, // YYYY-MM-DD
+  { key: "description", type: "string" }, // for search results and link previews, instead of the post's first paragraph
   { key: "icon", type: "string" }, // lucide icon name
   { key: "thumbnail", type: "string" }, // image URL or /images/... path
   { key: "thumbnailInPost", type: "boolean" }, // false = feed picture only, no header picture on the post
