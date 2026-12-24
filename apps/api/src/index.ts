@@ -1,6 +1,6 @@
 import { Hono, type Context, type Next } from "hono";
 import { cors } from "hono/cors";
-import { getTrainsData, DEFAULT_TRAINS_CONFIG, type TrainsConfig } from "./trains";
+import { getTrainsData, DEFAULT_TRAINS_CONFIG, type TrainsConfig, type TrainsResult } from "./trains";
 import {
   handleUpload,
   handleList,
@@ -9,6 +9,8 @@ import {
 } from "./assets";
 import { blogAdmin } from "./blog-admin";
 import { tools } from "./tools";
+import { hasToken, remember } from "./auth";
+import { cleanDisplay, cleanTrainsConfig } from "./validate";
 
 export { PixelCanvas } from "./pixel-canvas";
 
@@ -22,7 +24,7 @@ type Bindings = {
   // Blog admin (see blog-admin.ts). Secrets, set with `wrangler secret put`.
   ADMIN_TOKEN?: string;
   GITHUB_TOKEN?: string;
-  // Tool state (see tools.ts). Secret: guards writes; reads are public.
+  // Tool state (see tools.ts). Secret: guards writes; reads are public. Also guards what the Pico shows.
   TOOLS_TOKEN?: string;
 };
 
@@ -60,21 +62,19 @@ app.get("/display", async (c) => {
 });
 
 app.post("/display", async (c) => {
-  const body = await c.req.json();
-  const state: { mode: string; text: string; segments?: unknown[] } = {
-    mode: "text",
-    text: body.text ?? "",
-  };
-  if (Array.isArray(body.segments) && body.segments.length > 0) {
-    state.segments = body.segments;
-  }
+  if (!(await hasToken(c.req.raw, c.env.TOOLS_TOKEN))) return c.json({ ok: false, error: "unauthorized" }, 401);
+  const state = cleanDisplay(await c.req.json().catch(() => null));
+  if (!state) return c.json({ ok: false, error: "invalid display" }, 400);
   await c.env.DISPLAY_STATE.put("state", JSON.stringify(state));
   return c.json({ ok: true });
 });
 
 // ── Trains mode ────────────────────────────────────────────────────────────────
 // Config (address + feeds) is user-editable at lassenordahl.com/trains and
-// stored in KV. KV-cached arrivals for 60s to avoid hammering MTA feeds.
+// stored in KV. Arrivals are kept in memory for 60s to avoid hammering MTA feeds.
+// (They used to be cached in KV: one write a minute is 1,440 a day, over the free 1,000.)
+const arrivals = remember<TrainsResult>(60_000);
+
 async function loadTrainsConfig(kv: KVNamespace): Promise<TrainsConfig> {
   const raw = await kv.get("trains_config");
   if (!raw) return DEFAULT_TRAINS_CONFIG;
@@ -86,15 +86,10 @@ async function loadTrainsConfig(kv: KVNamespace): Promise<TrainsConfig> {
 }
 
 app.get("/trains", async (c) => {
-  const cached = await c.env.DISPLAY_STATE.get("trains");
-  if (cached) return c.json(JSON.parse(cached));
   try {
-    const config = await loadTrainsConfig(c.env.DISPLAY_STATE);
-    const data = await getTrainsData(config);
-    c.executionCtx.waitUntil(
-      c.env.DISPLAY_STATE.put("trains", JSON.stringify(data), { expirationTtl: 60 })
-    );
-    return c.json(data);
+    const { feeds } = await loadTrainsConfig(c.env.DISPLAY_STATE);
+    // Keyed by the feeds, so a saved change shows up without clearing anything.
+    return c.json(await arrivals.get(JSON.stringify(feeds), () => getTrainsData({ address: "", feeds })));
   } catch (e: any) {
     console.log("trains err:", e);
     return c.json({ text: "TRAINS ERR", segments: [{ kind: "text", value: "TRAINS ERR" }] }, 200);
@@ -103,29 +98,16 @@ app.get("/trains", async (c) => {
 
 app.get("/trains/config", async (c) => {
   const config = await loadTrainsConfig(c.env.DISPLAY_STATE);
+  // The address is a home address: only for whoever could have saved it.
+  if (!(await hasToken(c.req.raw, c.env.TOOLS_TOKEN))) return c.json({ config: { ...config, address: "" } });
   return c.json({ config });
 });
 
 app.post("/trains/config", async (c) => {
-  const body = (await c.req.json().catch(() => null)) as TrainsConfig | null;
-  if (!body || !Array.isArray(body.feeds)) {
-    return c.json({ ok: false, error: "invalid config" }, 400);
-  }
-  const sanitized: TrainsConfig = {
-    address: typeof body.address === "string" ? body.address.slice(0, 200) : "",
-    feeds: body.feeds
-      .filter((f) => f && typeof f.line === "string" && Array.isArray(f.stopIds))
-      .map((f) => ({
-        line: f.line.toUpperCase().slice(0, 2),
-        stopIds: f.stopIds
-          .filter((s) => typeof s === "string")
-          .map((s) => s.toUpperCase().slice(0, 8)),
-      }))
-      .filter((f) => f.line.length > 0 && f.stopIds.length > 0),
-  };
+  if (!(await hasToken(c.req.raw, c.env.TOOLS_TOKEN))) return c.json({ ok: false, error: "unauthorized" }, 401);
+  const sanitized = cleanTrainsConfig(await c.req.json().catch(() => null));
+  if (!sanitized) return c.json({ ok: false, error: "invalid config" }, 400);
   await c.env.DISPLAY_STATE.put("trains_config", JSON.stringify(sanitized));
-  // Invalidate cached arrivals so the new config shows up on the next poll.
-  await c.env.DISPLAY_STATE.delete("trains");
   return c.json({ ok: true, config: sanitized });
 });
 

@@ -2,6 +2,7 @@ import "./style.css";
 import "./display-system.css";
 import "./text.css";
 import { mountPreview, BULLETS, BULLET_KEYS } from "./display-preview";
+import { fetchWithToken, TOOLS_TOKEN } from "./site-token";
 
 const IS_LOCAL = location.hostname === "localhost" || location.hostname === "127.0.0.1";
 const API_BASE = IS_LOCAL
@@ -152,7 +153,7 @@ async function send() {
   sendBtn.disabled = true;
   setStatus("sending…", 0);
   try {
-    const res = await fetch(`${API_BASE}/display`, {
+    const res = await fetchWithToken(TOOLS_TOKEN, `${API_BASE}/display`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ text, segments }),

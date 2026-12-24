@@ -26,3 +26,7 @@ packages/pico/config.py
 
 # Blog feed index, generated from content/blog/*.md frontmatter
 apps/web/src/blog/posts.json
+
+# Worker secrets, including backups such as .dev.vars.bak
+.dev.vars*
+!.dev.vars.example

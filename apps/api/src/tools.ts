@@ -33,6 +33,7 @@
 // same collection can lose one write; fine for one person's settings.
 
 import { Hono, type Context, type Next } from "hono";
+import { remember } from "./auth";
 
 export type ToolsEnv = {
   DISPLAY_STATE: KVNamespace;
@@ -160,6 +161,7 @@ async function putDoc(c: ToolsContext, tool: string, p: DocPath) {
   }
   col[p.id] = { value, updatedAt: new Date().toISOString() };
   await c.env.DISPLAY_STATE.put(colKey(tool, p.collection), JSON.stringify(col));
+  keyLists.clear();
   return c.json({ ok: true, tool, path: `${p.collection}/${p.id}`, updatedAt: col[p.id].updatedAt });
 }
 
@@ -170,6 +172,7 @@ async function deleteDoc(c: ToolsContext, tool: string, p: DocPath) {
     const key = colKey(tool, p.collection);
     if (Object.keys(col).length) await c.env.DISPLAY_STATE.put(key, JSON.stringify(col));
     else await c.env.DISPLAY_STATE.delete(key);
+    keyLists.clear();
   }
   return c.json({ ok: true, tool, path: `${p.collection}/${p.id}` });
 }
@@ -182,7 +185,10 @@ async function listCollection(c: ToolsContext, tool: string, collection: string)
   return c.json({ tool, collection, docs });
 }
 
-async function listKeys(kv: KVNamespace, prefix: string): Promise<string[]> {
+const keyLists = remember<string[]>(30_000);
+const listKeys = (kv: KVNamespace, prefix: string) => keyLists.get(prefix, () => loadKeys(kv, prefix));
+
+async function loadKeys(kv: KVNamespace, prefix: string): Promise<string[]> {
   const names: string[] = [];
   let cursor: string | undefined;
   do {

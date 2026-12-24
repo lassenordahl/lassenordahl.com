@@ -56,7 +56,7 @@ export type TrainSegment =
 export type TrainsResult = { text: string; segments: TrainSegment[] };
 
 export const DEFAULT_TRAINS_CONFIG: TrainsConfig = {
-  address: "240 Meeker Ave, Brooklyn",
+  address: "",
   feeds: [
     { line: "L", stopIds: ["L08N", "L08S"] },
     { line: "G", stopIds: ["G29N", "G29S"] },

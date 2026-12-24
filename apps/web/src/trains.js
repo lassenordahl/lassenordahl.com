@@ -2,6 +2,7 @@ import "./style.css";
 import "./display-system.css";
 import "./trains.css";
 import { mountPreview } from "./display-preview";
+import { fetchWithToken, TOOLS_TOKEN } from "./site-token";
 
 const IS_LOCAL = location.hostname === "localhost" || location.hostname === "127.0.0.1";
 const API_BASE = IS_LOCAL
@@ -20,7 +21,7 @@ const saveBtn = document.getElementById("save-btn");
 const status = document.getElementById("status");
 
 const DEFAULT_CONFIG = {
-  address: "240 Meeker Ave, Brooklyn",
+  address: "",
   feeds: [
     { line: "L", stopIds: ["L08N", "L08S"] },
     { line: "G", stopIds: ["G29N", "G29S"] },
@@ -91,7 +92,7 @@ addFeedBtn.addEventListener("click", () => {
 
 async function loadConfig() {
   try {
-    const res = await fetch(`${API_BASE}/trains/config`);
+    const res = await fetchWithToken(TOOLS_TOKEN, `${API_BASE}/trains/config`);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
     const config = data.config || DEFAULT_CONFIG;
@@ -132,7 +133,7 @@ async function save() {
   saveBtn.disabled = true;
   setStatus("saving…", 0);
   try {
-    const res = await fetch(`${API_BASE}/trains/config`, {
+    const res = await fetchWithToken(TOOLS_TOKEN, `${API_BASE}/trains/config`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(config),

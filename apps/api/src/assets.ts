@@ -12,6 +12,7 @@
 // An iPhone Shortcut posts a JPEG (Shortcuts converts HEIC -> JPEG before the
 // request), so we only need JPEG + PNG decoders on the way in.
 
+import { hasToken, remember } from "./auth";
 import decodeJpeg, { init as initJpeg } from "@jsquash/jpeg/decode";
 import decodePng, { init as initPng } from "@jsquash/png/decode";
 import encodeWebp, { init as initWebp } from "@jsquash/webp/encode";
@@ -104,13 +105,6 @@ async function toWebp(
   return { webp, width: image.width, height: image.height };
 }
 
-function isAuthed(req: Request, token: string | undefined): boolean {
-  if (!token) return false; // fail closed if the secret isn't configured
-  const header = req.headers.get("authorization") ?? "";
-  const bearer = header.replace(/^Bearer\s+/i, "").trim();
-  return bearer.length > 0 && bearer === token;
-}
-
 function randomId(): string {
   return crypto.randomUUID().slice(0, 8);
 }
@@ -130,7 +124,7 @@ function publicUrl(env: AssetsEnv, name: string): string {
 
 /** POST /assets — auth'd. Body is the raw image bytes. */
 export async function handleUpload(req: Request, env: AssetsEnv): Promise<Response> {
-  if (!isAuthed(req, env.ASSETS_TOKEN)) {
+  if (!(await hasToken(req, env.ASSETS_TOKEN))) {
     return Response.json({ ok: false, error: "unauthorized" }, { status: 401 });
   }
   return storeImage(req, env);
@@ -159,6 +153,7 @@ export async function storeImage(req: Request, env: AssetsEnv): Promise<Response
   const createdAt = Date.now();
   // Zero-padded timestamp keeps keys lexically sorted by time.
   const name = `${String(createdAt).padStart(15, "0")}-${randomId()}.webp`;
+  listings.clear();
   await env.ASSETS.put(name, out.webp, {
     httpMetadata: { contentType: "image/webp", cacheControl: "public, max-age=31536000, immutable" },
     customMetadata: {
@@ -179,9 +174,11 @@ export async function storeImage(req: Request, env: AssetsEnv): Promise<Response
   });
 }
 
+const listings = remember<R2Objects>(60_000);
+
 /** GET /assets — public listing, newest first. */
 export async function handleList(env: AssetsEnv): Promise<Response> {
-  const listed = await env.ASSETS.list({ include: ["customMetadata"] });
+  const listed = await listings.get("all", () => env.ASSETS.list({ include: ["customMetadata"] }));
   const items = listed.objects
     .filter((o) => o.key.endsWith(".webp"))
     .map((o) => {
@@ -216,12 +213,13 @@ export async function handleImage(name: string, env: AssetsEnv): Promise<Respons
 
 /** DELETE /assets/img/:name — auth'd. */
 export async function handleDelete(req: Request, name: string, env: AssetsEnv): Promise<Response> {
-  if (!isAuthed(req, env.ASSETS_TOKEN)) {
+  if (!(await hasToken(req, env.ASSETS_TOKEN))) {
     return Response.json({ ok: false, error: "unauthorized" }, { status: 401 });
   }
   if (!/^[\w.\-]+\.webp$/.test(name)) {
     return Response.json({ ok: false, error: "bad name" }, { status: 400 });
   }
   await env.ASSETS.delete(name);
+  listings.clear();
   return Response.json({ ok: true });
 }
