@@ -1,6 +1,7 @@
 ---
 title: "Norwegian Cinnamon Bun Dough"
 date: "2026-10-06"
+description: "A soft, buttery dough for Norwegian cinnamon buns, made in a stand mixer. Rises in 1 to 1½ hours, or overnight in the fridge."
 icon: "pen-line"
 ---
 

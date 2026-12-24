@@ -1,6 +1,7 @@
 ---
 title: "3D Prints"
 date: "2026-11-06"
+description: "Things I've designed for 3D printing: a hand-thrown glider for a 360 camera, a desk cable clip and a Theme Park Overload roller coaster."
 icon: "printer"
 titleLinks: true
 ---

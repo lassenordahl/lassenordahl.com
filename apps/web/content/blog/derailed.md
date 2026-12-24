@@ -1,6 +1,7 @@
 ---
 title: "Derailed"
 date: "2026-11-09"
+description: "Pictures and clips from Derailed, a train game: runs through the Alps, Patagonia, Yosemite and Lofoten, and riders, kitchens and trebuchets on board."
 icon: "train-front"
 thumbnail: "/images/blog/derailed/cover-pinned.jpg"
 ---
