@@ -8,7 +8,6 @@ const webpack = require("webpack");
 module.exports = {
   entry: {
     main: path.resolve(__dirname, "../src/script.js"),
-    tasks: path.resolve(__dirname, "../src/tasks.js"),
     text: path.resolve(__dirname, "../src/text.js"),
     trains: path.resolve(__dirname, "../src/trains.js"),
     admin: path.resolve(__dirname, "../src/admin.js"),
@@ -69,12 +68,6 @@ module.exports = {
       template: path.resolve(__dirname, "../src/index.html"),
       filename: 'index.html',
       chunks: ['main'],
-      minify: true,
-    }),
-    new HtmlWebpackPlugin({
-      template: path.resolve(__dirname, "../src/tasks.html"),
-      filename: 'tasks.html',
-      chunks: ['tasks'],
       minify: true,
     }),
     new HtmlWebpackPlugin({

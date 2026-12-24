@@ -60,7 +60,6 @@ module.exports = merge(commonConfiguration, {
         { from: /^\/trains$/, to: "/trains.html" },
         { from: /^\/draw$/, to: "/draw.html" },
         { from: /^\/arm-lab$/, to: "/arm-lab.html" },
-        { from: /^\/tasks$/, to: "/tasks.html" },
         { from: /^\/admin$/, to: "/admin.html" },
       ],
     },
