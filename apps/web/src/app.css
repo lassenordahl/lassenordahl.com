@@ -836,8 +836,8 @@ html.is-post-page .post-detail {
   text-decoration: underline;
 }
 
-/* With room beside the column, the back link sits to the left of the title, centred on it. The /admin
-   preview is a narrow pane, so it keeps the link on top. */
+/* With room beside the column, the back link sits to the left of the title, centred on it.
+   A .preview-post (a post shown in a narrow pane) keeps the link on top. */
 @media (min-width: 820px) {
   .post-detail:not(.preview-post) .post-detail-header {
     display: grid;

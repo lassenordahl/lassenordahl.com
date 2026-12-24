@@ -9,20 +9,11 @@ const infoColor = (_message) => {
 };
 
 module.exports = merge(commonConfiguration, {
-  // The /draw page is local-only: it opens a WebSocket to the pixels Worker, which is
-  // too easy to run up a Cloudflare bill with, so the prod build leaves it out.
   entry: {
-    draw: path.resolve(__dirname, "../src/draw.js"),
     // The arm lab is a workbench for modelling the robot arm, not a page of the site.
     "arm-lab": path.resolve(__dirname, "../src/arm-lab.js"),
   },
   plugins: [
-    new HtmlWebpackPlugin({
-      template: path.resolve(__dirname, "../src/draw.html"),
-      filename: "draw.html",
-      chunks: ["draw"],
-      minify: true,
-    }),
     new HtmlWebpackPlugin({
       template: path.resolve(__dirname, "../src/arm-lab.html"),
       filename: "arm-lab.html",
@@ -58,9 +49,7 @@ module.exports = merge(commonConfiguration, {
       rewrites: [
         { from: /^\/text$/, to: "/text.html" },
         { from: /^\/trains$/, to: "/trains.html" },
-        { from: /^\/draw$/, to: "/draw.html" },
         { from: /^\/arm-lab$/, to: "/arm-lab.html" },
-        { from: /^\/admin$/, to: "/admin.html" },
       ],
     },
     setupMiddlewares: function (middlewares, devServer) {

@@ -2,8 +2,7 @@ name: Deploy API worker to prod
 
 # Deploys apps/api (the lassenordahl-api Cloudflare Worker) on any push to
 # master that touches it, so an agent only needs to push, like for the site.
-# Secrets the worker reads at runtime (ADMIN_TOKEN, GITHUB_TOKEN, TOOLS_TOKEN,
-# ...) live on the worker itself and survive deploys; they are never set here.
+# Secrets the worker reads at runtime (ASSETS_TOKEN, TOOLS_TOKEN) live on the worker itself and survive deploys; they are never set here.
 #
 # Uses the same repo secrets as deploy.yml. CLOUDFLARE_API_TOKEN needs
 # "Workers Scripts: Edit" on the account (on top of "Cloudflare Pages: Edit").

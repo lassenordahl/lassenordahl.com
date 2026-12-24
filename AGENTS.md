@@ -96,7 +96,7 @@ The API worker deploys like the site: a push to `master` touching `apps/api/**`
 runs `.github/workflows/deploy-api.yml` (`wrangler deploy` with the repo's
 Cloudflare secrets). Worker secrets such as `TOOLS_TOKEN` stay on the worker.
 
-### Blog posts and /admin
+### Blog posts
 
 A post is one file, `apps/web/content/blog/<slug>.md`. Its frontmatter
 (`title`, `date`, optional `icon`, `thumbnail`, `thumbnailInPost`, `titleLinks`, `previewVideo`, `originalUrl`,
@@ -110,22 +110,6 @@ generated from it at build time and gitignored. The format rules live in
 The Derailed post's thumbnail, `static/images/blog/derailed/cover-pinned.jpg`, is the
 user's pick (the trebuchet flatcar under the granite walls). A new Derailed gallery replaces the
 post's images and clips but never this file or the `thumbnail:` line.
-
-`lassenordahl.com/admin` is a browser editor for posts. It calls the API
-worker's `/admin/*` routes (`apps/api/src/blog-admin.ts`) with a bearer
-`ADMIN_TOKEN`. Drafts autosave to KV (`blog-draft:<slug>` in `DISPLAY_STATE`)
-and never touch the public repo. Publish commits the `.md` file to `master`
-with the worker's `GITHUB_TOKEN`, and the deploy workflow ships it. Images
-uploaded there go to R2 (`assets.lassenordahl.com`).
-
-One-time setup (worker secrets, then deploy the worker):
-
-```bash
-cd apps/api
-npx wrangler secret put ADMIN_TOKEN    # long random string, used to sign in at /admin
-npx wrangler secret put GITHUB_TOKEN   # fine-grained PAT, this repo only: Contents RW, Actions R
-npx wrangler deploy
-```
 
 ---
 
@@ -226,7 +210,7 @@ The Pico cycles through 3 modes via buttons A (next) / B (prev):
 |------|--------|-------|--------------|--------|
 | `text` | — | cyan | `GET/POST /display` | ✅ working |
 | `trains` | A once | orange | `GET /trains` | 🚧 stub — needs MTA integration |
-| `pixels` | A twice | raw RGB | `GET/POST /pixels` | 🚧 stub — needs draw UI |
+| `pixels` | A twice | raw RGB | none | removed: the `/draw` page and `/pixels` routes are gone (the firmware still has the mode) |
 
 ---
 
@@ -247,29 +231,6 @@ The Pico cycles through 3 modes via buttons A (next) / B (prev):
 **Suggested stop IDs** (confirm with MTA GTFS stop_times):
 - L train near apartment: `L17` (DeKalb Av) or `L16` (Myrtle-Wyckoff)
 - G train near apartment: `G35` (Flushing Av) or `G36` (Nassau Av)
-
----
-
-### 🔒 Pixels mode — collaborative pixel draw (local only)
-**Goal**: A page at `lassenordahl.com/draw` where anyone can click pixels on a 16×7 grid and it updates the physical display in real time.
-
-**Off in production (2026-11-09)**: the routes had no auth, so anyone could draw on, clear or restore the canvas the Pico
-shows. The prod web build leaves `/draw` out (it redirects home), and the Worker answers 404 on every `/pixels*` route,
-WebSocket included, unless `PIXELS=on`. Only local `wrangler dev` sets it, from the gitignored `apps/api/.dev.vars`
-(create it with `PIXELS=on`). The canvas and its saves stay in the Durable Object. Turn it back on only with auth on the
-writes.
-
-**What's built**:
-- `apps/web/src/draw.html` + `draw.js` + `draw.css` — functional stub (grid renders, polls API, click-to-paint works)
-- `GET /pixels`, `POST /pixels`, `DELETE /pixels` endpoints in the Worker
-- Pico polls `/pixels` and renders raw RGB values
-
-**What needs polish**:
-- Visual style: match `lassenordahl.com` aesthetic — square outlines like site SVGs, dark background, Poppins font (already in stub)
-- Palette: user wants square outline swatches (not filled squares) to match SVG style elsewhere on the site
-- Touch support: add touch events so mobile works
-- Add a link/button to the draw page from the main site (or leave as a secret URL for friends)
-- Consider Cloudflare Durable Objects for true real-time sync instead of 2s polling (optional)
 
 ---
 

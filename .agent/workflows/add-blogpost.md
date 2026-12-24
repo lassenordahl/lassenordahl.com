@@ -8,8 +8,6 @@ A post is one file: `apps/web/content/blog/<slug>.md`. The slug is the filename
 and the URL (`/post/<slug>`). The feed index (`src/blog/posts.json`) is
 generated from the frontmatter at build time, so don't edit it by hand. It's gitignored.
 
-You can also write posts in the browser at `/admin`, which commits the file for you.
-
 ## Frontmatter
 
 ```markdown
@@ -39,5 +37,4 @@ the format (`scripts/post-format.mjs`).
 ## Images
 
 Put images under `apps/web/static/images/blog/<slug>/` and reference them as
-`/images/blog/<slug>/name.avif`. Images uploaded from `/admin` go to R2 and are
-served from `https://assets.lassenordahl.com/`.
+`/images/blog/<slug>/name.avif`.

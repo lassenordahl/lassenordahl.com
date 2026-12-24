@@ -1,4 +1,4 @@
-import { Hono, type Context, type Next } from "hono";
+import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { getTrainsData, DEFAULT_TRAINS_CONFIG, type TrainsConfig, type TrainsResult } from "./trains";
 import {
@@ -7,7 +7,6 @@ import {
   handleImage,
   handleDelete,
 } from "./assets";
-import { blogAdmin } from "./blog-admin";
 import { tools } from "./tools";
 import { hasToken, remember } from "./auth";
 import { cleanDisplay, cleanTrainsConfig } from "./validate";
@@ -19,11 +18,6 @@ type Bindings = {
   PIXEL_CANVAS: DurableObjectNamespace;
   ASSETS: R2Bucket;
   ASSETS_TOKEN?: string;
-  /** "on" serves the pixel canvas (/pixels*). Unset in production; apps/api/.dev.vars sets it for wrangler dev. */
-  PIXELS?: string;
-  // Blog admin (see blog-admin.ts). Secrets, set with `wrangler secret put`.
-  ADMIN_TOKEN?: string;
-  GITHUB_TOKEN?: string;
   // Tool state (see tools.ts). Secret: guards writes; reads are public. Also guards what the Pico shows.
   TOOLS_TOKEN?: string;
 };
@@ -111,42 +105,6 @@ app.post("/trains/config", async (c) => {
   return c.json({ ok: true, config: sanitized });
 });
 
-// ── Pixels mode ────────────────────────────────────────────────────────────────
-// State lives in the PixelCanvas Durable Object — single instance keyed by "main".
-// HTTP GET/POST/DELETE /pixels → DO fetch. WebSocket at /pixels/ws for real-time
-// broadcast; HTTP POST still works for non-WS clients (e.g. Pico if we ever write
-// from it). The DO serializes writes so fast drags no longer clobber each other.
-//
-// Off in production. The public /draw page is gone (e0314e9), and these routes have no auth: anyone could set,
-// clear, restore or delete the canvas the Pico shows. They answer 404 unless PIXELS=on, which only local
-// `wrangler dev` sets (apps/api/.dev.vars). The canvas and its saves stay stored in the Durable Object.
-const pixelsOff = async (c: Context<{ Bindings: Bindings }>, next: Next) => {
-  if (c.env.PIXELS !== "on") return c.notFound();
-  await next();
-};
-app.use("/pixels", pixelsOff);
-app.use("/pixels/*", pixelsOff);
-
-app.all("/pixels", async (c) => {
-  const stub = c.env.PIXEL_CANVAS.get(c.env.PIXEL_CANVAS.idFromName("main"));
-  return stub.fetch(c.req.raw);
-});
-
-app.all("/pixels/saves", async (c) => {
-  const stub = c.env.PIXEL_CANVAS.get(c.env.PIXEL_CANVAS.idFromName("main"));
-  return stub.fetch(c.req.raw);
-});
-
-app.all("/pixels/restore", async (c) => {
-  const stub = c.env.PIXEL_CANVAS.get(c.env.PIXEL_CANVAS.idFromName("main"));
-  return stub.fetch(c.req.raw);
-});
-
-app.get("/pixels/ws", async (c) => {
-  const stub = c.env.PIXEL_CANVAS.get(c.env.PIXEL_CANVAS.idFromName("main"));
-  return stub.fetch(c.req.raw);
-});
-
 // ── Assets ───────────────────────────────────────────────────────────────────
 // POST an image (auth'd) -> resized WebP stored in R2. GET lists them; a page
 // renders from /assets/img/:name. Metadata lives on the R2 objects.
@@ -154,10 +112,6 @@ app.post("/assets", (c) => handleUpload(c.req.raw, c.env));
 app.get("/assets", (c) => handleList(c.env));
 app.get("/assets/img/:name", (c) => handleImage(c.req.param("name"), c.env));
 app.delete("/assets/img/:name", (c) => handleDelete(c.req.raw, c.req.param("name"), c.env));
-
-// ── Blog admin ──────────────────────────────────────────────────────────────
-// Backs lassenordahl.com/admin: drafts in KV, publish = commit to GitHub.
-app.route("/admin", blogAdmin);
 
 // ── Tools ───────────────────────────────────────────────────────────────────
 // Saved settings for lassenordahl.com/tools/<tool>/ pages; doc at /tools/AGENTS.md.

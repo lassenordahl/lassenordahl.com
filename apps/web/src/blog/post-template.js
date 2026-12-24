@@ -1,6 +1,6 @@
-// The post page markup, shared by the site (blog/index.js) and the /admin
-// preview so the preview is the real thing. scripts/generate-posts.js renders
-// the same markup at build time for direct loads; keep the two in step.
+// The post page markup for in-site navigation (blog/index.js).
+// scripts/generate-posts.js renders the same markup at build time for direct
+// loads; keep the two in step.
 
 export function formatDate(dateString) {
   // Parse date components to avoid timezone issues
