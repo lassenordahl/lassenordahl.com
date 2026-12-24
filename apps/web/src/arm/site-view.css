@@ -20,6 +20,11 @@
   transition: opacity 0.9s ease;
 }
 
+/* Hidden as well as see-through once faded, so it takes no clicks or focus. */
+.arm-stage .arm-inset {
+  transition: opacity 0.9s ease, visibility 0.9s;
+}
+
 .arm-stage.is-entering .arm-layer,
 .arm-stage.is-entering .arm-hud,
 .arm-stage.is-entering .arm-inset {
@@ -134,8 +139,15 @@
   .arm-hud-keys {
     display: none;
   }
-  .arm-inset {
-    width: 160px;
+}
+
+/* The small window fades away when the screen has no room for it beside the
+   page: the 608px column, plus on each side the window (320px), its 24px margin
+   and a 24px gap. V still swaps the views. */
+@media (max-width: 1343px) {
+  .arm-stage .arm-inset {
+    opacity: 0;
+    visibility: hidden;
   }
 }
 
