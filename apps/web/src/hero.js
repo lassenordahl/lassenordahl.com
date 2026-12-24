@@ -100,7 +100,10 @@ export function initHero(container) {
   else image.addEventListener("load", upload, { once: true });
 
   const resize = () => {
-    const rect = container.getBoundingClientRect();
+    // Layout size, so the arm view's 3D transform does not count. It is zero
+    // while a post hides the hero: keep the last size until it is back.
+    const rect = { width: container.clientWidth, height: container.clientHeight };
+    if (!rect.width || !rect.height) return;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const width = Math.max(1, Math.floor(rect.width * dpr));
     const height = Math.max(1, Math.floor(rect.height * dpr));
@@ -148,10 +151,11 @@ export function initHero(container) {
   };
 
   resize();
-  window.addEventListener("resize", () => {
+  // Also runs when the hero comes back after the window changed size under a post.
+  new ResizeObserver(() => {
     resize();
     draw(performance.now());
-  });
+  }).observe(container);
 
   // No drawing while the hero is scrolled out of view or the tab is hidden,
   // or in the arm view: there the page is a 3D sheet, and a canvas inside it

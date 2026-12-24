@@ -16,7 +16,7 @@ const icons = { Github, Info, Linkedin, Mail, Twitter };
 window.lucide = { createIcons, icons };
 createIcons({ icons });
 
-if (!onPostPage) {
+function startHero() {
   document.getElementById("scroll-down").addEventListener("click", () => {
     scrollToElement(document.querySelector(".blog-section"));
   });
@@ -30,6 +30,8 @@ if (!onPostPage) {
     console.warn("hero canvas unavailable, continuing without it:", err);
   }
 }
+
+if (!onPostPage) startHero();
 
 // The hero photo is what the first screen waits on. Bigger downloads that are
 // not on the first screen (the feed's thumbnails, the arm view's code) start
@@ -48,9 +50,15 @@ const heroSettled =
 // Initialize blog (this will call createIcons again after rendering blog content)
 initBlog({ thumbnailsAfter: heroSettled });
 
-// Initialize the image board below the Notes feed (skip on post detail pages)
+// Initialize the image board below the Notes feed. When the site was opened on a
+// post, the board and the hero start the first time the reader goes home.
 if (!onPostPage) {
   initBoard();
+} else {
+  window.addEventListener("homeshown", () => {
+    startHero();
+    initBoard();
+  }, { once: true });
 }
 
 // Arm view: the page floats in front of a robot arm, seen from the camera the
