@@ -4,6 +4,7 @@
 
 const APPS = {
   "asteroid-pareidolia": () => import(/* webpackChunkName: "asteroid-pareidolia" */ "./asteroid-pareidolia/index.js"),
+  "blood-earcut": () => import(/* webpackChunkName: "blood-earcut" */ "./blood-earcut/index.js"),
   bloodvh: () => import(/* webpackChunkName: "bloodvh" */ "./bloodvh/index.js"),
 };
 

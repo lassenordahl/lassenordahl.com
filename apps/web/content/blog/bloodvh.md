@@ -1,5 +1,5 @@
 ---
-title: "bloodvh"
+title: "bloodvh & things"
 date: "2026-12-23"
 icon: "droplet"
 thumbnail: "/images/blog/bloodvh/link.png"
@@ -7,8 +7,11 @@ thumbnailInPost: false
 previewVideo: "/images/blog/bloodvh/link.mp4"
 ---
 
-Fast raycasts, closest points and collision tests for triangle meshes, written in
-[Blood](https://blood-lang.org).
+Two libraries for working with shapes in [Blood](https://blood-lang.org).
+
+## bloodvh
+
+Fast raycasts, closest points and collision tests for triangle meshes.
 
 Use it for mouse picking, collision, line of sight and measuring distances. It sorts your mesh into
 a tree of boxes, so a query can skip almost every triangle. That's a bounding volume hierarchy, or
@@ -16,14 +19,10 @@ BVH.
 
 [Docs](https://lassenordahl.github.io/bloodvh/docs/) · [GitHub](https://github.com/lassenordahl/bloodvh)
 
-## Install
-
 ```sh
 blood pkg add github:lassenordahl/bloodvh@v0.1.0
 blood pkg add math
 ```
-
-## Examples
 
 <div class="blog-app bloodvh wide" data-app="bloodvh">
 
@@ -95,3 +94,107 @@ blood pkg add math
 </code></pre>
 
 </div>
+
+## blood-earcut
+
+Cuts polygons into triangles, holes included. Use it for maps, floor plans, walls and buildings.
+
+[Docs](https://lassenordahl.github.io/blood-earcut/docs/) · [GitHub](https://github.com/lassenordahl/blood-earcut)
+
+```sh
+blood pkg add github:lassenordahl/blood-earcut@v0.2.0 --name=blood_earcut
+blood pkg add math
+```
+
+<div class="blog-app bloodvh blood-earcut wide" data-app="blood-earcut">
+
+<figure><canvas data-kind="city" data-views="Diagonal,Top down" tabindex="0" role="img" aria-label="The buildings of Lower Manhattan in 3D, with the one under the pointer outlined. Drag or use the arrow keys to turn it."></canvas></figure>
+
+<div>
+
+Lower Manhattan. Every footprint is pulled up to its real height, courtyards included. bloodvh finds the building under the pointer.
+
+<p class="stats" data-of="city"></p>
+
+</div>
+
+<pre><code><span class="c">// Footprints pulled up into buildings, ready for bloodvh's rays.</span>
+<span class="k">pub</span> <span class="k">fn</span> <span class="f">city</span>(
+    footprints: [Vec&lt;math.Vec3&gt;],
+    heights: [f32],
+) -&gt; bloodvh.Bvh <span class="k">fails</span> { blood_earcut.Error, bloodvh.Error } {
+    <span class="k">let</span> positions: Vec&lt;math.Vec3&gt; = []
+    <span class="k">let</span> indices: Vec&lt;u32&gt; = []
+    <span class="k">for</span> i <span class="k">in</span> <span class="v">0</span>..footprints.<span class="f">len</span>() {
+        <span class="k">let</span> up = math.Vec3.<span class="f">new</span>(<span class="v">0.0</span>, <span class="v">0.0</span>, heights[i])
+        <span class="k">let</span> building = blood_earcut.<span class="f">extrude</span>(footprints[i], [], up)?
+        <span class="k">let</span> start = positions.<span class="f">len</span>().<span class="f">to_u32</span>()
+        <span class="k">for</span> corner <span class="k">in</span> building.indices { indices.<span class="f">push</span>(start + corner) }
+        <span class="k">for</span> p <span class="k">in</span> building.positions { positions.<span class="f">push</span>(p) }
+    }
+    bloodvh.Bvh.<span class="f">build</span>(positions, indices)?
+}
+</code></pre>
+
+<figure><canvas data-kind="world" data-views="World,Scandinavia,Greece,Indonesia" tabindex="0" role="img" aria-label="A map of every country, cut into triangles. Drag or use the arrow keys to move it."></canvas></figure>
+
+<div>
+
+Every country. Borders and islands go in as GeoJSON has them.
+
+<p class="stats" data-of="world"></p>
+
+</div>
+
+<pre><code><span class="c">// Many polygons as one mesh. Each is an outline, then its holes.</span>
+<span class="k">pub</span> <span class="k">fn</span> <span class="f">map</span>(
+    polygons: [Vec&lt;Vec&lt;math.Vec2&gt;&gt;],
+) -&gt; (Vec&lt;math.Vec2&gt;, Vec&lt;u32&gt;) <span class="k">fails</span> { blood_earcut.Error } {
+    <span class="k">let</span> points: Vec&lt;math.Vec2&gt; = []
+    <span class="k">let</span> triangles: Vec&lt;u32&gt; = []
+    <span class="k">for</span> rings <span class="k">in</span> polygons {
+        <span class="k">let</span> flat = blood_earcut.<span class="f">flatten</span>(rings)
+        <span class="k">let</span> cut = blood_earcut.<span class="f">triangulate</span>(flat.points, flat.holes)?
+
+        <span class="c">// Each number in `cut` is the number of a point.</span>
+        <span class="k">let</span> start = points.<span class="f">len</span>().<span class="f">to_u32</span>()
+        <span class="k">for</span> corner <span class="k">in</span> cut { triangles.<span class="f">push</span>(start + corner) }
+        <span class="k">for</span> p <span class="k">in</span> flat.points { points.<span class="f">push</span>(p) }
+    }
+    (points, triangles)
+}
+</code></pre>
+
+<figure><canvas data-kind="network" role="img" aria-label="Red arteries that branch and pulse. Their triangles show as each pulse goes by, and around the pointer."></canvas></figure>
+
+<div>
+
+Arteries. They pulse, so the whole network is cut again for every frame.
+
+<p class="stats" data-of="network"></p>
+
+</div>
+
+<pre><code><span class="c">// Arteries and the gaps between them, cut again for every frame.</span>
+<span class="k">pub</span> <span class="k">fn</span> <span class="f">frame</span>(
+    <span class="k">mut</span> cutter: blood_earcut.Cutter,
+    wall: [math.Vec2],
+    gaps: [Vec&lt;math.Vec2&gt;],
+) -&gt; Vec&lt;u32&gt; <span class="k">fails</span> { blood_earcut.Error } {
+    <span class="k">let</span> points = wall.<span class="f">to_vec</span>()
+    <span class="k">let</span> holes: Vec&lt;u32&gt; = []
+    <span class="k">for</span> gap <span class="k">in</span> gaps {
+        holes.<span class="f">push</span>(points.<span class="f">len</span>().<span class="f">to_u32</span>())
+        <span class="k">for</span> p <span class="k">in</span> gap { points.<span class="f">push</span>(p) }
+    }
+
+    <span class="c">// `refine` avoids thin triangles.</span>
+    <span class="k">let</span> options = blood_earcut.Options { refine: <span class="v">true</span> }
+    cutter.<span class="f">triangulate</span>(points, holes, options)?.<span class="f">to_vec</span>()
+}
+</code></pre>
+
+</div>
+
+Buildings from [NYC Open Data](https://data.cityofnewyork.us/d/5zhs-2jue), borders from
+[Natural Earth](https://www.naturalearthdata.com).

@@ -150,9 +150,9 @@ module.exports = {
         },
       },
 
-      // WebAssembly a blog app fetches by URL
+      // WebAssembly and data a blog app fetches by URL
       {
-        test: /[\\/]blog[\\/]apps[\\/].*\.wasm$/,
+        test: /[\\/]blog[\\/]apps[\\/].*\.(wasm|bin)$/,
         type: "asset/resource",
         generator: {
           filename: "assets/[hash][ext]",

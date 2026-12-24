@@ -1,0 +1,30 @@
+/* On top of bloodvh's: each scene is as wide as both columns, with its words and its code under it. */
+.post-content .blood-earcut figure {
+  grid-column: 1 / -1;
+  height: 520px;
+}
+
+.blood-earcut canvas:not([data-views]) {
+  cursor: default;
+}
+
+.post-content .blood-earcut p {
+  margin-bottom: 8px;
+}
+
+/* What the scene just did. It keeps its line while there's nothing to say yet. */
+.post-content .blood-earcut .stats {
+  min-height: 1.6em;
+  color: #888;
+  font-variant-numeric: tabular-nums;
+}
+
+.post-content .blood-earcut pre:not(:last-child) {
+  margin-bottom: 24px;
+}
+
+@media (max-width: 900px) {
+  .post-content .blood-earcut figure {
+    height: 380px;
+  }
+}
