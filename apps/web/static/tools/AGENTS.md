@@ -145,7 +145,8 @@ is newer than the copy in that browser.
    can keep that code: the entry's `shim` stores its docs here, renaming its
    state doc, moves doc and snapshots collection to the conventional names, as skigame does.
    `node apps/web/scripts/sync-tool.mjs --design-language [dir]` refreshes `/tools/_ld/ld.css`.
-4. Add the tool to the table above and to `/tools/index.html`.
+4. Add the tool to the table above and to `/tools/index.html`. A ski lab page also goes in the menu,
+   `/tools/_sdk/nav.js`.
 5. Shipping: push to `master` in github.com/lassenordahl/lassenordahl.com.
    GitHub Actions deploys the site when `apps/web/**` changes and the API
    worker when `apps/api/**` changes; no Cloudflare credentials needed.

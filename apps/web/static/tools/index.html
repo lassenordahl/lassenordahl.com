@@ -3,35 +3,44 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>tools</title>
+<title>tools - lasse's website</title>
 <link rel="stylesheet" href="/tools/_ld/ld.css">
 <style>
   body { font-family: var(--ld-font); }
-  main { padding: 40px var(--ld-gutter) 96px; max-width: 760px; margin: 0 auto; }
-  h1 { margin: 0 0 16px; }
-  ul { list-style: none; padding: 0; margin: 16px 0; display: flex; flex-direction: column; gap: 12px; }
-  li { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; align-items: baseline; }
-  p { color: var(--ld-ink-3); font-size: var(--ld-meta); }
+  main { padding: 40px var(--ld-gutter) 96px; max-width: var(--ld-column); margin: 0 auto; }
+  .home { font-size: var(--ld-meta); color: var(--ld-ink-3); text-decoration: none; }
+  .home:hover { color: var(--ld-ink); }
+  h1 { margin: 24px 0 16px; }
+  h2 { margin: 40px 0 4px; font-size: var(--ld-meta); color: var(--ld-ink-3); }
+  ul { list-style: none; padding: 0; margin: 0; }
+  /* The whole row is the link: name on the left, what it is beside it. */
+  li a { display: grid; grid-template-columns: 96px 1fr; gap: 16px; align-items: baseline; padding: 12px 0; text-decoration: none; border-bottom: 1px solid var(--ld-hover); }
+  li b { font-size: var(--ld-h2); font-weight: 400; }
+  li span { font-size: var(--ld-meta); line-height: 1rem; color: var(--ld-ink-3); }
+  li a:hover b { text-decoration: underline; }
+  li a:hover span { color: var(--ld-ink); }
+  .agents { margin-top: 40px; color: var(--ld-ink-4); font-size: var(--ld-meta); }
+  .agents a { color: inherit; }
 </style>
 </head>
 <body>
 <main>
+  <a class="home" href="/">← lasse's website</a>
   <h1>tools</h1>
   <div class="ld-divider"></div>
+  <h2>Game</h2>
   <ul>
-    <li><a href="/tools/ski/">ski</a><span class="ld-meta">the game: carve, tuck and hop down the painted mountain</span></li>
+    <li><a href="/tools/ski/"><b>Ski</b><span>Carve, tuck and hop down a painted mountain</span></a></li>
   </ul>
-  <div class="ld-divider" id="lab"></div>
-  <p>Ski lab: what the game is built from</p>
+  <h2 id="lab">Ski lab: the parts the game is built from</h2>
   <ul>
-    <li><a href="/tools/ski/poses/">poses</a><span class="ld-meta">rigged ski poses on a box character</span></li>
-    <li><a href="/tools/ski/play/">play</a><span class="ld-meta">the box skier moving between poses: cycles, blends, transition graph</span></li>
-    <li><a href="/tools/ski/skis/">skis</a><span class="ld-meta">real skis as a parametric shape: sidecut, camber, EI/GJ, bend under load</span></li>
-    <li><a href="/tools/ski/snow/">snow</a><span class="ld-meta">ski–snow contact model: station forces, carve arc, snow types, validation suite</span></li>
-    <li><a href="/tools/ski/ragdoll/">ragdoll</a><span class="ld-meta">Jolt active ragdoll on snow: pose tracking, boots, bindings, tumble &amp; recover</span></li>
+    <li><a href="/tools/ski/poses/"><b>Poses</b><span>Every ski pose, on a box character</span></a></li>
+    <li><a href="/tools/ski/play/"><b>Play</b><span>The box skier moving from pose to pose</span></a></li>
+    <li><a href="/tools/ski/skis/"><b>Skis</b><span>The shape of a ski, and how it bends under load</span></a></li>
+    <li><a href="/tools/ski/snow/"><b>Snow</b><span>How a ski grips, carves and slides on different snow</span></a></li>
+    <li><a href="/tools/ski/ragdoll/"><b>Ragdoll</b><span>A skier with real physics: balance, crash, get up</span></a></li>
   </ul>
-  <div class="ld-divider"></div>
-  <p>For agents: <a href="/tools/AGENTS.md">/tools/AGENTS.md</a></p>
+  <p class="agents">For agents: <a href="/tools/AGENTS.md">/tools/AGENTS.md</a></p>
 </main>
 </body>
 </html>
