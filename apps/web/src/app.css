@@ -836,6 +836,28 @@ html.is-post-page .post-detail {
   text-decoration: underline;
 }
 
+/* With room beside the column, the back link sits to the left of the title, centred on it. The /admin
+   preview is a narrow pane, so it keeps the link on top. */
+@media (min-width: 820px) {
+  .post-detail:not(.preview-post) .post-detail-header {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    margin-bottom: 12px;
+  }
+
+  .post-detail:not(.preview-post) .post-detail-title {
+    grid-area: 2 / 1;
+    margin: 0;
+  }
+
+  .post-detail:not(.preview-post) .back-link {
+    grid-area: 2 / 1;
+    place-self: center start;
+    margin: 0;
+    transform: translateX(calc(-100% - 24px));
+  }
+}
+
 /* Post Detail Thumbnail with Glow */
 .post-detail-thumbnail-container {
   position: relative;

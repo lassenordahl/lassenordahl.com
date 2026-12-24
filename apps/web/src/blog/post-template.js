@@ -17,16 +17,18 @@ export function formatDate(dateString) {
 export function postDetailHtml(post, contentHtml = "") {
   return `
     <div class="post-detail-content">
-      <a href="/" class="back-link">&larr; Back</a>
+      <header class="post-detail-header">
+        <a href="/" class="back-link">&larr; Back</a>
 
-      ${post.thumbnail && post.thumbnailInPost !== false ? `
-        <div class="post-detail-thumbnail-container">
-          <img src="${post.thumbnail}" alt="" class="post-detail-thumbnail-glow" aria-hidden="true" data-fade />
-          <img src="${post.thumbnail}" alt="${post.title}" class="post-detail-thumbnail" data-fade />
-        </div>
-      ` : ""}
+        ${post.thumbnail && post.thumbnailInPost !== false ? `
+          <div class="post-detail-thumbnail-container">
+            <img src="${post.thumbnail}" alt="" class="post-detail-thumbnail-glow" aria-hidden="true" data-fade />
+            <img src="${post.thumbnail}" alt="${post.title}" class="post-detail-thumbnail" data-fade />
+          </div>
+        ` : ""}
 
-      <h1 class="post-detail-title">${post.title}</h1>
+        <h1 class="post-detail-title">${post.title}</h1>
+      </header>
       ${post.author ? `
         <div class="post-author">
           <a href="${post.author.url}" target="_blank" rel="noopener noreferrer">${post.author.name}</a> on ${formatDate(post.date)}

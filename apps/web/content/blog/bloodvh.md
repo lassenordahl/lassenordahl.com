@@ -1,5 +1,5 @@
 ---
-title: "Geometry libraries for the Blood language"
+title: "Geometry libraries for Blood"
 date: "2026-12-23"
 description: "Three open source geometry libraries for Blood: bloodvh for raycasts and collision tests, blood-earcut for polygon triangulation, and blood-meshoptimizer for mesh simplification."
 icon: "droplet"
@@ -8,9 +8,7 @@ thumbnailInPost: false
 previewVideo: "/images/blog/bloodvh/link.mp4"
 ---
 
-I made three open source libraries for working with shapes in [Blood](https://blood-lang.org). They all
-use the points from Blood's `math` package and plain lists of triangles, so the output of one can go
-straight into the next.
+Before Christmas I made a few libraries to play with [Blood](https://blood-lang.org/), mostly ones that I use at work for ThreeJS stuff. It was pretty helpful to take a closer look at some of the simpler "import { }" libraries I generally don't spend much time thinking about. Interested to see how the actual benchmark comparisons play out, and I need to take a closer look at some of the WASM capabilities.
 
 - [bloodvh](https://lassenordahl.github.io/bloodvh/): raycasts, closest points and collision tests on triangle meshes
 - [blood-earcut](https://lassenordahl.github.io/blood-earcut/): polygon triangulation, with holes
