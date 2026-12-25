@@ -7,7 +7,7 @@
   },
   "scripts": {
     "posts:index": "node scripts/build-posts-index.mjs",
-    "build": "node scripts/build-posts-index.mjs && webpack --config ./bundler/webpack.prod.js && node scripts/generate-posts.js",
+    "build": "node scripts/build-posts-index.mjs && webpack --config ./bundler/webpack.prod.js && node scripts/generate-posts.js && node scripts/stamp-tools.mjs",
     "deploy": "wrangler pages deploy public --project-name lassenordahl-web --branch main",
     "dev": "node scripts/build-posts-index.mjs && webpack serve --config ./bundler/webpack.dev.js",
     "test": "node --test scripts/*.test.mjs"
