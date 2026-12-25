@@ -4,6 +4,7 @@ import { Fragment, useState } from "react";
 import { Disc, Icon, MaybeTag, Pic, Sure } from "./bits.jsx";
 import { HISTORY, landOf } from "./history.mjs";
 import { CONFIDENCE, first, whose, yearOf } from "./model.mjs";
+import { Search, Sources } from "./status.jsx";
 
 const Person = ({ m, id, note, go }) => {
   const p = m.people.get(id);
@@ -95,7 +96,7 @@ const Question = ({ m, q, go, about }) => (
 function PersonStory({ m, id, go }) {
   const p = m.people.get(id), s = m.sideOf(id), name = first(p), events = m.eventsOf(id);
   const span = m.spans.get(id), docs = events.filter((e) => e.doc).map((e) => e.doc.id), mine = m.picturesOf(id), face = m.faceOf(p);
-  const chain = m.maybesOf(id), asks = [...m.questionsOf(id), ...m.threadsOf(id)], groups = [["Parents", m.parentsOf(id)], ["Married to", m.spousesOf(id)], ["Children", m.childrenOf(id)], ["Brothers and sisters", m.siblingsOf(id)]].filter(([, l]) => l.length);
+  const chain = m.maybesOf(id), asks = m.questionsOf(id), groups = [["Parents", m.parentsOf(id)], ["Married to", m.spousesOf(id)], ["Children", m.childrenOf(id)], ["Brothers and sisters", m.siblingsOf(id)]].filter(([, l]) => l.length);
   // The world while they lived: pictures of their places from those years, what happened there, and the news.
   const spots = [...new Set([...(m.tracks.get(id) ?? []).map((t) => t.place), ...(p.places ?? [])])].filter((x) => m.places.has(x));
   const pictures = span ? spots.flatMap((x) => m.ranked(x, span).filter((f) => !m.ofPeople(f)).sort((a, b) => !!a.modern - !!b.modern).slice(0, spots.length > 3 ? 1 : 2)) : spots.flatMap((x) => m.ranked(x).filter((f) => !m.ofPeople(f)).slice(0, 1));
@@ -133,7 +134,9 @@ function PersonStory({ m, id, go }) {
       <h3>How sure is this?</h3>
       <p>{CONFIDENCE[m.status(p)].long}</p>
       {p.reasoning && <p>{p.reasoning}</p>}
-      {asks.length > 0 && <><h3>Still open</h3>{asks.map((q, i) => <Question key={q.id ?? i} m={m} q={q} go={go} />)}</>}
+      <Sources list={p.sources} />
+      {asks.length > 0 && <><h3>Questions for the family</h3>{asks.map((q) => <Question key={q.id} m={m} q={q} go={go} />)}</>}
+      <Search m={m} list={m.threadsOf(id)} />
     </article>
   );
 }
@@ -162,7 +165,7 @@ function Welcome({ m, go }) {
   const picks = m.sides.map((s) => richest.find(([p]) => m.sideOf(p.id) === s.n)?.[0]).filter(Boolean);
   const old = (l, year) => l.sort((a, b) => (yearOf(year(a)) ?? 9999) - (yearOf(year(b)) ?? 9999));
   const pictures = old([...m.photos.values()], (f) => f.year).sort((a, b) => !!a.modern - !!b.modern || !m.ofPeople(a) - !m.ofPeople(b)), records = old([...m.docs.values()].filter((d) => d.file), (d) => d.date);
-  const asks = m.questions.filter((q) => q.open !== false), done = m.questions.filter((q) => q.open === false), threads = m.threads.filter((t) => t.open !== false), maybes = [...m.people.values()].filter((p) => p.maybe);
+  const asks = m.questions.filter((q) => q.open !== false), done = m.questions.filter((q) => q.open === false), maybes = [...m.people.values()].filter((p) => p.maybe);
   return (
     <article>
       <header className="hero"><div><h2>{whose(first(m.people.get(m.root)))} family tree</h2><p className="life">{m.people.size} people, {m.docs.size} records, {m.photos.size} pictures</p></div></header>
@@ -174,8 +177,8 @@ function Welcome({ m, go }) {
       {picks.length > 0 && <><h3>Good stories to begin with</h3><div className="folk">{picks.map((p) => <Person key={p.id} m={m} id={p.id} go={go} note={m.relations(p.id)[0]} />)}</div></>}
       {asks.length > 0 && <><h3>Can you help?</h3><p>Only the family can answer these. Even a small memory helps.</p><Some list={asks}>{(q) => <Question key={q.id} m={m} q={q} go={go} about />}</Some></>}
       {maybes.length > 0 && <><h3>Maybes</h3><p>People we think belong in the tree, but cannot prove yet.</p><Some list={maybes}>{(p) => <div key={p.id} className="question"><p className="ask">{p.maybe.q}</p><Person m={m} id={p.id} go={go} /></div>}</Some></>}
-      {threads.length > 0 && <><h3>Loose threads</h3><p>Things we looked for and have not found.</p><Some list={threads}>{(q, i) => <Question key={i} m={m} q={q} go={go} about />}</Some></>}
-      {done.length > 0 && <><h3>Answered</h3><Some list={done}>{(q) => <Question key={q.id} m={m} q={q} go={go} about />}</Some></>}
+      <Search m={m} list={m.threads} go={go} />
+      {done.length > 0 && <><h3>Answered by the family</h3><Some list={done}>{(q) => <Question key={q.id} m={m} q={q} go={go} about />}</Some></>}
       <h3>How sure is it all?</h3>
       <dl className="sures">{Object.entries(CONFIDENCE).map(([k, v]) => <div key={k}><dt><span className={`sure ${k}`}>{v.short}</span></dt><dd>{v.long}</dd></div>)}</dl>
     </article>

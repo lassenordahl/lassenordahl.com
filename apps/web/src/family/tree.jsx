@@ -1,5 +1,6 @@
 // The tree: one chart with everyone on it, always. You find your way as on the map beside it: drag to move, wheel or
 // pinch to zoom, press someone to choose them. The words are the page's own; paint.mjs draws the blocks and brackets.
+import { Key } from "./status.jsx";
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { calm, Icon, useSize } from "./bits.jsx";
 import { first } from "./model.mjs";
@@ -143,6 +144,7 @@ export function Tree({ m, person, place, onPick, scale }) {
         </div>
         <div className="gens" aria-hidden="true" style={{ "--w": `${at.w}px` }}>{at.cols.map((c, i) => <span key={i} style={{ "--at": `${c.x}px` }}>{c.name}</span>)}</div>
       </div>
+      <Key />
       <div className="zoom">
         <button className="btn sq" aria-label="Zoom in on the tree" onClick={() => { stop(); zoomBy(1.4); }}><Icon name="plus" size={18} /></button>
         <button className="btn sq" aria-label="Zoom out of the tree" onClick={() => { stop(); zoomBy(1 / 1.4); }}><Icon name="minus" size={18} /></button>

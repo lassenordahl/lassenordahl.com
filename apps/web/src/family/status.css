@@ -1,0 +1,14 @@
+/* What is being looked for, and what the lines in the tree mean. */
+.threads { display: grid; gap: 8px; margin-top: 8px; }
+.thread { padding: 9px 11px; border: var(--line); border-radius: var(--r); background: var(--card); overflow-wrap: anywhere; }
+.thread .ask { font-weight: 650; }
+.thread p + p, .thread .link { margin-top: 4px; }
+.thread.solved { border-color: transparent; background: var(--green-2); }
+.thread.working { border-color: var(--green); }
+.sources { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+.sources .out { display: inline-flex; align-items: center; gap: 4px; }
+
+.tree-key { position: absolute; left: 10px; bottom: 10px; z-index: 2; display: flex; gap: 14px; padding: 5px 9px; border: var(--line); border-radius: var(--r); background: var(--card); font-size: .84rem; line-height: 1.3; color: var(--ink-2); pointer-events: none; }
+.tree-key span { display: inline-flex; align-items: center; gap: 6px; }
+.tree-key i { width: 20px; border-top: 2px solid var(--rule-2); }
+.tree-key i.maybe { border-top: 2px dashed var(--ink-2); }
