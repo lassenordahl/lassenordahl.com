@@ -19,35 +19,50 @@ async function unlock(file, withKey = key) {
   return crypto.subtle.decrypt({ name: "AES-GCM", iv: buf.slice(0, 12) }, withKey, buf.slice(12));
 }
 
+const parse = (plain) => JSON.parse(new TextDecoder().decode(plain));
+
 // Throws an OperationError when the password is wrong.
 export async function open(password) {
   const k = await makeKey(password.trim().toLowerCase());
   const plain = await unlock("family.enc", k);
   key = k;
   remember.set(password);
-  return JSON.parse(new TextDecoder().decode(plain));
+  return parse(plain);
 }
 const remember = {
   get: () => { try { return localStorage.getItem("family-password"); } catch { return null; } },
   set: (v) => { try { localStorage.setItem("family-password", v); } catch { /* private window: ask again next time */ } },
 };
 
-// The data, or null when someone has to type the password.
-// A link can carry it: /tools/family/#password. It leaves the address bar once used.
-export async function load(isRoute) {
+// A file of the plain data. The dev server answers for a missing file with a page, which is not JSON.
+async function local(name) {
+  const res = await fetch(`${BASE}data/${name}`, { cache: "no-store" });
+  return res.ok && res.headers.get("content-type")?.includes("json") ? res.json() : null;
+}
+
+// The Norwegian texts, { English: Norwegian }, read when first wanted. Null when there are none: the page is then in
+// Norwegian with the family's texts in English.
+let texts;
+export function norwegian() {
+  texts ??= (LOCAL ? local("nb.json") : unlock("nb.enc").then(parse)).catch(() => null).then((x) => { if (!x) texts = undefined; return x; });
+  return texts;
+}
+
+// The data, or null when someone has to type the password. `linked` is a password that came with the address (link.mjs).
+export async function load(linked) {
   if (LOCAL) {
-    const res = await fetch(`${BASE}data/family.json`, { cache: "no-store" });
-    if (res.ok && res.headers.get("content-type")?.includes("json")) return res.json();
+    const data = await local("family.json");
+    if (data) return data;
     throw new Error("static/tools/family/data/ is missing. Run scripts/family-lock.mjs unlock, or add ?locked to the address.");
   }
-  let hash = location.hash.slice(1);
-  try { hash = decodeURIComponent(hash); } catch { /* a stray % sign */ }
-  const linked = isRoute(hash) ? null : hash;
-  if (linked) history.replaceState(null, "", location.pathname + location.search);
   for (const password of [linked, remember.get()]) {
     if (!password) continue;
-    const data = await open(password).catch(() => null);
-    if (data) return data;
+    try { return await open(password); } catch (err) {
+      if (err.name === "OperationError") continue;
+      // No connection. The password is no longer in the address, so keep it for when the page is loaded again.
+      if (!remember.get()) remember.set(password);
+      throw new Error("offline");
+    }
   }
   return null;
 }
@@ -65,14 +80,15 @@ export function pictureUrl(file) {
   return urls.get(file);
 }
 
-// On Lasse's machine: call back when the data file changes, so research shows up as it lands.
+// On Lasse's machine: call back when the data or its translation changes, so research shows up as it lands.
 export function watch(changed) {
   if (!LOCAL) return;
   let seen;
   setInterval(async () => {
-    const res = await fetch(`${BASE}data/family.json`, { method: "HEAD", cache: "no-store" }).catch(() => null);
-    const stamp = res?.ok && res.headers.get("last-modified");
-    if (!stamp) return;
+    const [data, words] = await Promise.all(["family.json", "nb.json"].map((f) => fetch(`${BASE}data/${f}`, { method: "HEAD", cache: "no-store" }).catch(() => null)));
+    const at = (res) => (res.ok && res.headers.get("content-type")?.includes("json") && res.headers.get("last-modified")) || "";
+    if (!data || !words || !at(data)) return;
+    const stamp = `${at(data)} ${at(words)}`;
     if (seen && stamp !== seen) changed();
     else seen ??= stamp;
   }, 5000);

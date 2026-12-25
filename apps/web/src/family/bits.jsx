@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ALargeSmall, ArrowLeft, ArrowRight, BookOpen, ChevronLeft, ChevronRight, CircleQuestionMark, Columns2, ExternalLink, Highlighter, House, Images, Map as MapIcon, MapPin, Minus, Plus, Scan, Search, TreeDeciduous, X, ZoomIn } from "lucide";
 import { pictureUrl, small } from "./vault.mjs";
 import { CONFIDENCE } from "./model.mjs";
+import { t } from "./lang.mjs";
 
 const ICONS = { text: ALargeSmall, back: ArrowLeft, next: ArrowRight, book: BookOpen, left: ChevronLeft, right: ChevronRight, ask: CircleQuestionMark, both: Columns2, out: ExternalLink, home: House, marks: Highlighter, pictures: Images, map: MapIcon, pin: MapPin, minus: Minus, plus: Plus, fit: Scan, search: Search, tree: TreeDeciduous, close: X, zoom: ZoomIn };
 export function Icon({ name, size = 22 }) {
@@ -29,12 +30,12 @@ export function usePicture(file, wanted = true) {
 export function Pic({ file, alt = "", size, full, className = "", ...rest }) {
   const ref = useRef(null), [near, setNear] = useState(false), [loaded, setLoaded] = useState(false);
   useEffect(() => {
-    const io = new IntersectionObserver(([e]) => { if (e.isIntersecting) { setNear(true); io.disconnect(); } }, { rootMargin: "400px" });
+    const io = new IntersectionObserver(([e]) => { if (e.isIntersecting) { setNear(true); io.disconnect(); } }, { rootMargin: "400px", scrollMargin: "600px" });
     io.observe(ref.current);
     return () => io.disconnect();
   }, []);
   const { src, failed } = usePicture(full ? file : small(file), near);
-  return <img ref={ref} src={src} alt={failed ? `${alt} (this picture could not be loaded)` : alt} width={size?.[0]} height={size?.[1]} draggable="false" onLoad={() => setLoaded(true)} className={`pic ${loaded ? "in" : ""} ${className}`} {...rest} />;
+  return <img ref={ref} src={src} alt={failed ? t("{alt} (this picture could not be loaded)", { alt }) : alt} width={size?.[0]} height={size?.[1]} draggable="false" onLoad={() => setLoaded(true)} className={`pic ${loaded ? "in" : ""} ${className}`} {...rest} />;
 }
 
 // A small picture of someone, for those who have one.
@@ -45,9 +46,9 @@ export function Disc({ m, id, className = "" }) {
 
 export function Sure({ m, p }) {
   const s = m.status(p);
-  return <span className={`sure ${s}`}>{CONFIDENCE[s].short}</span>;
+  return <span className={`sure ${s}`}>{t(CONFIDENCE[s].short)}</span>;
 }
-export const MaybeTag = () => <span className="tag-maybe">Maybe</span>;
+export const MaybeTag = () => <span className="tag-maybe">{t("Maybe")}</span>;
 
 export function useSize(ref) {
   const [size, set] = useState([0, 0]);

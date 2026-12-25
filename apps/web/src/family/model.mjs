@@ -1,10 +1,12 @@
 // Everything the page works out from the family's data: who is related to whom, which side of the family they
 // are on, where they were and when. No page code here, so it can be tested with a made-up family.
+// The data is in English and is read as such; only the words given back are in the chosen language (lang.mjs), so the
+// model is built again when that changes.
+import { date, kinWords, nameText, placeText, t } from "./lang.mjs";
 
 export const yearOf = (s) => Number(String(s ?? "").match(/\d{4}/)?.[0]) || null;
-const when = (s) => { const t = Date.parse(`${s} UTC`); return /\d{4}/.test(s) && !Number.isNaN(t) ? t : Date.UTC(yearOf(s) ?? 9999, 0); };
+export const when = (s) => { const t = Date.parse(`${s} UTC`); return /\d{4}/.test(s) && !Number.isNaN(t) ? t : Date.UTC(yearOf(s) ?? 9999, 0); };
 export const first = (p) => p.name.split(" ")[0];
-export const whose = (name) => (/s$/i.test(name) ? `${name}'` : `${name}'s`);
 
 export const CONFIDENCE = {
   documented: { short: "In the records", long: "Backed by records." },
@@ -24,9 +26,9 @@ const PLAIN = { ø: "o", ł: "l", æ: "ae", đ: "d", ß: "ss" };
 export const fold = (s) => s.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").replace(/[øłæđß]/g, (c) => PLAIN[c]);
 
 export function buildModel(data) {
-  const list = (k) => data[k] ?? [];
+  const list = (k) => data[k] ?? [], words = kinWords(), { whose } = words;
   const byId = (l) => new Map(l.map((x) => [x.id, x]));
-  const people = byId(list("people")), places = byId(list("places")), docs = byId(list("documents")), photos = byId(list("photos"));
+  const people = byId(list("people").map((p) => ({ ...p, name: nameText(p.name), written: p.name }))), places = byId(list("places")), docs = byId(list("documents")), photos = byId(list("photos"));
   const known = (ids) => [...new Set(ids ?? [])].filter((id) => people.has(id));
 
   const kids = new Map(), wed = new Map();
@@ -60,7 +62,7 @@ export function buildModel(data) {
   // Otherwise by the first "he" or "she" in what is written about them, or by the one they married.
   for (const p of people.values()) if (!votes.get(p.id)) { const said = p.bio?.match(/\b(he|she)\b/i)?.[0].toLowerCase(); if (said) vote(p.id, said === "he" ? 1 : -1); }
   for (const p of people.values()) if (!votes.get(p.id)) { const o = spousesOf(p.id).find((x) => votes.get(x)); if (o) vote(p.id, votes.get(o) > 0 ? -1 : 1); }
-  const say = (id, m, f, either) => { const v = votes.get(id) ?? 0; return v > 0 ? m : v < 0 ? f : either; };
+  const sexOf = (id) => Math.sign(votes.get(id) ?? 0), say = (id, m, f, either) => { const v = sexOf(id); return v > 0 ? m : v < 0 ? f : either; };
 
   // The direct line: how many generations back each ancestor is, and which child leads home from them.
   const root = data.root, gen = new Map([[root, 0]]), childTo = new Map();
@@ -76,7 +78,7 @@ export function buildModel(data) {
 
   // The four grandparents each head a side of the family, with its own colour everywhere on the page.
   const grands = parentsOf(root).flatMap(parentsOf);
-  const sides = grands.map((id, i) => ({ id, n: i + 1, name: `${whose(first(people.get(id)))} side`, person: people.get(id) }));
+  const sides = grands.map((id, i) => ({ id, n: i + 1, name: words.side(whose(first(people.get(id)))), person: people.get(id) }));
   const side = new Map([[root, 0], ...parentsOf(root).map((x) => [x, 0]), ...siblingsOf(root).map((x) => [x, 0])]);
   sides.forEach((s) => side.set(s.id, s.n));
   for (const s of sides) for (const x of upFrom(s.id).keys()) if (!side.has(x)) side.set(x, s.n);
@@ -101,68 +103,45 @@ export function buildModel(data) {
   };
   const status = (p) => (maybesOf(p.id).length ? "maybe" : p.confidence === "documented" ? "documented" : p.confidence === "probable" ? "likely" : "family");
 
-  // "great-grandfather", or "5 × great-grandmother" further back.
-  function elder(n, id) {
-    if (n === 1) return say(id, "father", "mother", "parent");
-    const base = say(id, "grandfather", "grandmother", "grandparent");
-    return n === 2 ? base : n < 5 ? "great-".repeat(n - 2) + base : `${n - 2} × great-${base}`;
+  // What `id` is to the root: "Lasse's 5 × great-grandfather". Every such word on the page is about the root, never about
+  // anyone between. Null when they share no ancestor.
+  const above = upFrom(root), rootName = people.has(root) ? whose(first(people.get(root))) : "";
+  function kin(id) {
+    if (id === root) return null;
+    const theirs = upFrom(id);
+    let shared = null;
+    for (const [x, k] of theirs) if (above.has(x)) { const n = above.get(x); if (!shared || n + k < shared.n + shared.k) shared = { x, n, k }; }
+    if (!shared) return null;
+    const up = [];
+    for (let x = shared.x, n = shared.n; n >= 0; n--) { up[n] = sexOf(x); x = [...above.keys()].find((y) => above.get(y) === n - 1 && parentsOf(y).includes(x)); }
+    return words.relation(rootName, { n: shared.n, k: shared.k, sex: sexOf(id), up });
   }
-  function younger(n, id) {
-    if (n === 1) return say(id, "son", "daughter", "child");
-    const base = say(id, "grandson", "granddaughter", "grandchild");
-    return n === 2 ? base : n < 5 ? "great-".repeat(n - 2) + base : `${n - 2} × great-${base}`;
-  }
-  const sib = (id) => say(id, "brother", "sister", "brother or sister");
-  // What `id` is to `from`: "Erik's grandmother". Null when there is no short word for it.
-  function kin(from, id) {
-    if (from === id) return null;
-    const name = whose(first(people.get(from))), up = upFrom(from);
-    if (up.has(id)) return `${name} ${elder(up.get(id), id)}`;
-    const down = upFrom(id);
-    if (down.has(from)) return `${name} ${younger(down.get(from), id)}`;
-    if (spousesOf(from).includes(id)) return `Married to ${first(people.get(from))}`;
-    const s = siblingsOf(id).filter((x) => up.has(x)).sort((a, b) => up.get(a) - up.get(b))[0];
-    if (s === undefined) return null;
-    const n = up.get(s);
-    if (n === 0) return `${name} ${sib(id)}`;
-    const aunt = say(id, "uncle", "aunt", "uncle or aunt");
-    return n === 1 ? `${name} ${aunt}` : n === 2 ? `${name} great-${aunt}` : `${name} ${n - 1} × great-${aunt}`;
-  }
-  // The plain-words line under a name: what they are to the grandparent on their side, and to the root.
-  function relations(id) {
-    const g = sides.find((s) => s.n === sideOf(id));
-    const out = [g && kin(g.id, id), kin(root, id)].filter(Boolean);
-    if (out.length) return out;
-    const next = home.get(id), p = next && people.get(next);
-    if (!p) return [];
-    if (parentsOf(id).includes(next)) return [`${say(id, "Son", "Daughter", "Child")} of ${p.name}`];
-    if (spousesOf(id).includes(next)) return [`Married to ${p.name}`];
-    if (looseTie(id, next)) return [`${/perhaps/.test(looseTie(id, next)) ? "Perhaps related" : "Related"} to ${p.name}, but nobody knows how`];
-    return [`${say(id, "Father", "Mother", "Parent")} of ${p.name}`];
-  }
-  // Labels for the cards around someone.
   const role = {
-    parent: (id) => say(id, "Father", "Mother", "Parent"),
-    grandparent: (id) => say(id, "Grandfather", "Grandmother", "Grandparent"),
-    child: (id) => say(id, "Son", "Daughter", "Child"),
-    spouse: (id) => say(id, "Husband", "Wife", "Married"),
-    sibling: (id, of) => {
-      const a = parentsOf(id), b = parentsOf(of), half = a.length > 1 && b.length > 1 && a.filter((x) => b.includes(x)).length === 1;
-      return half ? say(id, "Half-brother", "Half-sister", "Half-sibling") : say(id, "Brother", "Sister", "Brother or sister");
-    },
+    parent: (id) => t(say(id, "Father", "Mother", "Parent")),
+    child: (id) => t(say(id, "Son", "Daughter", "Child")),
   };
+  // The line under a name. Someone who only married in is told by the one they lead to.
+  function relation(id) {
+    const own = kin(id), next = home.get(id);
+    if (own || !next) return own;
+    const name = kin(next) ?? people.get(next).name;
+    if (parentsOf(id).includes(next)) return t("{child} of {name}", { child: role.child(id), name });
+    if (spousesOf(id).includes(next)) return t("Married to {name}", { name });
+    if (looseTie(id, next)) return /perhaps/.test(looseTie(id, next)) ? t("Perhaps related to {name}, but nobody knows how", { name }) : t("Related to {name}, but nobody knows how", { name });
+    return t("{parent} of {name}", { parent: role.parent(id), name });
+  }
 
   const life = (p) => {
-    if (p.living) return "Living";
+    if (p.living) return t("Living");
     const y = (s) => String(s).match(/\d{4}/)?.[0] ?? s, b = p.born?.date, d = p.died?.date;
     // "about" and "before" are part of the date: they say how sure it is.
-    const b2 = b && (/about|before|after|c\./i.test(b) ? `${b.match(/about|before|after|c\./i)[0].toLowerCase()} ${y(b)}` : y(b));
-    if (b && d) return `${b2}–${y(d)}`;
-    if (b) return `Born ${b2}`;
-    if (d) return `Died ${y(d)}`;
-    return "Dates unknown";
+    const b2 = b && (/about|before|after|c\./i.test(b) ? `${b.match(/about|before|after|c\./i)[0].toLowerCase()} ${y(b)}` : y(b)), birth = b && date(b2), died = d && date(y(d));
+    if (b && d) return `${birth}–${died}`;
+    if (b) return t("Born {date}", { date: birth });
+    if (d) return t("Died {date}", { date: died });
+    return t("Dates unknown");
   };
-  const placeName = (id) => places.get(id)?.name ?? "";
+  const placeName = (id) => placeText(places.get(id)?.name) ?? "";
 
   // Everything dated: written-out stories, births, deaths and records.
   const events = [];
@@ -219,7 +198,7 @@ export function buildModel(data) {
   const photosOf = (place) => [...photos.values()].filter((f) => f.place === place);
   const picturesOf = (id) => [...photos.values()].filter((f) => f.people?.includes(id));
   // Only a picture of this one person, named after them, is used as their face.
-  const faceOf = (p) => picturesOf(p.id).find((f) => f.portrait || (f.portrait !== false && f.people.length === 1 && fold(f.title ?? "").includes(fold(p.name.split(" ").at(-1))) && fold(f.title ?? "").includes(fold(first(p)))));
+  const faceOf = (p) => picturesOf(p.id).find((f) => f.portrait || (f.portrait !== false && f.people.length === 1 && fold(f.title ?? "").includes(fold(p.written.split(" ").at(-1))) && fold(f.title ?? "").includes(fold(first(p)))));
   // Pictures of a place, those from the given years first, then the oldest; present-day ones last.
   const ranked = (place, range) => {
     const off = (f) => { const y = yearOf(f.year); return y == null ? 500 : range ? Math.max(0, range[0] - y, y - range[1]) : 0; };
@@ -228,7 +207,7 @@ export function buildModel(data) {
 
   return {
     data, root, people, places, docs, photos, questions: list("questions"), threads: list("threads"), events, sides, gen, tracks, folk, spans,
-    parentsOf, childrenOf, spousesOf, siblingsOf, wedding, partnersOf: (id) => partners.get(id), looseTie, looseOf, bornIn: born, upFrom, sideOf, pathHome, childTo, maybesOf, status, kin, relations, role, life, placeName,
+    parentsOf, childrenOf, spousesOf, siblingsOf, wedding, partnersOf: (id) => partners.get(id), looseTie, looseOf, bornIn: born, upFrom, sideOf, isMan: (id) => sexOf(id) > 0, pathHome, childTo, maybesOf, status, relation, rootName, role, life, placeName,
     eventsOf, whereIn, ofPeople, photosOf, picturesOf, faceOf, ranked, known,
     docsOf: (id) => [...docs.values()].filter((d) => d.people?.includes(id)),
     threadsOf: (id) => list("threads").filter((t) => t.about === id),

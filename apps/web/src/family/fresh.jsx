@@ -3,6 +3,7 @@
 // the mark stays until you go somewhere else, so nothing disappears from under your eyes.
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Icon, MaybeTag } from "./bits.jsx";
+import { t } from "./lang.mjs";
 import { digest, knownAfter, newsIn, pack, unpack, wholeOf } from "./fresh.mjs";
 import "./fresh.css";
 
@@ -29,7 +30,7 @@ export const Fresh = createContext(null);
 
 // The word "New" beside something, if it is. `glance` marks it without counting it as looked at; with
 // `unless`, not when that is new as well.
-export function New({ of, unless, glance, children = "New" }) {
+export function New({ of, unless, glance, children }) {
   const fresh = useContext(Fresh), ref = useRef(null), on = !!fresh?.news.has(of) && !fresh.news.has(unless);
   useEffect(() => {
     if (!on || glance) return;
@@ -38,7 +39,7 @@ export function New({ of, unless, glance, children = "New" }) {
     io.observe(ref.current);
     return () => { clearTimeout(timer); io.disconnect(); };
   }, [on, of, glance, fresh]);
-  return on ? <mark className={glance ? "new" : "new here"} ref={ref}>{children}</mark> : null;
+  return on ? <mark className={glance ? "new" : "new here"} ref={ref}>{children ?? (of.startsWith("person:") ? t("New|person") : t("New"))}</mark> : null;
 }
 // Whether a list that is cut short has something new further down, and has to be shown whole.
 export const useNewAmong = (list) => { const news = useContext(Fresh)?.news; return !!news && list.some((x) => news.has(`photo:${x.id}`)); };
@@ -62,7 +63,7 @@ function Lines({ title, list, go, most = 6 }) {
   return <>
     <h3>{title}</h3>
     <ul>{(all ? list : list.slice(0, most)).map((x) => <li key={x.key}><button onClick={() => open(x)}><span><b>{x.title}</b>{x.maybe && <> <MaybeTag /></>}<small>{x.sub}</small></span><Icon name="right" size={20} /></button></li>)}</ul>
-    {!all && list.length > most && <button className="btn" onClick={() => setAll(true)}>Show all {list.length}</button>}
+    {!all && list.length > most && <button className="btn" onClick={() => setAll(true)}>{t("Show all {n}", { n: list.length })}</button>}
   </>;
 }
 export function NewList({ go }) {
@@ -70,11 +71,11 @@ export function NewList({ go }) {
   if (!fresh?.total) return null;
   return (
     <section className="news-list" aria-labelledby="news-title">
-      <h2 id="news-title">New since you were last here</h2>
-      <p>{fresh.total}. Press one to go to it.</p>
-      <Lines title="In the family" list={fresh.family} go={go} />
-      <Lines title="To read and look at" list={fresh.items} go={go} />
-      <button className="btn all" onClick={() => { fresh.all(); document.querySelector(".story").scrollTo(0, 0); }}>Mark all as seen</button>
+      <h2 id="news-title">{t("New since you were last here")}</h2>
+      <p>{t("{total}. Press one to go to it.", { total: fresh.total })}</p>
+      <Lines title={t("In the family")} list={fresh.family} go={go} />
+      <Lines title={t("To read and look at")} list={fresh.items} go={go} />
+      <button className="btn all" onClick={() => { fresh.all(); document.querySelector(".story").scrollTo(0, 0); }}>{t("Mark all as seen")}</button>
     </section>
   );
 }

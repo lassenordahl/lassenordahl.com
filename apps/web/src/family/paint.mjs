@@ -28,7 +28,7 @@ function fit(ctx, words, room) {
   return cut.get(key);
 }
 
-// `at` is the layout, `cam` { k, x, y }, `folk` id -> { name, first, life, side, maybe, tag }, `look` id -> how someone
+// `at` is the layout, `cam` { k, x, y }, `folk` id -> { first, year, side, maybe, step }, `look` id -> how someone
 // is shown, `lit` whether anything is chosen, `ways` a child's id -> 1 (their family) or 2 (the way home), `fresh`
 // who and which lines are new since the last visit (fresh.jsx), or null.
 export function paint(ctx, { at, cam, W, H, dpr, scale, c, folk, look, lit, ways, fresh }) {
@@ -144,11 +144,11 @@ export function paint(ctx, { at, cam, W, H, dpr, scale, c, folk, look, lit, ways
   // ---- Words from further off, in the size of the screen.
   ctx.textAlign = "left";
   if (!near && !small) for (const [, , p, how, x0, t, x1, e, pale] of names) {
-    const x = x0 + band + 6, room = x1 - x - 6, size = Math.min(13, 9.6 + k * 5) * Math.min(1.2, scale), y = (t + e) / 2 + size * .35, end = how && how !== "chosen" && p.tag ? p.tag : k > .54 && p.year;
+    const x = x0 + band + 6, room = x1 - x - 6, size = Math.min(13, 9.6 + k * 5) * Math.min(1.2, scale), y = (t + e) / 2 + size * .35, end = k > .54 && p.year;
     ctx.font = `${pale ? 550 : 650} ${size}px ${c.text}`; ctx.fillStyle = how === "chosen" ? "#fff" : pale ? c["ink-2"] : c.ink;
     const words = fit(ctx, p.first, room), wide = ctx.measureText(words).width;
     ctx.fillText(words, x, y);
-    ctx.font = `${end === p.tag ? 600 : 450} ${size - 1}px ${c.text}`; ctx.fillStyle = how === "chosen" ? "#fff" : end === p.tag ? c.green : c["ink-2"];
+    ctx.font = `450 ${size - 1}px ${c.text}`; ctx.fillStyle = how === "chosen" ? "#fff" : c["ink-2"];
     if (end && wide + 7 + ctx.measureText(end).width <= room) { ctx.textAlign = "right"; ctx.fillText(end, x1 - 6, y); ctx.textAlign = "left"; }
   }
   // Too small for names. The sides of the family are named on their own ground, like countries on a map.

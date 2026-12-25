@@ -7,6 +7,7 @@
 //     onPick  makes the marks buttons (for the keyboard; touch goes through nearest(), as marks are small)
 //   <MarkCard m mention onPerson />            what is written there, by whom, and the way to that person
 import { Icon, MaybeTag } from "../bits.jsx";
+import { t, tr } from "../lang.mjs";
 import { first } from "../model.mjs";
 import "./marks.css";
 
@@ -22,21 +23,21 @@ export function Marks({ m, list, person, lit = null, scale = 1, onPick }) {
     return x.boxes.map((b, n) => {
       const style = place(b, scale);
       return onPick && n === 0
-        ? <button key={`${i}.${n}`} type="button" className={look} style={style} aria-pressed={on} aria-label={`${m.people.get(x.person).name}, written here`} onClick={() => onPick(i)} />
+        ? <button key={`${i}.${n}`} type="button" className={look} style={style} aria-pressed={on} aria-label={t("{name}, written here", { name: m.people.get(x.person).name })} onClick={() => onPick(i)} />
         : <i key={`${i}.${n}`} className={look} style={style} />;
     });
   });
 }
 
 export function MarkCard({ m, mention, count, onPerson }) {
-  const p = m.people.get(mention.person), role = mention.role === "head" ? "head of the household" : mention.role !== "other" && mention.role;
+  const p = m.people.get(mention.person), role = mention.role === "head" ? t("head of the household") : mention.role !== "other" && tr(mention.role);
   return (
     <button type="button" className={`mark-card side-${m.sideOf(p.id)}`} onClick={() => onPerson(p.id)}>
       <span>
         <b>{p.name}</b>{!mention.sure && <MaybeTag />}
-        <small>{[mention.text && `Written “${mention.text}”`, role && `here as ${role}`, count].filter(Boolean).join(", ")}</small>
+        <small>{[mention.text && t("Written “{text}”", { text: mention.text }), role && t("here as {role}", { role }), count].filter(Boolean).join(", ")}</small>
       </span>
-      <em>Go to {first(p)}<Icon name="next" size={20} /></em>
+      <em>{t("Go to {name}", { name: first(p) })}<Icon name="next" size={20} /></em>
     </button>
   );
 }

@@ -9,12 +9,14 @@
 // A tie is the strip { x, y, w, h, a, b, text }. A family is a bracket { from, kids, port, x, lines }: `from` are the
 // parents we know, `lines` the corners of the way from each child to them.
 
+import { kinWords, t, tr } from "./lang.mjs";
+
 const LINE = 17, STRIP = 17, KIN = 9, HALF = 18, APART = 30, EDGE = 14;
 export const LANE = 9; // between two uprights side by side
 const guess = (word) => word.length * 7.3; // how wide a word is, unless the page can measure it
 
 // What a box says besides the name and the years.
-export const remarkOf = (m, id) => [m.sides.find((s) => s.id === id)?.name, m.maybesOf(id).length > 0 && "Maybe"].filter(Boolean).join(", ");
+export const remarkOf = (m, id) => [m.sides.find((s) => s.id === id)?.name, m.maybesOf(id).length > 0 && t("Maybe")].filter(Boolean).join(", ");
 
 export function layout(m, { fs = 1, measure = guess } = {}) {
   const w = 160 * fs, strip = STRIP * fs;
@@ -40,7 +42,7 @@ export function layout(m, { fs = 1, measure = guess } = {}) {
     b.ties.forEach((t, i) => ties.push({ ...t, x: b.x, y: b.y + b.at[i] + b.hs[i], w, h: strip }));
   }
   const root = m.people.get(m.root).name.split(" ")[0];
-  const name = (c) => (c === 1 ? "Parents" : c === 2 ? "Grandparents" : c === 3 ? "Great-grandparents" : c > 3 ? `${c - 2} × great-grandp.` : c === 0 ? root : c === -1 ? "Children" : "");
+  const name = (c) => (c > 0 ? kinWords().generation(c) : c === 0 ? root : c === -1 ? t("Children") : "");
   return {
     nodes, ties, families, blocks: blocks.map(({ ids, x, y, h }) => ({ ids, x, y, w, h })),
     cols: Array.from({ length: right - left + 1 }, (_, i) => ({ x: xs.get(i + left), name: name(i + left) })),
@@ -56,7 +58,7 @@ function marry(m, tall, strip) {
     const all = [start];
     for (const id of all) for (const x of partners(id)) if (!all.includes(x)) all.push(x);
     // Begin at an end of the chain. The father comes first where there is a choice.
-    const ends = all.filter((id) => partners(id).length < 2), man = (id) => m.role.parent(id) === "Father";
+    const ends = all.filter((id) => partners(id).length < 2), man = m.isMan;
     const ids = [], ties = [], visit = (id, from) => {
       if (ids.includes(id)) return;
       const prev = ids.at(-1);
@@ -80,9 +82,9 @@ function set(b, m, strip) {
   b.strip = strip;
   b.at = b.hs.map((h, i) => { const at = y; y += h + (i < b.hs.length - 1 ? strip : 0); return at; });
   b.h = y;
-  for (const t of b.ties) {
-    const year = m.wedding(t.a, t.b), wed = m.spousesOf(t.a).includes(t.b), name = m.people.get(t.a).name.split(" ")[0];
-    t.text = m.looseTie(t.a, t.b) ? (t.next ? m.looseTie(t.a, t.b) : `${name}: ${m.looseTie(t.a, t.b)}`) : !wed ? (t.next ? "and" : `and ${name}`) : [t.next ? "married" : `${name} also married`, year].filter(Boolean).join(" ");
+  for (const e of b.ties) {
+    const year = m.wedding(e.a, e.b), wed = m.spousesOf(e.a).includes(e.b), name = m.people.get(e.a).name.split(" ")[0], loose = tr(m.looseTie(e.a, e.b));
+    e.text = loose ? (e.next ? loose : `${name}: ${loose}`) : !wed ? (e.next ? t("and") : t("and {name}", { name })) : [e.next ? t("married") : t("{name} also married", { name }), year].filter(Boolean).join(" ");
   }
 }
 // Upside down, when that uncrosses its lines.
@@ -96,13 +98,20 @@ const portOf = (b, parents) => {
   return i < 0 ? midOf(b, parents[0]) : b.at[i] + b.hs[i] + b.strip / 2;
 };
 
-// A column for each block. Parents always stand at least one column to the right of their children.
+// A column for each block. Parents always stand at least one column to the right of their children. The direct line stays
+// in the column of its generation, so that the head of the column is true of them: when a relative by marriage would push
+// them on, that relative and their children go to the left instead. `most` is how far right a block may stand.
 function generations(m, blocks, blockOf) {
   const near = (b) => b.ids.flatMap((id) => [...m.parentsOf(id).map((x) => [blockOf.get(x), 1]), ...m.childrenOf(id).map((x) => [blockOf.get(x), -1])]);
-  for (const id of m.gen.keys()) blockOf.get(id).col ??= m.gen.get(id);
+  for (const id of m.gen.keys()) { const b = blockOf.get(id); b.col ??= m.gen.get(id); b.most = b.col; b.fixed = true; }
   const spread = (queue) => { for (const b of queue) for (const [o, d] of near(b)) if (o.col === undefined) { o.col = b.col + d; queue.push(o); } };
   spread(blocks.filter((b) => b.col !== undefined));
   for (const b of blocks) if (b.col === undefined) { b.col = 0; b.loose = true; spread([b]); }
+  for (let turn = 0, again = true; again && turn < 40; turn++) {
+    again = false;
+    for (const b of blocks) for (const [o, d] of near(b)) if (d > 0 && o !== b && !b.fixed && (o.most ?? Infinity) - 1 < (b.most ?? Infinity)) { b.most = o.most - 1; again = true; }
+  }
+  for (const b of blocks) b.col = Math.min(b.col, b.most ?? Infinity);
   for (let turn = 0, again = true; again && turn < 40; turn++) {
     again = false;
     for (const b of blocks) for (const [o, d] of near(b)) if (d > 0 && o !== b && o.col <= b.col) { o.col = b.col + 1; again = true; }
@@ -264,4 +273,20 @@ function route(edges, left, right, w, pad, fs) {
     return { from: f.from, port: f.port, x: f.x, x1, top: f.top, end: f.end, kids: f.kids.map((k) => ({ id: k.id, y: k.y, x: k.kid ? xs.get(f.gap) + w : xs.get(f.gap) })) };
   });
   return { families, xs };
+}
+
+// People who stand too far apart to be seen together, in parts that fit in a view of w by h: the largest part first.
+export function partsOf(nodes, w, h) {
+  const out = [];
+  for (let rest = nodes; rest.length;) {
+    let best = [];
+    for (const x of new Set(rest.map((n) => n.x))) for (const { y } of rest) {
+      const l = rest.filter((n) => n.x >= x && n.x + n.w <= x + w && n.y >= y && n.y + n.h <= y + h);
+      if (l.length > best.length) best = l;
+    }
+    if (!best.length) best = [rest[0]];
+    out.push(best);
+    rest = rest.filter((n) => !best.includes(n));
+  }
+  return out;
 }

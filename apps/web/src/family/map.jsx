@@ -2,18 +2,21 @@
 // with the family's places, old pictures and one person's journey on top.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { calm, Icon, Pic, useSize } from "./bits.jsx";
+import { date, lang, shorter, t } from "./lang.mjs";
 import { first, yearOf } from "./model.mjs";
 import { shade, token } from "./tokens.mjs";
 
 const STYLE = "https://tiles.openfreemap.org/styles/positron";
+
+// One name for each place: seas and countries in the language of the page, towns in their own.
+const named = (id) => ["coalesce", ...(/water|country/.test(id) ? [...(lang() === "no" ? ["name:nb", "name:no"] : []), "name_en", "name:en"] : []).map((k) => ["get", k]), ["get", "name:latin"], ["get", "name"]];
 
 // Positron with the colours of this page, and without the things that have nothing to do with a family.
 function repaint(style) {
   const PAPER = Object.fromEntries(["land", "park", "wood", "water", "town", "road", "edge", "border", "ink", "sea"].map((k) => [k, token(`map-${k}`)]));
   style.layers = style.layers.filter((l) => !/shield|airport|aeroway|railway|highway-name|building|state/.test(l.id));
   for (const l of style.layers) {
-    // One name for each place: seas and countries in English, towns in their own language.
-    if (l.layout?.["text-field"]) l.layout["text-field"] = ["coalesce", ...(/water|country/.test(l.id) ? [["get", "name_en"], ["get", "name:en"]] : []), ["get", "name:latin"], ["get", "name"]];
+    if (l.layout?.["text-field"]) l.layout["text-field"] = named(l.id);
     const p = (l.paint ??= {}), set = (o) => Object.assign(p, o);
     if (l.id === "background") set({ "background-color": PAPER.land });
     else if (l.id === "water") set({ "fill-color": PAPER.water });
@@ -35,7 +38,7 @@ function arc([x1, y1], [x2, y2], n = 40) {
   return Array.from({ length: n + 1 }, (_, i) => { const t = i / n, u = 1 - t; return [u * u * x1 + 2 * u * t * cx + t * t * x2, u * u * y1 + 2 * u * t * cy + t * t * y2]; });
 }
 
-export function FamilyMap({ m, person, place, onPlace }) {
+export function FamilyMap({ m, person, place, again, onPlace }) {
   const box = useRef(null), map = useRef(null), els = useRef(new Map()), last = useRef(null);
   const [ready, setReady] = useState(false), [problem, setProblem] = useState(null), [laid, setLaid] = useState({}), [W, H] = useSize(box);
 
@@ -53,8 +56,8 @@ export function FamilyMap({ m, person, place, onPlace }) {
       const sides = new Map();
       for (const id of person ? [person] : folk) sides.set(m.sideOf(id), (sides.get(m.sideOf(id)) ?? 0) + 1);
       const side = [...sides].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 0;
-      let note = `${folk.length} ${folk.length === 1 ? "person" : "people"}`;
-      if (person) note = mine.map((s) => (s.year === s.to ? s.year : `${s.year}–${s.to}`)).slice(0, 2).join(", ") + (mine.length > 2 ? " …" : "") || "Year unknown";
+      let note = folk.length === 1 ? t("{n} person", { n: 1 }) : t("{n} people", { n: folk.length });
+      if (person) note = mine.map((s) => (s.year === s.to ? s.year : `${s.year}–${s.to}`)).slice(0, 2).join(", ") + (mine.length > 2 ? " …" : "") || t("Year unknown");
       out.push({ id: p.id, p, on: on || p.id === place, side, note, numbers: mine.map((s) => s.n), maybe: mine.length > 0 && mine.every((s) => s.maybe), photo: near[0], more: near.length - 1,
         weight: (p.id === place ? 1e6 : 0) + (on ? 1e4 : 0) + (mine.length ? 1e3 - mine[0].n : 0) + (near[0] && !near[0].modern ? 40 : 0) + folk.length });
     }
@@ -85,6 +88,8 @@ export function FamilyMap({ m, person, place, onPlace }) {
     })().catch(() => setProblem("This browser can't show the map."));
     return () => { gone = true; map.current = null; made?.remove(); };
   }, []);
+
+  useEffect(() => { if (ready) for (const l of map.current.getStyle().layers) if (l.layout?.["text-field"]) map.current.setLayoutProperty(l.id, "text-field", named(l.id)); }, [ready, m]);
 
   // Pins follow the map as it moves. Their pictures are laid out again when it stops.
   const lay = useRef(); lay.current = () => {
@@ -134,7 +139,7 @@ export function FamilyMap({ m, person, place, onPlace }) {
   // The start: Europe. Places far off are there when you zoom out.
   const europe = useMemo(() => [...m.places.values()].filter((p) => p.lon > -30).map((p) => p.id), [m]);
   const wanted = place ? [place] : person ? pins.filter((p) => p.on).map((p) => p.id) : europe;
-  const key = `${place}|${person}`, first1 = useRef(true);
+  const key = `${place}|${person}|${again}`, first1 = useRef(true);
   useEffect(() => { if (ready) { fit(wanted.length ? wanted : europe, first1.current); first1.current = false; } }, [ready, key]);
   // Give the pane a new size and it shows the same places again.
   useEffect(() => { if (ready && last.current) { const t = setTimeout(() => { map.current?.resize(); fit(last.current, true); }, 160); return () => clearTimeout(t); } }, [ready, W, H]);
@@ -155,31 +160,31 @@ export function FamilyMap({ m, person, place, onPlace }) {
   const p = person && m.people.get(person);
   const none = p && !pins.some((x) => x.on);
   return (
-    <section className="map" aria-label="Map">
+    <section className="map" aria-label={t("Map")}>
       <div className="map-box" ref={box} />
       <div className="pins" hidden={!ready}>
         {pins.map((x) => {
-          const l = x.on && laid[x.id], name = x.p.name.split(",")[0];
+          const l = x.on && laid[x.id], whole = m.placeName(x.id), name = whole.split(",")[0];
           return (
             <div key={x.id} ref={(el) => { if (el) els.current.set(x.id, el); else els.current.delete(x.id); }} className={`pin side-${x.side} ${x.on ? "" : "off"} ${x.maybe ? "is-maybe" : ""} ${x.id === place ? "chosen" : ""} ${l ? "has-label" : ""}`}>
               {l && <svg className="string" aria-hidden="true"><path d={`M0 0L${l.ox} ${l.oy}`} /></svg>}
-              <button className="spot" tabIndex={x.on ? 0 : -1} aria-label={`${x.p.name}${x.on ? `, ${x.note}` : ""}`} title={x.p.name} onClick={() => onPlace(x.id)}>{x.numbers[0] ?? ""}</button>
+              <button className="spot" tabIndex={x.on ? 0 : -1} aria-label={`${whole}${x.on ? `, ${x.note}` : ""}`} title={whole} onClick={() => onPlace(x.id)}>{x.numbers[0] ?? ""}</button>
               {l && (
                 <button className={`tile-pin ${l.kind}`} tabIndex={-1} aria-hidden="true" style={{ width: l.w, height: l.h, left: l.ox - l.w / 2, top: l.oy - l.h / 2 }} onClick={() => onPlace(x.id)}>
-                  {l.kind === "card" && <span className="shot"><Pic file={x.photo.file} alt="" /><i className={x.photo.modern ? "modern" : ""}>{x.photo.modern ? "Today" : yearOf(x.photo.year) ? x.photo.year.replace(/about /i, "c. ") : "Old picture"}</i></span>}
-                  <b>{name}</b><small>{x.maybe && "Maybe. "}{x.note}</small>
+                  {l.kind === "card" && <span className="shot"><Pic file={x.photo.file} alt="" /><i className={x.photo.modern ? "modern" : ""}>{x.photo.modern ? t("Today") : yearOf(x.photo.year) ? shorter(date(x.photo.year)) : t("Old picture")}</i></span>}
+                  <b>{name}</b><small>{x.maybe && `${t("Maybe")}. `}{x.note}</small>
                 </button>
               )}
             </div>
           );
         })}
       </div>
-      {!ready && !problem && <p className="map-note">Opening the map…</p>}
-      {problem && <p className="map-note">{problem}</p>}
-      {none && <p className="map-note">No places are known for {first(p)} yet.</p>}
+      {!ready && !problem && <p className="map-note">{t("Opening the map…")}</p>}
+      {problem && <p className="map-note">{t(problem)}</p>}
+      {none && <p className="map-note">{t("No places are known for {name} yet.", { name: first(p) })}</p>}
       <div className="zoom">
-        <button className="btn sq" aria-label="Zoom in" onClick={() => map.current?.zoomIn()}><Icon name="plus" size={18} /></button>
-        <button className="btn sq" aria-label="Zoom out" onClick={() => map.current?.zoomOut()}><Icon name="minus" size={18} /></button>
+        <button className="btn sq" aria-label={t("Zoom in")} onClick={() => map.current?.zoomIn()}><Icon name="plus" size={18} /></button>
+        <button className="btn sq" aria-label={t("Zoom out")} onClick={() => map.current?.zoomOut()}><Icon name="minus" size={18} /></button>
       </div>
     </section>
   );

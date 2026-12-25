@@ -2,13 +2,15 @@
 // encrypted, in locked/. This goes between the two.
 //   FAMILY_PASSWORD=... node scripts/family-lock.mjs unlock   locked/ -> data/
 //   FAMILY_PASSWORD=... node scripts/family-lock.mjs lock     data/ -> locked/
+// family.json, the Norwegian texts nb.json (if there are any) and every picture family.json names.
 // Must match the key and file naming in src/family/vault.mjs.
 import { webcrypto as crypto } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const tool = join(dirname(fileURLToPath(import.meta.url)), "../static/tools/family");
+// FAMILY_DIR is for the tests, which must not touch the real files.
+const tool = process.env.FAMILY_DIR ?? join(dirname(fileURLToPath(import.meta.url)), "../static/tools/family");
 const data = join(tool, "data"), locked = join(tool, "locked");
 const mode = process.argv[2], password = process.env.FAMILY_PASSWORD?.trim().toLowerCase();
 if (!["lock", "unlock"].includes(mode) || !password) {
@@ -51,6 +53,8 @@ if (mode === "unlock") {
   const json = await open(join(locked, "family.enc"));
   mkdirSync(data, { recursive: true });
   writeFileSync(join(data, "family.json"), json);
+  const words = existsSync(join(locked, "nb.enc"));
+  if (words) writeFileSync(join(data, "nb.json"), await open(join(locked, "nb.enc")));
   let n = 0;
   for (const file of pictures(JSON.parse(json))) {
     const from = join(locked, sealedName(file));
@@ -59,8 +63,8 @@ if (mode === "unlock") {
     writeFileSync(join(data, file), await open(from));
     n++;
   }
-  console.log(`unlocked family.json and ${n} pictures`);
-  const used = new Set([...pictures(JSON.parse(json))].map(sealedName).concat("family.enc"));
+  console.log(`unlocked family.json, ${words ? "nb.json" : "no nb.json"} and ${n} pictures`);
+  const used = new Set([...pictures(JSON.parse(json))].map(sealedName).concat("family.enc", "nb.enc"));
   const extra = readdirSync(locked).filter((f) => !used.has(f));
   if (extra.length) console.warn(`${extra.length} locked files are not named in family.json: ${extra.join(" ")}`);
 } else {
@@ -75,10 +79,14 @@ if (mode === "unlock") {
     console.error("two pictures share a file name; locked/ is flat, so names must be unique");
     process.exit(1);
   }
+  const nb = join(data, "nb.json"), words = existsSync(nb) && readFileSync(nb);
+  if (words) JSON.parse(words); // half a file must not go out
   mkdirSync(locked, { recursive: true });
   let n = Number(await seal(json, join(locked, "family.enc")));
+  if (words) n += Number(await seal(words, join(locked, "nb.enc")));
+  else console.warn(existsSync(join(locked, "nb.enc")) ? "no data/nb.json: the locked Norwegian texts are left as they were" : "no data/nb.json: the page will have no Norwegian texts");
   for (const file of files) n += Number(await seal(readFileSync(join(data, file)), join(locked, sealedName(file))));
-  const used = new Set(files.map(sealedName).concat("family.enc"));
+  const used = new Set(files.map(sealedName).concat("family.enc", "nb.enc"));
   const stale = readdirSync(locked).filter((f) => !used.has(f));
   for (const f of stale) rmSync(join(locked, f));
   console.log(`sealed ${n} changed files, removed ${stale.length}`);

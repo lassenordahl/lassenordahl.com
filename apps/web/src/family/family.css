@@ -2,6 +2,7 @@ html, body, #app { height: 100%; }
 body { overflow: hidden; overscroll-behavior: none; }
 .opening, .lock { max-width: 300px; margin: 18vh auto 0; padding: 0 20px; }
 .lock { display: grid; gap: 8px; }
+.lock .language { justify-self: start; }
 .lock h1 { margin-bottom: 6px; font-size: 1.7rem; }
 .lock input { min-height: 44px; padding: 0 12px; border: var(--line); border-radius: var(--r); background: #fff; }
 
@@ -53,7 +54,6 @@ body { overflow: hidden; overscroll-behavior: none; }
 .who b { font-size: .875rem; line-height: 1.0625rem; overflow-wrap: break-word; }
 .who small { display: flex; justify-content: space-between; gap: 6px; font-size: .8rem; line-height: 1rem; color: var(--ink-2); white-space: nowrap; }
 .who small span { overflow: hidden; text-overflow: ellipsis; }
-.who em { flex: none; font-style: normal; font-weight: 650; color: var(--green); }
 .who .remark { font-weight: 600; }
 .who.chosen, .who.chosen small { color: #fff; }
 .who.pale b { font-weight: 500; color: var(--ink-2); }
@@ -103,7 +103,6 @@ article > p + p { margin-top: 6px; }
 .hero > div { display: flex; flex-direction: column; }
 .hero h2 { order: -2; } .hero .life { order: -1; }
 .hero .kin::first-letter { text-transform: uppercase; }
-.hero .kin.more { color: var(--ink-2); margin: 0; }
 .life { margin-top: 3px; }
 .life .sure { margin-left: 4px; }
 .face { flex: none; width: 34%; max-width: 170px; overflow: hidden; border-radius: var(--r); cursor: zoom-in; }
@@ -208,11 +207,12 @@ article > p + p { margin-top: 6px; }
 /* ---- A phone: one thing at a time, chosen at the bottom */
 .phone.app { grid-template-rows: auto minmax(0, 1fr) auto; }
 .phone .divider, .phone .top h1 { display: none; }
+.phone .tabs { grid-row: 3; }
 .phone .top { padding: 6px 8px; } .phone .find { margin: 0; max-width: none; }
 .phone .results { position: fixed; left: 8px; right: 8px; top: 58px; width: auto; max-height: 60dvh; }
 .phone .desk { grid-template: minmax(0, 1fr) auto / minmax(0, 1fr); }
-.phone .tree, .phone .map { grid-area: 1 / 1; visibility: hidden; }
-.phone.tab-tree .tree, .phone.tab-map .map { visibility: visible; }
+.phone .desk .tree, .phone .desk .map { grid-area: 1 / 1; visibility: hidden; }
+.phone.tab-tree .desk .tree, .phone.tab-map .desk .map { visibility: visible; }
 .phone.tab-tree .map *, .phone.tab-map .tree *, .phone.tab-story .map *, .phone.tab-story .tree * { visibility: hidden !important; }
 .phone .story { display: none; grid-area: 1 / 1 / 3 / 2; border: 0; }
 .phone.tab-story .story { display: block; }
@@ -221,7 +221,7 @@ article > p + p { margin-top: 6px; }
 .peek b, .peek small { display: block; }
 .peek small::first-letter { text-transform: uppercase; }
 .peek em { display: flex; align-items: center; gap: 4px; font-style: normal; font-weight: 650; color: var(--green); }
-.tabs { display: grid; grid-template-columns: repeat(3, 1fr); padding: 0 0 env(safe-area-inset-bottom); border-top: 1px solid var(--rule-2); background: var(--card); }
+.tabs { display: grid; grid-template-columns: repeat(4, 1fr); padding: 0 0 env(safe-area-inset-bottom); border-top: 1px solid var(--rule-2); background: var(--card); }
 .tabs button { display: grid; justify-items: center; gap: 1px; padding: 6px 0; font-size: .88rem; line-height: 1.2; }
 .tabs [aria-current] { background: var(--green); color: #fff; }
 @media (max-width: 700px), (max-width: 1000px) and (orientation: portrait) {

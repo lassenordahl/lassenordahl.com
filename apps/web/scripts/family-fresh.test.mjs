@@ -65,10 +65,10 @@ const grow = (d) => {
 
 test("the list is in plain words, the direct line first", () => {
   const { n, m } = news(grow), l = digest(m, n);
-  assert.equal(l.family[0].title, "4 ancestors of Pa Test");
+  assert.equal(l.family[0].title, "4 of Me's ancestors, through Pa Test");
   assert.equal(l.family[0].sub, "Gus Test, Gerd Test and 2 more, back to 1790");
   assert.equal(l.family[0].person, "g1");
-  assert.deepEqual(l.family.slice(1).map((x) => [x.title, x.sub]), [["Ma Other and Pa Test", "Now shown as married"], ["Kid Test", "Child of Bo Test"]]);
+  assert.deepEqual(l.family.slice(1).map((x) => [x.title, x.sub]), [["Ma Other and Pa Test", "Now shown as married"], ["Kid Test", "Me's first cousin"]]);
   // The census is about someone new, and comes with him.
   assert.deepEqual(l.items.map((x) => [x.title, x.sub, x.person ?? x.place]), [["Baptism", "Record, Pa Test", "pa"], ["North", "2 pictures", "north"]]);
   assert.equal(l.total, "5 people, 1 family link, 2 records and 2 pictures");
