@@ -95,24 +95,35 @@ img[data-file] { opacity: 0; transition: opacity var(--ld-hover-t); }
 img[data-file].in { opacity: 1; }
 
 /* Lives */
-.lives { position: relative; cursor: grab; }
+.lives { position: relative; padding-bottom: 32px; line-height: 16px; cursor: grab; }
 .lives.drag { cursor: grabbing; user-select: none; }
-.decade { position: absolute; top: 0; bottom: 0; border-left: 1px solid #1c1c1c; pointer-events: none; }
-.decade span { position: sticky; top: 0; display: block; padding: 12px 6px; color: var(--ld-ink-3); }
-.era { position: absolute; top: 0; bottom: 0; background: #0f0f0f; pointer-events: none; }
-.era span { position: sticky; top: 36px; display: block; padding: 0 6px; color: var(--ld-ink-4); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.life { line-height: 16px; position: absolute; height: 50px; display: flex; align-items: start; box-sizing: border-box; padding: 2px 8px; border: 1px solid var(--ld-ink-3); background: var(--ld-bg); text-align: left; cursor: pointer; }
-.life.maybe { border-style: dashed; }
-.life.open { border-right: 0; }
-.life b { font-weight: 400; white-space: nowrap; text-shadow: 0 0 4px #000, 0 0 4px #000; }
-.life i { font-style: normal; font-weight: 700; white-space: pre; }
-.life:hover, .life.on { background: var(--ld-ink); color: var(--ld-bg); border-color: var(--ld-ink); }
-.life:hover b, .life.on b { text-shadow: none; background: var(--ld-ink); }
-.bead { position: absolute; width: 24px; height: 24px; padding: 0; border: 1px solid var(--ld-ink); background: #000; cursor: zoom-in; transition: transform var(--ld-hover-t); }
-.bead img { display: block; width: 100%; height: 100%; object-fit: cover; }
-.bead:hover, .bead:focus-visible { transform: scale(4); z-index: 3; }
-.now { position: absolute; top: 0; bottom: 0; display: none; border-left: 1px solid var(--ld-ink); pointer-events: none; z-index: 2; }
-.now span { position: absolute; padding: 2px 6px; background: var(--ld-ink); color: var(--ld-bg); }
+.lives .back, .lives .now { position: absolute; top: 0; bottom: 0; pointer-events: none; }
+.back { left: 0; }
+.decade { position: absolute; top: 0; bottom: 0; border-left: 1px solid #181818; }
+.war { position: absolute; top: 0; bottom: 0; background: #141414; }
+.lives .now { border-left: 1px solid var(--ld-ink-3); }
+.axis { position: sticky; top: 0; z-index: 3; height: 40px; background: var(--ld-bg); border-bottom: 1px solid var(--ld-hover); color: var(--ld-ink-3); }
+.axis span, .axis b { position: absolute; top: 12px; transform: translateX(-50%); }
+.axis .corner { position: sticky; left: 0; z-index: 1; height: 100%; background: var(--ld-bg); }
+.axis b { padding: 0 6px; background: var(--ld-ink); color: var(--ld-bg); }
+.lives h2 { position: relative; margin: 0; font-size: var(--ld-ui); line-height: 16px; color: var(--ld-ink-3); }
+.lives h2 span { position: sticky; left: 0; z-index: 2; display: block; box-sizing: border-box; padding: 24px 12px 4px 24px; background: var(--ld-bg); }
+.life { position: relative; }
+.life .name { position: sticky; left: 0; z-index: 2; height: 100%; padding: 0 12px 0 24px; border: 0; background: var(--ld-bg); text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.life .span { position: absolute; top: 5px; height: 16px; padding: 0; border: 0; background: #555; cursor: pointer; }
+.life.maybe .span { background: repeating-linear-gradient(135deg, #4a4a4a 0 3px, #262626 3px 6px); }
+.life .span.open { -webkit-mask: linear-gradient(90deg, #000 calc(100% - 24px), transparent); mask: linear-gradient(90deg, #000 calc(100% - 24px), transparent); }
+.life .span i { position: absolute; top: 0; z-index: 1; font-style: normal; font-weight: 700; text-shadow: 0 0 3px #000, 0 0 3px #000; }
+.life:hover .name, .life.on .name { text-decoration: underline; }
+.life.on .name { font-weight: 700; }
+.life:hover .span, .life.on .span { background: #888; }
+.bead { position: absolute; z-index: 1; top: 9px; width: 8px; height: 8px; margin-left: -4px; padding: 0; border: 0; background: var(--ld-ink); cursor: zoom-in; }
+.bead::before { content: ""; position: absolute; inset: -8px -4px; }
+.bead:hover, .bead:focus-visible { outline: 1px solid var(--ld-ink); outline-offset: 2px; }
+.peek { position: fixed; z-index: 5; width: 240px; box-sizing: border-box; padding: 8px; background: var(--ld-bg); border: 1px solid var(--ld-ink); pointer-events: none; }
+.peek img { display: block; width: 100%; height: 150px; object-fit: cover; margin-bottom: 6px; }
+.peek b { display: block; font-weight: 400; }
+.peek span { color: var(--ld-ink-3); }
 .bar { position: sticky; left: 0; bottom: 0; z-index: 4; box-sizing: border-box; width: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px var(--ld-gutter); background: var(--ld-bg); border-top: 1px solid var(--ld-rule); }
 .bar .gap { margin-left: 16px; }
 .bar .dim { margin-left: 16px; }

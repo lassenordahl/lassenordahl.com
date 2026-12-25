@@ -484,59 +484,102 @@ const names = (ids) => (ids ?? []).map((id) => people.get(id)?.name).filter(Bool
 const page = (...kids) => main.replaceChildren(h("div", { class: "page" }, kids));
 
 
-// ---- Lives: one bar per person on a shared scale of years, with their records on it.
-const HISTORY = [[1814, 1905, "Norway in union with Sweden"], [1914, 1918, "First World War"], [1939, 1945, "Second World War"], [1945, 1989, "Communist Poland"]];
-let perYear = 7, livesSide = "all";
-function sideOf(id) {
-  const [dad, mum] = people.get(data.root).parents;
-  const from = (root) => { const seen = new Set([root]); const q = [root]; while (q.length) { const p = people.get(q.shift()); for (const n of [...(p.parents ?? []), ...(p.id === root ? [] : [...(p.spouses ?? []), ...data.people.filter((x) => x.parents?.includes(p.id) || x.spouses?.includes(p.id)).map((x) => x.id)])]) if (!seen.has(n) && n !== dad && n !== mum && people.has(n) && n !== data.root) { seen.add(n); q.push(n); } } return seen; };
-  sideOf.dad ??= from(dad); sideOf.mum ??= from(mum);
-  return sideOf.mum.has(id) ? "mum" : "dad";
+// ---- Lives: one bar per person on a shared scale of years, grouped by family line. A square on a bar is a record.
+const WARS = [[1914, 1918, "1914–18"], [1939, 1945, "1939–45"]];
+let livesZoom = 1;
+// Each great-grandparent heads a line: everyone reached from them without passing back through a grandparent.
+function lines() {
+  const up = (ids) => ids.flatMap((id) => people.get(id)?.parents ?? []).filter((id) => people.has(id));
+  const grand = up(up([data.root])), heads = up(grand), seen = new Set([data.root, ...up([data.root]), ...grand, ...heads]);
+  const out = heads.map((id) => ({ name: `${people.get(id).name.split(" ")[0]}'s family`, list: [id], queue: [id] }));
+  for (let busy = true; busy;) {
+    busy = false;
+    for (const l of out) {
+      const next = [];
+      for (const id of l.queue) {
+        const p = people.get(id);
+        for (const n of [...(p.parents ?? []), ...(p.spouses ?? []), ...data.people.filter((x) => x.parents?.includes(id) || x.spouses?.includes(id)).map((x) => x.id)])
+          if (!seen.has(n) && people.has(n)) { seen.add(n); l.list.push(n); next.push(n); busy = true; }
+      }
+      l.queue = next;
+    }
+  }
+  const rest = data.people.filter((p) => !p.living && !seen.has(p.id)).map((p) => p.id);
+  return [...out, { name: "Other relatives", list: rest }]
+    .map((l) => ({ name: l.name, people: l.list.map((id) => people.get(id)).filter((p) => !p.living && yearOf(p.born?.date)).sort((a, b) => when(a.born.date) - when(b.born.date)) }))
+    .filter((l) => l.people.length);
 }
 function drawLives(selected) {
-  const rows = data.people.filter((p) => !p.living && yearOf(p.born?.date) && (livesSide === "all" || sideOf(p.id) === livesSide))
-    .sort((a, b) => when(a.born.date) - when(b.born.date));
-  const START = Math.floor(Math.min(...rows.map((p) => yearOf(p.born.date))) / 10) * 10 - 5, END = new Date().getFullYear() + 1;
-  const ROWH = 58, HEAD = 64, x = (y) => 24 + (y - START) * perYear;
-  const w = x(END) + 200, ht = HEAD + rows.length * ROWH + 80;
-  const box = h("div", { class: "lives", style: `width:${w}px;height:${ht}px` });
-  for (const [a, b, t] of HISTORY) if (b > START) box.append(h("div", { class: "era", style: `left:${x(Math.max(a, START))}px;width:${(b - Math.max(a, START)) * perYear}px` }, h("span", {}, t)));
-  for (let y = Math.ceil(START / 10) * 10; y < END; y += 10) box.append(h("div", { class: "decade", style: `left:${x(y)}px` }, h("span", {}, String(y))));
-  const ages = [];
-  rows.forEach((p, i) => {
-    const b = yearOf(p.born.date), d = yearOf(p.died?.date), top = HEAD + i * ROWH;
-    const mine = docsOf(p.id).filter((r) => yearOf(r.date) && (r.there ?? r.people).includes(p.id));
-    const end = d ?? Math.max(b + 12, ...mine.map((r) => yearOf(r.date) + 4));
-    const age = h("i", {});
-    ages.push({ b, end, d, age });
-    box.append(h("button", { class: `life ${status(p)}${d ? "" : " open"}${p.id === selected ? " on" : ""}`, "data-id": p.id, style: `left:${x(b)}px;top:${top}px;width:${(end - b) * perYear}px`, onclick: () => go("lives", p.id) },
-      h("b", {}, p.name, age)));
-    let lastX = -99;
-    for (const r of mine.filter((r) => r.file).sort((m, n) => when(m.date) - when(n.date))) {
-      const at = Math.max(x(yearOf(r.date)), lastX + 26);
-      lastX = at;
-      box.append(h("button", { class: "bead", title: `${r.date}: ${r.title}`, "aria-label": `${r.date}: ${r.title}`, style: `left:${at - 12}px;top:${top + 21}px`, onclick: () => openDoc(r.id) }, picture(small(r.file), "")));
+  const groups = lines(), all = groups.flatMap((g) => g.people);
+  const START = Math.floor(Math.min(...all.map((p) => yearOf(p.born.date))) / 10) * 10, END = new Date().getFullYear();
+  const ROWH = 26, NAME = innerWidth <= 900 ? 132 : 220, room = main.clientWidth - NAME - 40;
+  const perYear = Math.max(room, 480) / (END - START) * livesZoom, x = (y) => NAME + (y - START) * perYear;
+  const box = h("div", { class: "lives", style: `width:${Math.ceil(x(END) + 24)}px` });
+  const back = h("div", { class: "back" });
+  for (const [a, b, t] of WARS) back.append(h("div", { class: "war", title: t, style: `left:${x(a)}px;width:${(b - a + 1) * perYear}px` }));
+  const every = perYear * 10 > 44 ? 10 : perYear * 20 > 44 ? 20 : 50, axis = h("div", { class: "axis" }, h("div", { class: "corner", style: `width:${NAME}px` }));
+  for (let y = Math.ceil(START / every) * every; y < END; y += every) {
+    back.append(h("div", { class: "decade", style: `left:${x(y)}px` }));
+    axis.append(h("span", { style: `left:${x(y)}px` }, String(y)));
+  }
+  const year = h("b", {}), line = h("div", { class: "now" }), ages = [];
+  axis.append(year);
+  box.append(back, line, axis);
+  for (const g of groups) {
+    box.append(h("h2", {}, h("span", { style: `width:${NAME}px` }, g.name)));
+    for (const p of g.people) {
+      const b = yearOf(p.born.date), d = yearOf(p.died?.date);
+      const mine = docsOf(p.id).filter((r) => yearOf(r.date) && (r.there ?? r.people).includes(p.id));
+      const end = Math.max(b + 1, d ?? Math.max(b + 10, ...mine.map((r) => yearOf(r.date))));
+      const age = h("i", {});
+      ages.push({ b, end, age });
+      box.append(h("div", { class: `life ${status(p)}${p.id === selected ? " on" : ""}`, "data-id": p.id, style: `height:${ROWH}px` },
+        h("button", { class: "name", style: `width:${NAME}px`, onclick: () => go("lives", p.id) }, p.name),
+        h("button", { class: `span${d ? "" : " open"}`, tabindex: -1, title: `${p.name}, ${life(p)}`, style: `left:${x(b)}px;width:${(end - b) * perYear}px`, onclick: () => go("lives", p.id) }, age),
+        [...new Map(mine.map((r) => [yearOf(r.date), r])).values()].map((r) => h("button", {
+          class: "bead", "aria-label": `${r.date}: ${r.title}`, style: `left:${x(yearOf(r.date))}px`, onclick: () => openDoc(r.id),
+          onpointerenter: (e) => peek(e.currentTarget, r), onpointerleave: () => peek(null),
+        }))));
+    }
+  }
+  const at = (e) => Math.floor(START + (e.clientX - box.getBoundingClientRect().left - NAME) / perYear);
+  const hide = () => { line.hidden = year.hidden = true; ages.forEach((a) => { a.age.textContent = ""; }); };
+  hide();
+  box.addEventListener("pointermove", (e) => {
+    const y = at(e);
+    if (y < START || y > END) return hide();
+    line.hidden = year.hidden = false;
+    line.style.left = year.style.left = `${x(y)}px`;
+    year.textContent = y;
+    for (const a of ages) {
+      a.age.textContent = y >= a.b && y <= a.end ? String(y - a.b) : "";
+      a.age.style.left = `${(y - a.b) * perYear + 6}px`;
     }
   });
-  const line = h("div", { class: "now" }, h("span", {}));
-  box.append(line);
-  box.addEventListener("pointermove", (e) => {
-    const y = Math.floor(START + (e.clientX - box.getBoundingClientRect().left - 24) / perYear);
-    line.style.left = `${x(y)}px`;
-    line.style.display = "block";
-    $("span", line).textContent = y;
-    $("span", line).style.top = `${main.scrollTop + 32}px`;
-    for (const a of ages) a.age.textContent = y >= a.b && y <= a.end ? `  ${y - a.b}` : "";
-  });
-  box.addEventListener("pointerleave", () => { line.style.display = "none"; ages.forEach((a) => { a.age.textContent = ""; }); });
-  const again = (f) => () => { const mid = (main.scrollLeft + main.clientWidth / 2 - 24) / perYear, top = main.scrollTop; f(); drawLives(route().id); main.scrollTo(24 + mid * perYear - main.clientWidth / 2, top); };
-  const chip = (t, on, f) => h("button", { class: `ld-chip${on ? " is-on" : ""}`, onclick: again(f) }, t);
+  box.addEventListener("pointerleave", hide);
+  const zoom = (f) => () => {
+    const mid = (main.scrollLeft + main.clientWidth / 2 - NAME) / perYear, top = main.scrollTop;
+    livesZoom = Math.min(8, Math.max(1, livesZoom * f));
+    drawLives(route().id);
+    const now = Math.max(room, 480) / (END - START) * livesZoom;
+    main.scrollTo(NAME + mid * now - main.clientWidth / 2, top);
+  };
   main.replaceChildren(box, h("div", { class: "bar" },
-    [["all", "Everyone"], ["dad", "Jorn's side"], ["mum", "Izabela's side"]].map(([k, t]) => chip(t, livesSide === k, () => { livesSide = k; })),
-    h("button", { class: "ld-chip gap", "aria-label": "Zoom out", onclick: again(() => { perYear = Math.max(3, perYear / 1.4); }) }, "−"),
-    h("button", { class: "ld-chip", "aria-label": "Zoom in", onclick: again(() => { perYear = Math.min(40, perYear * 1.4); }) }, "+"),
-    h("span", { class: "dim" }, "Move across the years to see ages")));
+    h("button", { class: "ld-chip", "aria-label": "Zoom out", disabled: livesZoom <= 1, onclick: zoom(1 / 1.6) }, "−"),
+    h("button", { class: "ld-chip", "aria-label": "Zoom in", onclick: zoom(1.6) }, "+"),
+    h("span", { class: "dim" }, "Move across to see how old everyone was. Squares are records.")));
   dragToScroll(box);
+}
+// A record's picture and title, next to its square.
+const tip = h("div", { class: "peek", hidden: true });
+document.body.append(tip);
+function peek(el, r) {
+  tip.hidden = !el;
+  if (!el) return;
+  tip.replaceChildren(...[r.file && picture(small(r.file), "", r.size), h("b", {}, r.title), h("span", {}, r.date)].filter(Boolean));
+  const b = el.getBoundingClientRect(), tall = r.file ? 230 : 60;
+  tip.style.left = `${Math.min(innerWidth - 256, Math.max(8, b.left - 110))}px`;
+  tip.style.top = `${b.bottom + tall > innerHeight ? b.top - tall : b.bottom + 8}px`;
 }
 
 // ---- Wall: every picture, scan and place, oldest first.
@@ -578,7 +621,7 @@ function masonry(tiles, min) {
 const answers = (() => { try { return JSON.parse(localStorage.getItem("family-answers")) ?? {}; } catch { return {}; } })();
 const saveAnswers = () => { try { localStorage.setItem("family-answers", JSON.stringify(answers)); } catch { /* private window */ } };
 const asks = [
-  ...data.people.filter((p) => p.maybe).map((p) => ({ id: p.id, about: p.id, text: p.maybe.q, for: p.maybe.for, against: p.maybe.against, settle: p.maybe.settle })),
+  ...data.people.filter((p, i, all) => p.maybe && all.findIndex((x) => x.maybe?.q === p.maybe.q) === i).map((p) => ({ id: p.id, about: p.id, text: p.maybe.q, for: p.maybe.for, against: p.maybe.against, settle: p.maybe.settle })),
   ...(data.questions ?? []),
 ];
 const maybeBox = (p) => h("div", { class: "maybe-box" }, h("b", {}, p.maybe.q),
@@ -752,6 +795,7 @@ function render() {
   if (v !== last || v === "tree" || v === "ask") {
     mapStop?.();
     mapStop = null;
+    peek(null);
     VIEWS[v](id);
     if (v !== "tree") main.scrollTo(0, 0);
   }
