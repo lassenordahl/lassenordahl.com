@@ -9,7 +9,8 @@
 // A tie is the strip { x, y, w, h, a, b, text }. A family is a bracket { from, kids, port, x, lines }: `from` are the
 // parents we know, `lines` the corners of the way from each child to them.
 
-const LINE = 17, STRIP = 17, KIN = 9, HALF = 18, APART = 30, LANE = 9, EDGE = 14;
+const LINE = 17, STRIP = 17, KIN = 9, HALF = 18, APART = 30, EDGE = 14;
+export const LANE = 9; // between two uprights side by side
 const guess = (word) => word.length * 7.3; // how wide a word is, unless the page can measure it
 
 // What a box says besides the name and the years.
@@ -246,8 +247,8 @@ function route(edges, left, right, w, pad, fs) {
   for (const f of all) { const ys = [f.port, ...f.kids.map((k) => k.y)]; f.top = Math.min(...ys); f.end = Math.max(...ys); f.flat = f.end - f.top < .5; }
   for (let c = left; c < right; c++) {
     const l = all.filter((f) => f.gap === c), meet = (a, b) => a.top <= b.end + 6 * fs && b.top <= a.end + 6 * fs, inside = (y, f) => y >= f.top - 1 && y <= f.end + 1;
-    // Lines crossed when a's upright is to the left of b's.
-    const cross = (a, b) => (inside(a.port, b) ? 1 : 0) + b.kids.filter((k) => inside(k.y, a)).length;
+    // Lines crossed when a's upright is to the left of b's. Worst is a line of the one running on top of the other's.
+    const cross = (a, b) => (inside(a.port, b) ? 1 : 0) + b.kids.filter((k) => inside(k.y, a)).length + 6 * b.kids.filter((k) => Math.abs(k.y - a.port) < 5 * fs).length;
     const bends = l.filter((f) => !f.flat);
     for (const f of bends) { f.score = 0; f.met = bends.filter((o) => o !== f && meet(f, o)); for (const o of f.met) f.score += cross(f, o) - cross(o, f); }
     bends.sort((a, b) => a.score - b.score || a.top - b.top);

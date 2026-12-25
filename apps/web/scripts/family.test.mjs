@@ -69,3 +69,33 @@ test("big families, second marriages and in-laws all fit", () => {
   assert.equal(col("grandson"), 0);
   apart(t, "many");
 });
+
+const sorted = (at, ids) => [...ids].sort((a, b) => at.nodes.get(a).y - at.nodes.get(b).y);
+test("whoever married stands together, with a strip that says when", () => {
+  const wed = buildModel({ ...data, people: [...data.people, p("w2", "Second Wife", [], { spouses: ["x1"] }), p("half", "Half Test", ["x1", "w2"])], documents: [{ id: "r1", title: "Wedding of Gus and Gerd", date: "4 May 1925", people: ["g1", "g2", "x1"] }] });
+  const t = layout(wed), tie = (a, b) => t.ties.find((x) => [a, b].includes(x.a) && [a, b].includes(x.b));
+  assert.equal(tie("g1", "g2").text, "married 1925");
+  assert.equal(tie("x1", "x2").text, "and"); // parents of the same child, no word of a wedding
+  for (const x of t.ties) { const [a, b] = [t.nodes.get(x.a), t.nodes.get(x.b)]; assert.ok(Math.abs(Math.abs(a.y - b.y) - Math.min(a.y < b.y ? a.h : b.h, 1e9) - x.h) < .1); }
+  // Married twice: between the two of them, and each couple's children start at their own strip.
+  assert.equal(sorted(t, ["x1", "x2", "w2"])[1], "x1");
+  const from = (kid) => t.families.find((f) => f.kids.some((k) => k.id === kid)).port;
+  assert.equal(from("bro"), tie("x1", "x2").y + tie("x1", "x2").h / 2);
+  assert.equal(from("half"), tie("x1", "w2").y + tie("x1", "w2").h / 2);
+});
+
+test("brothers and sisters stand by age on one bracket, further from others than from each other", () => {
+  const born = (y) => ({ born: { date: String(y) } }), kids = [1903, 1899, 1911, 1907].map((y) => p(`c${y}`, "Kid Test", ["f", "e"], { ...born(y), spouses: [`s${y}`] }));
+  const t = layout(buildModel({ root: "a", people: [p("a", "A Test", ["c1907", "s1907"]), p("f", "F Test"), p("e", "E Test"), ...kids, ...kids.map((k) => p(`s${k.id.slice(1)}`, "In Law")), p("o", "Other Test", ["q"]), p("q", "Q Test")] }));
+  const ids = ["c1899", "c1903", "c1907", "c1911"], gaps = ids.slice(1).map((id, i) => t.nodes.get(id).y - t.nodes.get(ids[i]).y);
+  assert.deepEqual(sorted(t, ids), ids);
+  assert.ok(gaps.every((g) => g > 0));
+  const f = t.families.find((x) => x.kids.some((k) => k.id === "c1899"));
+  assert.deepEqual(f.kids.map((k) => k.id).sort(), ids);
+  for (const k of f.kids) { const n = t.nodes.get(k.id); assert.equal(k.y, n.y + n.h / 2); assert.equal(k.x, n.x + n.w); }
+});
+
+test("two brackets that pass each other do not share an upright", () => {
+  const { families } = layout(m);
+  for (const a of families) for (const b of families) if (a !== b && a.x === b.x && a.top < b.end && b.top < a.end) assert.ok(a.end - a.top < 1 || b.end - b.top < 1);
+});

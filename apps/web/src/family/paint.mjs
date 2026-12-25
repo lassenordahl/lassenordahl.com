@@ -4,6 +4,7 @@
 //
 // Three distances, the same for every box: all the words; first names with the year of birth, in a size that stays
 // readable; and small blocks filled with the colour of their side. Blocks, strips and brackets are always there.
+import { LANE } from "./layout.mjs";
 import { token } from "./tokens.mjs";
 
 export const NEAR = .72, NAMES = .37; // zoom: from NEAR in, the page's own text; from NAMES in, first names
@@ -58,17 +59,19 @@ export function paint(ctx, { at, cam, W, H, dpr, scale, c, folk, look, lit, ways
       if (y === top && corner(y)) ctx.arcTo(bus, y, bus, end, r); else if (y === end && corner(y)) ctx.arcTo(bus, y, bus, top, r); else ctx.lineTo(bus, y);
     }
   };
-  const halo = 3 * Math.min(1, k + .25), base = Math.max(hair, px(1.5 * Math.min(1, k + .2)));
+  const base = Math.max(hair, px(1.5 * Math.min(1, k + .2)));
+  // The band of paper is never so wide that it touches the next upright.
+  const halo = Math.max(0, Math.min(3, LANE * scale * k - base - .5));
   const doubt = (f) => f.from?.some((x) => folk.get(x).step);
   for (const f of shown) {
     const top = Math.max(...f.kids.map((x) => wayOf(f, x)));
     bracket(f, f.kids, base); ctx.setLineDash([]);
-    ctx.strokeStyle = c.card; ctx.lineWidth = base + halo * 2; ctx.stroke();
+    if (halo) { ctx.strokeStyle = c.card; ctx.lineWidth = base + halo * 2; ctx.stroke(); }
     ctx.strokeStyle = lit && !top ? c.edge : c["rule-2"]; ctx.lineWidth = lit && !top ? hair : base;
     if (doubt(f)) ctx.setLineDash([4, 3]);
     ctx.stroke();
     for (const n of [1, 2]) {
-      const kids = f.kids.filter((x) => wayOf(f, x) === n), l = px(n === 1 ? Math.max(1.5, base * 1.25) : Math.max(2, 3.5 * Math.min(1, k + .2)));
+      const kids = f.kids.filter((x) => wayOf(f, x) >= n), l = px(n === 1 ? Math.max(1.5, base * 1.25) : Math.max(2, 3.5 * Math.min(1, k + .2)));
       if (!kids.length) continue;
       bracket(f, kids, l); ctx.strokeStyle = c.green; ctx.lineWidth = l; ctx.stroke();
     }
@@ -142,9 +145,9 @@ export function paint(ctx, { at, cam, W, H, dpr, scale, c, folk, look, lit, ways
   const taken = names.map(([, , , , x0, t, x1, e]) => [x0 - 2, t - 2, x1 + 2, e + 2]);
   if (!lit) for (const h of folk.values()) if (h.head) {
     const own = [...at.nodes].filter(([id]) => folk.get(id).side === h.side).map(([, n]) => n), mean = (f) => own.reduce((a, n) => a + f(n), 0) / own.length;
-    ctx.font = `650 ${17 * Math.min(1.2, scale)}px ${c.head}`;
-    const wide = ctx.measureText(h.head).width, few = own.length < 14;
-    const x = Math.round(few ? X(Math.max(...own.map((n) => n.x + n.w))) + 9 : X(mean((n) => n.x + n.w / 2)) - wide / 2), y = Math.round(cam.y + mean((n) => n.y + n.h / 2) * k + 5);
+    ctx.font = `650 ${(own.length < 14 ? 14 : 18) * Math.min(1.2, scale)}px ${c.head}`;
+    const wide = ctx.measureText(h.head).width;
+    const x = Math.round(X(mean((n) => n.x + n.w / 2)) - wide / 2), y = Math.round(cam.y + mean((n) => n.y + n.h / 2) * k + 5);
     ctx.lineWidth = 6; ctx.strokeStyle = c.card; ctx.strokeText(h.head, x, y); ctx.fillStyle = c.ink; ctx.fillText(h.head, x, y);
     taken.push([x - 4, y - 18, x + wide + 4, y + 8]);
   }
