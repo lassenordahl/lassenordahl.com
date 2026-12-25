@@ -162,6 +162,7 @@ function picture(file, alt, size) {
 // A person's own handwritten name, cut from a record.
 const nameOf = (p) => p.name_file && picture(p.name_file, `${p.name}, as written in a record`);
 const docsOf = (id) => (data.documents ?? []).filter((d) => d.people?.includes(id));
+const portraitsOf = (p) => (data.photos ?? []).filter((x) => x.people?.includes(p.id));
 const photosOf = (place) => (data.photos ?? []).filter((x) => x.place === place);
 
 // ---- Tree: ancestors run left to right, one column per generation.
@@ -695,6 +696,7 @@ function drawPanel(id) {
   const known = (ids) => (ids ?? []).filter((x) => people.has(x));
   const fact = (label, f) => f && (f.date || f.place) && [h("h3", {}, label), h("p", {}, [f.date, f.place && placeName(f.place)].filter(Boolean).join(", "))];
   panel.replaceChildren(close, ...(p ? [
+    ...portraitsOf(p).map((f) => h("button", { class: "portrait", "aria-label": `Open the photo of ${p.name}`, onclick: () => openPhoto(f.id) }, picture(f.file, p.name))),
     p.name_file && h("div", { class: "hand" }, nameOf(p)),
     h("h2", {}, p.name), h("p", { class: "dim" }, life(p)),
     p.altNames?.length && h("p", { class: "dim" }, `Also known as ${p.altNames.join(", ")}`),
@@ -769,9 +771,8 @@ function openPhoto(id, list) {
   const f = photos.get(id);
   show(f.file, f.title, [
     h("p", { class: "dim" }, photoLine(f)),
-    h("p", {}, "A picture of the place, not of the family."),
-    h("h3", {}, "Family here"), inTree(linked(f.place).people),
-    block("Source", [f.author, f.licence, "Wikimedia Commons"].filter(Boolean).join("\n")),
+    ...(f.people ? [h("h3", {}, "People"), inTree(f.people)] : [h("p", {}, "A picture of the place, not of the family."), h("h3", {}, "Family here"), inTree(linked(f.place).people)]),
+    block("Source", [f.author, f.licence, f.source ?? "Wikimedia Commons"].filter(Boolean).join("\n")),
     h("p", {}, h("a", { href: f.page, target: "_blank", rel: "noreferrer" }, "Open the original"))], id, list);
 }
 viewer.addEventListener("click", (e) => { if (e.target === viewer) viewer.close(); });
