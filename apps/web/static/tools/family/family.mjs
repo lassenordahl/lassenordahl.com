@@ -165,7 +165,7 @@ const docsOf = (id) => (data.documents ?? []).filter((d) => d.people?.includes(i
 const photosOf = (place) => (data.photos ?? []).filter((x) => x.place === place);
 
 // ---- Tree: ancestors run left to right, one column per generation.
-const COL = 280, ROW = 108, PAD = 24, TOP = 56;
+const COL = 280, ROW = 120, PAD = 24, TOP = 56;
 const GENS = ["You", "Parents", "Grandparents", "Great-grandparents"];
 let scrollPos = null;
 
@@ -205,8 +205,8 @@ function drawTree(selected) {
   svg.setAttribute("height", ht);
   for (const [child, parent] of links) {
     const a = at.get(child), b = at.get(parent);
-    const x1 = PAD + a.gen * COL + 220, y1 = TOP + a.y * ROW + 44;
-    const x2 = PAD + b.gen * COL, y2 = TOP + b.y * ROW + 44, mid = (x1 + x2) / 2;
+    const x1 = PAD + a.gen * COL + 220, y1 = TOP + a.y * ROW + 50;
+    const x2 = PAD + b.gen * COL, y2 = TOP + b.y * ROW + 50, mid = (x1 + x2) / 2;
     const path = document.createElementNS(svg.namespaceURI, "path");
     path.setAttribute("d", `M${x1} ${y1 + .5}H${mid + .5}V${y2 + .5}H${x2}`);
     if (people.get(parent).maybe) path.classList.add("maybe");
@@ -215,7 +215,7 @@ function drawTree(selected) {
   }
   const tree = h("div", { class: "tree", style: `width:${w}px;height:${ht}px;min-width:100%;min-height:100%` }, svg);
   for (let g = 0; g < gens; g++) {
-    const label = GENS[g] ?? `${"Great-".repeat(g - 2)}grandparents`.replace("Great-Great", "Great-great").replace(/-Great/g, "-great");
+    const label = GENS[g] ?? `${g - 2} × great-grandparents`;
     tree.append(h("div", { class: "col", style: `left:${PAD + g * COL}px` }, label));
   }
   for (const [id, a] of at) {
@@ -225,7 +225,7 @@ function drawTree(selected) {
       style: `left:${PAD + a.gen * COL}px;top:${TOP + a.y * ROW}px`,
       title: p.name,
       onclick: () => go("tree", id),
-    }, p.name_file && h("div", { class: "hand" }, nameOf(p)), h("b", {}, p.name), h("span", {}, [life(p), maybesOf(p).length && count(maybesOf(p).length)].filter(Boolean).join(", "))));
+    }, p.name_file && h("div", { class: "hand" }, nameOf(p)), h("div", { class: "who" }, h("b", {}, p.name), h("span", {}, [life(p), maybesOf(p).length && count(maybesOf(p).length)].filter(Boolean).join(", ")))));
   }
   main.replaceChildren(tree, h("div", { class: "key" },
     Object.entries(CONFIDENCE).map(([k, v]) => h("span", {}, h("i", { class: k }), v))));
@@ -237,8 +237,8 @@ function drawTree(selected) {
     const vw = main.clientWidth - (selected && !phone && panel.hidden ? 420 : 0);
     const vh = main.clientHeight * (selected && phone ? .35 : 1);
     const x = PAD + a.gen * COL, y = TOP + a.y * ROW;
-    const off = x < main.scrollLeft || x + 220 > main.scrollLeft + vw || y < main.scrollTop || y + 88 > main.scrollTop + vh - 48;
-    if (off) main.scrollTo(x + 110 - vw / 2, y + 44 - vh / 2);
+    const off = x < main.scrollLeft || x + 220 > main.scrollLeft + vw || y < main.scrollTop || y + 100 > main.scrollTop + vh - 48;
+    if (off) main.scrollTo(x + 110 - vw / 2, y + 50 - vh / 2);
   }
   dragToScroll(tree);
 }

@@ -1,5 +1,5 @@
 html, body { height: 100%; }
-body { display: grid; grid-template-rows: auto 1fr; grid-template-columns: minmax(0, 1fr); font: var(--ld-ui)/1rem var(--ld-font); overflow: hidden; }
+body { display: grid; grid-template-rows: auto 1fr; grid-template-columns: minmax(0, 1fr); font: var(--ld-ui)/16px var(--ld-font); overflow: hidden; }
 [hidden] { display: none !important; }
 button { font: inherit; color: inherit; }
 
@@ -33,16 +33,14 @@ header h1 { font-size: var(--ld-h2); white-space: nowrap; }
 .tree path { fill: none; stroke: var(--ld-ink-4); }
 .tree path.on { stroke: var(--ld-ink); }
 .col { position: absolute; top: 20px; color: var(--ld-ink-3); }
-.node { position: absolute; width: 220px; height: 88px; box-sizing: border-box; padding: 0; text-align: left; background: var(--ld-bg); border: 1px solid var(--ld-ink-4); cursor: pointer; }
-.node.bare { height: 48px; margin-top: 20px; }
+.node { position: absolute; width: 220px; height: 100px; box-sizing: border-box; padding: 0; display: flex; flex-direction: column; line-height: 16px; text-align: left; background: var(--ld-bg); border: 1px solid var(--ld-ink-4); cursor: pointer; }
 .node b, .node span { display: block; font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.node.bare { height: 48px; margin-top: 20px; }
-.node b, .node span { padding: 0 12px; }
-.node b { margin-top: 6px; }
 .node span { color: var(--ld-ink-3); }
-.hand { height: 44px; overflow: hidden; background: #0d0d0d; }
+.hand { flex: none; height: 44px; overflow: hidden; background: #0d0d0d; }
 .hand img { display: block; width: 100%; height: 100%; object-fit: cover; }
 #panel .hand { height: auto; margin: -24px -24px 24px; }
+.node.bare { height: 54px; margin-top: 23px; }
+.who { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; padding: 0 12px; }
 .node.documented { border-color: var(--ld-ink); }
 .tree path.maybe { stroke-dasharray: 4 4; }
 .node.maybe { border-style: dashed; border-color: var(--ld-ink-3); }
@@ -103,7 +101,7 @@ img[data-file].in { opacity: 1; }
 .decade span { position: sticky; top: 0; display: block; padding: 12px 6px; color: var(--ld-ink-3); }
 .era { position: absolute; top: 0; bottom: 0; background: #0f0f0f; pointer-events: none; }
 .era span { position: sticky; top: 36px; display: block; padding: 0 6px; color: var(--ld-ink-4); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.life { position: absolute; height: 50px; display: flex; align-items: start; box-sizing: border-box; padding: 2px 8px; border: 1px solid var(--ld-ink-3); background: var(--ld-bg); text-align: left; cursor: pointer; }
+.life { line-height: 16px; position: absolute; height: 50px; display: flex; align-items: start; box-sizing: border-box; padding: 2px 8px; border: 1px solid var(--ld-ink-3); background: var(--ld-bg); text-align: left; cursor: pointer; }
 .life.maybe { border-style: dashed; }
 .life.open { border-right: 0; }
 .life b { font-weight: 400; white-space: nowrap; text-shadow: 0 0 4px #000, 0 0 4px #000; }
