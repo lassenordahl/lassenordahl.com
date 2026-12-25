@@ -73,8 +73,16 @@ function askPassword() {
 let data;
 if (LOCAL) data = await (await fetch("data/family.json", { cache: "no-store" })).json();
 else {
-  const saved = remember.get();
-  data = (saved && await open(saved).catch(() => null)) || await askPassword();
+  // A link can carry the password: /tools/family/#password. It leaves the address bar once used.
+  const hash = decodeURIComponent(location.hash.slice(1));
+  const linked = /^(tree|map|timeline|records|open)?(\/|$)/.test(hash) ? null : hash;
+  if (linked) history.replaceState(null, "", location.pathname + location.search);
+  for (const password of [linked, remember.get()]) {
+    if (!password || data) continue;
+    data = await open(password).catch(() => null);
+    if (data) remember.set(password);
+  }
+  data ??= await askPassword();
 }
 const byId = (list) => new Map((list ?? []).map((x) => [x.id, x]));
 const people = byId(data.people), places = byId(data.places), docs = byId(data.documents);
