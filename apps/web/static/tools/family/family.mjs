@@ -169,23 +169,32 @@ const photosOf = (place) => (data.photos ?? []).filter((x) => x.place === place)
 // ---- Tree: ancestors run left to right, one column per generation.
 const COL = 280, ROW = 120, PAD = 24, TOP = 56;
 const GENS = ["You", "Parents", "Grandparents", "Great-grandparents"];
-let scrollPos = null;
-// Zoom: names stay readable down to half size.
-const ZOOMS = [0.4, 0.5, 0.65, 0.8, 1, 1.25];
-let zoom = 1;
-
 function layoutTree() {
-  const at = new Map(), links = [];
-  let next = 0;
+  const at = new Map(), links = [], seen = new Set();
+  // Each family is packed against its neighbour one generation at a time, so short lines tuck in beside long ones.
   const place = (id, gen) => {
-    const parents = (people.get(id)?.parents ?? []).filter((x) => people.has(x) && !at.has(x));
-    const ys = parents.map((x) => place(x, gen + 1));
-    const y = ys.length ? (Math.min(...ys) + Math.max(...ys)) / 2 : next++;
+    seen.add(id);
+    const edge = [], ids = [id], tops = [];
+    for (const x of (people.get(id)?.parents ?? []).filter((x) => people.has(x) && !seen.has(x))) {
+      const sub = place(x, gen + 1);
+      let push = -Infinity;
+      sub.edge.forEach((e, g) => { if (e && edge[g]) push = Math.max(push, edge[g][1] + 1 - e[0]); });
+      if (push === -Infinity) push = 0;
+      for (const k of sub.ids) at.get(k).y += push;
+      sub.edge.forEach((e, g) => { if (e) edge[g] = [Math.min(edge[g]?.[0] ?? Infinity, e[0] + push), Math.max(edge[g]?.[1] ?? -Infinity, e[1] + push)]; });
+      ids.push(...sub.ids);
+      tops.push(at.get(x).y);
+      links.push([id, x]);
+    }
+    const y = tops.length ? (Math.min(...tops) + Math.max(...tops)) / 2 : 0;
     at.set(id, { gen, y });
-    parents.forEach((x) => links.push([id, x]));
-    return y;
+    edge[gen] = [y, y];
+    return { edge, ids };
   };
-  const rootY = place(data.root, 0);
+  place(data.root, 0);
+  const least = Math.min(...[...at.values()].map((a) => a.y));
+  for (const a of at.values()) a.y -= least;
+  const rootY = at.get(data.root).y;
   const root = people.get(data.root);
   data.people
     .filter((p) => p.id !== data.root && p.parents?.length && p.parents.every((x) => root.parents.includes(x)))
@@ -196,78 +205,216 @@ function layoutTree() {
   return { at, links };
 }
 
-function drawTree(selected) {
+// The tree is drawn once. After that only the camera (x, y, scale k) and the lit line change.
+let graph;
+function buildTree() {
   const { at, links } = layoutTree();
   const gens = Math.max(...[...at.values()].map((a) => a.gen)) + 1;
   const rows = Math.max(...[...at.values()].map((a) => a.y)) + 1;
-  const w = PAD * 2 + gens * COL - 60, ht = TOP + rows * ROW + 64;
-  const line = new Set();
-  const up = (id) => { line.add(id); people.get(id)?.parents?.forEach(up); };
-  if (selected && people.has(selected)) up(selected);
-
+  const w = PAD * 2 + gens * COL - 60, ht = TOP + rows * ROW + PAD;
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   svg.setAttribute("width", w);
   svg.setAttribute("height", ht);
-  for (const [child, parent] of links) {
+  const paths = links.map(([child, parent]) => {
     const a = at.get(child), b = at.get(parent);
     const x1 = PAD + a.gen * COL + 220, y1 = TOP + a.y * ROW + 50;
     const x2 = PAD + b.gen * COL, y2 = TOP + b.y * ROW + 50, mid = (x1 + x2) / 2;
-    const path = document.createElementNS(svg.namespaceURI, "path");
-    path.setAttribute("d", `M${x1} ${y1 + .5}H${mid + .5}V${y2 + .5}H${x2}`);
-    if (people.get(parent).maybe) path.classList.add("maybe");
-    if (line.has(child) && line.has(parent)) path.classList.add("on");
-    svg.append(path);
-  }
-  const tree = h("div", { class: "tree", style: `width:${w}px;height:${ht}px;transform:scale(${zoom})` }, svg);
-  const stage = h("div", { class: "stage", style: `width:${w * zoom}px;height:${ht * zoom}px;min-width:100%;min-height:100%` }, tree);
-  for (let g = 0; g < gens; g++) {
-    const label = GENS[g] ?? `${g - 2} × great-grandparents`;
-    tree.append(h("div", { class: "col", style: `left:${PAD + g * COL}px` }, label));
-  }
+    const el = document.createElementNS(svg.namespaceURI, "path");
+    el.setAttribute("d", `M${x1} ${y1 + .5}H${mid + .5}V${y2 + .5}H${x2}`);
+    if (people.get(parent).maybe) el.classList.add("maybe");
+    svg.append(el);
+    return { child, parent, el };
+  });
+  const tree = h("div", { class: "tree", style: `width:${w}px;height:${ht}px` }, svg);
+  const nodes = new Map();
   for (const [id, a] of at) {
     const p = people.get(id);
-    tree.append(h("button", {
-      class: `node ${status(p)}${p.name_file ? "" : " bare"}${id === selected ? " on" : ""}`,
+    const el = h("button", {
+      class: `node ${status(p)}${p.name_file ? "" : " bare"}`,
       style: `left:${PAD + a.gen * COL}px;top:${TOP + a.y * ROW}px`,
       title: p.name,
       onclick: () => go("tree", id),
-    }, p.name_file && h("div", { class: "hand" }, nameOf(p)), h("div", { class: "who" }, h("b", {}, p.name), h("span", {}, [life(p), maybesOf(p).length && count(maybesOf(p).length)].filter(Boolean).join(", ")))));
+    }, p.name_file && h("div", { class: "hand" }, nameOf(p)), h("div", { class: "who" }, h("b", {}, p.name), h("span", {}, [life(p), maybesOf(p).length && count(maybesOf(p).length)].filter(Boolean).join(", "))));
+    nodes.set(id, el);
+    tree.append(el);
   }
-  main.replaceChildren(stage, h("div", { class: "key" },
+  // The headings stay at the top and keep their size at every zoom.
+  const cols = Array.from({ length: gens }, (_, g) => h("span", {}));
+  const box = h("div", { class: "graph" }, tree, h("div", { class: "cols" }, cols));
+  const key = h("div", { class: "key" },
     h("div", { class: "zoom" },
-      h("button", { class: "ld-chip", "aria-label": "Zoom out", onclick: () => setZoom(-1) }, "\u2212"),
-      h("button", { class: "ld-chip", "aria-label": "Zoom in", onclick: () => setZoom(1) }, "+")),
-    Object.entries(CONFIDENCE).map(([k, v]) => h("span", {}, h("i", { class: k }), v))));
-  if (scrollPos) main.scrollTo(...scrollPos);
-  // Bring the chosen person (or, on the first visit, you) into the part the panel leaves free.
-  const a = at.get(selected) ?? (scrollPos ? null : at.get(data.root));
-  if (a) {
-    const phone = innerWidth <= 900;
-    const vw = main.clientWidth - (selected && !phone && panel.hidden ? 420 : 0);
-    const vh = main.clientHeight * (selected && phone ? .35 : 1);
-    const x = (PAD + a.gen * COL) * zoom, y = (TOP + a.y * ROW) * zoom;
-    const off = x < main.scrollLeft || x + 220 * zoom > main.scrollLeft + vw || y < main.scrollTop || y + 100 * zoom > main.scrollTop + vh - 48;
-    if (off) main.scrollTo(x + 110 * zoom - vw / 2, y + 50 * zoom - vh / 2);
+      h("button", { class: "ld-chip", "aria-label": "Zoom out", onclick: () => zoomBy(1 / 1.5) }, "−"),
+      h("button", { class: "ld-chip", "aria-label": "Zoom in", onclick: () => zoomBy(1.5) }, "+"),
+      h("button", { class: "ld-chip", onclick: () => fitAll() }, "Whole tree")),
+    Object.entries(CONFIDENCE).filter(([k]) => data.people.some((p) => status(p) === k)).map(([k, v]) => h("span", {}, h("i", { class: k }), v)));
+
+  const MAX = 2, still = matchMedia("(prefers-reduced-motion: reduce)");
+  const cam = { x: 0, y: 0, k: 1 }, to = { x: 0, y: 0, k: 1 };
+  let frame = 0, then = 0;
+  const size = () => [box.clientWidth, box.clientHeight];
+  const whole = () => { const [vw, vh] = size(); return Math.min(1, vw / w, vh / ht); };
+  function paint() {
+    tree.style.transform = `translate(${cam.x}px,${cam.y}px) scale(${cam.k})`;
+    // Lines keep at least one screen pixel, so the shape stays visible from far away.
+    tree.style.setProperty("--line", `${Math.max(1, 1 / cam.k)}px`);
+    // Far out, a box holds only the name, as large as it fits.
+    tree.classList.toggle("far", cam.k < .62);
+    cols.forEach((c, g) => {
+      const text = COL * cam.k > 190 ? GENS[g] ?? `${g - 2} × great-grandparents` : COL * cam.k > 34 ? (g < 3 ? ["You", "P", "GP"][g] : `${g - 2}×`) : "";
+      if (c.textContent !== text) c.textContent = text;
+      c.style.transform = `translateX(${cam.x + (PAD + g * COL) * cam.k}px)`;
+    });
   }
-  dragToScroll(stage);
+  // Keep part of the tree in view, however far someone drags.
+  function hold(c) {
+    const [vw, vh] = size(), mx = vw / 2, my = vh / 2;
+    c.x = Math.min(mx, Math.max(mx - w * c.k, c.x));
+    c.y = Math.min(my, Math.max(my - ht * c.k, c.y));
+  }
+  function step(now) {
+    const f = 1 - Math.exp(-Math.min(50, now - then) / 70);
+    then = now;
+    // Move the scale by ratio and the position with it, so the point being zoomed on stays put.
+    const k0 = cam.k, k1 = Math.abs(to.k / k0 - 1) < .0005 ? to.k : k0 * (to.k / k0) ** f;
+    const t = Math.abs(to.k - k0) < 1e-9 ? f : (k1 - k0) / (to.k - k0);
+    cam.x += (to.x - cam.x) * t;
+    cam.y += (to.y - cam.y) * t;
+    cam.k = k1;
+    const done = cam.k === to.k && Math.hypot(to.x - cam.x, to.y - cam.y) < .3;
+    if (done) Object.assign(cam, to);
+    paint();
+    frame = done ? 0 : requestAnimationFrame(step);
+  }
+  function glide(next, now) {
+    Object.assign(to, next);
+    hold(to);
+    if (now || still.matches) {
+      cancelAnimationFrame(frame);
+      frame = 0;
+      Object.assign(cam, to);
+      paint();
+    } else if (!frame) { then = performance.now(); frame = requestAnimationFrame(step); }
+  }
+  function zoomBy(f, px = size()[0] / 2, py = size()[1] / 2, now) {
+    const k = Math.min(MAX, Math.max(whole() * .8, to.k * f)), r = k / to.k;
+    glide({ k, x: px - (px - to.x) * r, y: py - (py - to.y) * r }, now);
+  }
+  function fitAll(now) {
+    const [vw, vh] = size(), k = whole();
+    glide({ k, x: (vw - w * k) / 2, y: (vh - ht * k) / 2 }, now);
+  }
+  // Bring a person into the part the panel leaves free, moving only if they are out of it.
+  function focus(id, now) {
+    const a = at.get(id);
+    if (!a) return;
+    const phone = innerWidth <= 900, [vw, full] = size(), vh = full * (phone && !panel.hidden ? .35 : 1);
+    const k = now ? to.k : Math.max(.75, to.k);
+    const wx = PAD + a.gen * COL, wy = TOP + a.y * ROW;
+    const x = to.x + wx * to.k, y = to.y + wy * to.k;
+    if (!now && k === to.k && x >= 24 && x + 220 * k <= vw - 24 && y >= 48 && y + 100 * k <= vh - 24) return;
+    glide({ k, x: vw / 2 - (wx + 110) * k, y: vh / 2 - (wy + 50) * k }, now);
+  }
+
+  box.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? size()[1] : 1;
+    const r = box.getBoundingClientRect();
+    // A pinch sends many small steps and a wheel few large ones; the cap makes both feel alike.
+    if (e.ctrlKey || e.metaKey) return zoomBy(Math.exp(-Math.max(-30, Math.min(30, e.deltaY * unit)) * .01), e.clientX - r.left, e.clientY - r.top);
+    const side = e.shiftKey && !e.deltaX;
+    glide({ k: to.k, x: to.x - (side ? e.deltaY : e.deltaX) * unit, y: to.y - (side ? 0 : e.deltaY) * unit });
+  }, { passive: false });
+  // Drag from anywhere, boxes included; two fingers pinch. A press that moves is not a click.
+  const held = new Map();
+  let moved = false, speed = [0, 0], stamp = 0;
+  box.addEventListener("pointerdown", (e) => {
+    if (e.pointerType === "mouse" && e.button) return;
+    if (!held.size) moved = false;
+    held.set(e.pointerId, [e.clientX, e.clientY]);
+    speed = [0, 0];
+    glide({ ...cam }, true);
+  });
+  addEventListener("pointermove", (e) => {
+    const was = held.get(e.pointerId);
+    if (!was) return;
+    const now = [e.clientX, e.clientY];
+    if (!moved) {
+      if (Math.hypot(now[0] - was[0], now[1] - was[1]) < 5 && held.size < 2) return;
+      moved = true;
+      box.classList.add("drag");
+    }
+    held.set(e.pointerId, now);
+    const other = [...held].find(([id]) => id !== e.pointerId)?.[1];
+    if (other) {
+      const r = box.getBoundingClientRect(), d = (p) => Math.hypot(p[0] - other[0], p[1] - other[1]);
+      const from = [(was[0] + other[0]) / 2, (was[1] + other[1]) / 2], mid = [(now[0] + other[0]) / 2, (now[1] + other[1]) / 2];
+      glide({ k: to.k, x: to.x + mid[0] - from[0], y: to.y + mid[1] - from[1] }, true);
+      return zoomBy(d(now) / Math.max(1, d(was)), mid[0] - r.left, mid[1] - r.top, true);
+    }
+    const dx = now[0] - was[0], dy = now[1] - was[1], dt = Math.max(1, e.timeStamp - stamp);
+    stamp = e.timeStamp;
+    speed = [speed[0] * .6 + dx / dt * .4, speed[1] * .6 + dy / dt * .4];
+    glide({ k: to.k, x: to.x + dx, y: to.y + dy }, true);
+  });
+  const drop = (e) => {
+    if (!held.delete(e.pointerId) || held.size) return;
+    box.classList.remove("drag");
+    // Let go while moving and it coasts to a stop.
+    if (moved && e.type === "pointerup" && e.timeStamp - stamp < 60) glide({ k: to.k, x: to.x + speed[0] * 120, y: to.y + speed[1] * 120 });
+  };
+  addEventListener("pointerup", drop);
+  addEventListener("pointercancel", drop);
+  box.addEventListener("click", (e) => { if (moved && e.detail) { e.preventDefault(); e.stopPropagation(); } moved = false; }, true);
+  // Tabbing to a box off screen: move the camera there, not the clipped element's own scroll.
+  box.addEventListener("focusin", (e) => {
+    box.scrollTo(0, 0);
+    if (!e.target.matches(":focus-visible")) return;
+    for (const [id, el] of nodes) if (el === e.target) focus(id);
+  });
+  box.addEventListener("scroll", () => box.scrollTo(0, 0));
+
+  // Light the whole line through a person: back to their ancestors and down to you.
+  const childOf = new Map(links.map(([c, p]) => [p, c]));
+  function light(selected) {
+    const line = new Set();
+    const up = (id) => { line.add(id); people.get(id)?.parents?.forEach(up); };
+    if (at.has(selected)) {
+      up(selected);
+      for (let id = selected; id; id = childOf.get(id)) line.add(id);
+    }
+    tree.classList.toggle("lit", line.size > 0);
+    for (const [id, el] of nodes) el.classList.toggle("line", line.has(id));
+    for (const { child, parent, el } of paths) el.classList.toggle("on", line.has(child) && line.has(parent));
+    for (const [id, el] of nodes) el.classList.toggle("on", id === selected);
+  }
+  // First sight: you on the left, with the first few generations around you.
+  function start() {
+    const near = [...at.values()].filter((a) => a.gen < 4), ys = near.map((a) => TOP + a.y * ROW);
+    const [vw, vh] = size(), top = Math.min(...ys), k = Math.min(1, Math.max(.35, Math.min(vh / (Math.max(...ys) + 100 - top + 80), vw / (4 * COL))));
+    const me = TOP + at.get(data.root).y * ROW + 50;
+    glide({ k, x: 0, y: vh / 2 - me * k }, true);
+  }
+  // Arrow keys: right to a parent, left to the child, up and down within a generation.
+  function near(id, key) {
+    const a = at.get(id);
+    if (!a) return data.root;
+    if (key === "ArrowLeft") return childOf.get(id);
+    if (key === "ArrowRight") return links.find(([c]) => c === id)?.[1];
+    const d = key === "ArrowUp" ? -1 : 1;
+    return [...at].filter(([, b]) => b.gen === a.gen && (b.y - a.y) * d > 0).sort((p, q) => (p[1].y - q[1].y) * d)[0]?.[0];
+  }
+  return { box, key, light, focus, start, near, zoomBy, fitAll };
 }
 
-// Keep the point under the middle of the view (or the cursor) still while the scale changes.
-function setZoom(step, at) {
-  const i = ZOOMS.indexOf(zoom), next = ZOOMS[Math.min(ZOOMS.length - 1, Math.max(0, i + step))];
-  if (next === zoom) return;
-  const px = at ? at[0] : main.clientWidth / 2, py = at ? at[1] : main.clientHeight / 2;
-  const x = (main.scrollLeft + px) / zoom, y = (main.scrollTop + py) / zoom;
-  zoom = next;
-  scrollPos = [x * zoom - px, y * zoom - py];
-  drawTree(route().id);
+let treeFocus;
+function drawTree(selected) {
+  const first = !graph;
+  graph ??= buildTree();
+  if (graph.box.parentNode !== main) main.replaceChildren(graph.box, graph.key);
+  graph.light(selected);
+  if (first) graph.start();
+  treeFocus = (id) => graph.focus(id);
 }
-main.addEventListener("wheel", (e) => {
-  if (route().view !== "tree" || !(e.ctrlKey || e.metaKey)) return;
-  e.preventDefault();
-  const b = main.getBoundingClientRect();
-  setZoom(e.deltaY < 0 ? 1 : -1, [e.clientX - b.left, e.clientY - b.top]);
-}, { passive: false });
 
 function dragToScroll(tree) {
   tree.addEventListener("pointerdown", (e) => {
@@ -812,7 +959,6 @@ const go = (v, id) => { location.hash = id ? `${v}/${encodeURIComponent(id)}` : 
 let last;
 function render() {
   const { view: v, id } = route();
-  if (last === "tree" && main.querySelector(".tree")) scrollPos = [main.scrollLeft, main.scrollTop];
   for (const b of document.querySelectorAll("[data-view]")) {
     b.classList.toggle("is-on", b.dataset.view === v);
     b.toggleAttribute("aria-current", b.dataset.view === v);
@@ -829,6 +975,7 @@ function render() {
   drawPanel(v === "ask" || v === "wall" ? null : id);
   for (const el of document.querySelectorAll(".life")) el.classList.toggle("on", el.dataset.id === id);
   if (v === "map") mapFocus?.(id);
+  if (v === "tree") treeFocus(id);
 }
 $("#views").addEventListener("click", (e) => { const b = e.target.closest("[data-view]"); if (b) { if (search.value) { search.value = ""; last = null; } go(b.dataset.view); render(); } });
 search.addEventListener("input", () => {
@@ -839,6 +986,16 @@ search.addEventListener("input", () => {
 addEventListener("keydown", (e) => {
   if (e.key === "Escape" && !viewer.open && !panel.hidden) go(route().view);
   if (e.key === "/" && document.activeElement !== search) { e.preventDefault(); search.focus(); }
+});
+addEventListener("keydown", (e) => {
+  const { view: v, id } = route();
+  if (v !== "tree" || !graph?.box.isConnected || viewer.open || e.ctrlKey || e.metaKey || e.altKey || e.target.matches("input, textarea")) return;
+  if (e.key.startsWith("Arrow")) { const to = graph.near(id, e.key); if (to) go("tree", to); }
+  else if (e.key === "+" || e.key === "=") graph.zoomBy(1.5);
+  else if (e.key === "-") graph.zoomBy(1 / 1.5);
+  else if (e.key === "0") graph.fitAll();
+  else return;
+  e.preventDefault();
 });
 addEventListener("hashchange", render);
 render();

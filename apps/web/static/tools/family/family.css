@@ -27,14 +27,16 @@ header h1 { font-size: var(--ld-h2); white-space: nowrap; }
 .lock p { font-size: var(--ld-ui); }
 
 /* Tree */
-.stage { position: relative; cursor: grab; }
-.stage.drag { cursor: grabbing; user-select: none; }
-.tree { position: relative; transform-origin: 0 0; }
+#main:has(> .graph) { display: grid; grid-template-rows: minmax(0, 1fr) auto; overflow: hidden; }
+.graph { position: relative; min-width: 0; overflow: hidden; cursor: grab; touch-action: none; user-select: none; }
+.graph.drag, .graph.drag .node { cursor: grabbing; }
+.cols { position: absolute; inset: 0 0 auto; height: 32px; background: var(--ld-bg); color: var(--ld-ink-3); pointer-events: none; }
+.cols span { position: absolute; left: 0; top: 8px; white-space: nowrap; }
+.tree { position: absolute; left: 0; top: 0; transform-origin: 0 0; --line: 1px; }
 .tree svg { position: absolute; inset: 0; pointer-events: none; }
-.tree path { fill: none; stroke: var(--ld-ink-4); }
+.tree path { fill: none; stroke: var(--ld-ink-4); stroke-width: var(--line); }
 .tree path.on { stroke: var(--ld-ink); }
-.col { position: absolute; top: 20px; color: var(--ld-ink-3); }
-.node { position: absolute; width: 220px; height: 100px; box-sizing: border-box; padding: 0; display: flex; flex-direction: column; line-height: 16px; text-align: left; background: var(--ld-bg); border: 1px solid var(--ld-ink-4); cursor: pointer; }
+.node { position: absolute; width: 220px; height: 100px; box-sizing: border-box; padding: 0; display: flex; flex-direction: column; line-height: 16px; text-align: left; background: var(--ld-bg); border: var(--line) solid var(--ld-ink-4); cursor: pointer; }
 .node b, .node span { display: block; font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .node span { color: var(--ld-ink-3); }
 .hand { flex: none; height: 44px; overflow: hidden; background: #0d0d0d; }
@@ -50,11 +52,16 @@ header h1 { font-size: var(--ld-h2); white-space: nowrap; }
 .node.maybe { border-style: dashed; border-color: var(--ld-ink-3); }
 .node.likely { border-color: var(--ld-ink-2); }
 .key .likely { border-color: var(--ld-ink-2); }
-.node:hover, .node.on { background: var(--ld-ink); color: var(--ld-bg); border-color: var(--ld-ink); }
-.node:hover span, .node.on span { color: #444; }
-.key .zoom { display: flex; gap: 4px; margin-right: 8px; }
+.node:hover { background: var(--ld-hover); border-color: var(--ld-ink); }
+.node.on { background: var(--ld-ink); color: var(--ld-bg); border-color: var(--ld-ink); }
+.node.on span { color: #444; }
+.tree.lit .node:not(.line):not(:hover) { opacity: .45; }
+.tree.far .node { height: 100px; margin-top: 0; justify-content: center; }
+.tree.far .hand, .tree.far .node span { display: none; }
+.tree.far .node b { font-size: 22px; line-height: 26px; white-space: normal; overflow-wrap: anywhere; max-height: 78px; }
+.key .zoom { position: static; flex: none; display: flex; gap: 4px; margin-right: 8px; }
 .key .zoom .ld-chip { min-width: 28px; }
-.key { position: sticky; left: 0; bottom: 0; box-sizing: border-box; width: 100%; display: flex; flex-wrap: wrap; gap: 4px 24px; background: var(--ld-bg); color: var(--ld-ink-3); padding: 12px var(--ld-gutter); border-top: 1px solid var(--ld-hover); }
+.key { position: sticky; left: 0; bottom: 0; box-sizing: border-box; width: 100%; display: flex; align-items: center; gap: 24px; overflow-x: auto; white-space: nowrap; scrollbar-width: none; background: var(--ld-bg); color: var(--ld-ink-3); padding: 12px var(--ld-gutter); border-top: 1px solid var(--ld-hover); }
 .key i { display: inline-block; width: 16px; height: 8px; margin-right: 8px; border: 1px solid var(--ld-ink-4); }
 .key .documented { border-color: var(--ld-ink); }
 .key .maybe { border-style: dashed; border-color: var(--ld-ink-3); }
