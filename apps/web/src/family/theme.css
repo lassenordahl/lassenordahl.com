@@ -1,0 +1,82 @@
+/* The design tokens and the few shared pieces. Greens and neutrals, thin rules, small corners, set like an atlas.
+   This file is the only place with colours. The map and anything else drawn without CSS read them with tokens.mjs. */
+:root {
+  color-scheme: light;
+  --paper: #f3f5ef;       /* behind everything */
+  --card: #fdfefb;        /* the panes */
+  /* Three strengths of line, and nothing in between: inside a pane, round a thing you can press, lines to follow. */
+  --rule: #d6ddd1;
+  --edge: #a9b8a9;
+  --rule-2: #8fa191;
+  --ink: #1c2620;
+  --ink-2: #4f5d53;       /* 6:1 on paper */
+  --green: #1f5a40;       /* the chosen one, links, the line home */
+  --green-2: #dcebdc;     /* behind their family, and behind a press */
+  --green-3: #edf4ea;
+  --accent: #a84a2c;      /* brick, green's opposite: only ever the one you chose, in every pane */
+  --accent-2: #f6e6dd;
+
+  /* A shade for each side of the family. Always beside its name, never the only sign. */
+  --side-0: #6f7f73;
+  --side-1: #1f5a40;
+  --side-2: #6f9a3c;
+  --side-3: #2f8f86;
+  --side-4: #a3ad5c;
+
+  /* The same, light enough to fill a small box with. */
+  --tint-0: #d5dcd5; --tint-1: #bdd5c7; --tint-2: #d3e2bc; --tint-3: #bfdfda; --tint-4: #e1e5c4;
+
+  /* Names the picture highlights (marks/) use. */
+  --tint: var(--green-2); --deep: var(--green); --mono: var(--text);
+
+  --map-land: #f5f6f0; --map-water: #cbdcd7; --map-wood: #dde7d2; --map-park: #e1ead7; --map-town: #e9ebe1;
+  --map-road: #ffffff; --map-edge: #dfe3d7; --map-border: #a9b5a8; --map-ink: #55625a; --map-sea: #54807a;
+
+  /* Brygada 1918 was cut in Poland, Schibsted Grotesk drawn for a Norwegian newspaper house. */
+  --head: "Brygada 1918 Variable", Georgia, serif;
+  --text: "Schibsted Grotesk Variable", system-ui, sans-serif;
+
+  --r: 5px;               /* anything with an edge */
+  --r-2: 3px;             /* what sits inside it */
+  --line: 1px solid var(--edge);
+  --shadow: 0 1px 2px rgba(28, 38, 32, .1), 0 2px 6px rgba(28, 38, 32, .1);
+  --shadow-2: 0 2px 6px rgba(28, 38, 32, .1), 0 12px 32px rgba(28, 38, 32, .18);
+  --head-h: 30px;         /* the line of names above the tree and its neighbours */
+  --tap: 36px;
+}
+@media (pointer: coarse) { :root { --tap: 44px; } }
+
+.side-0 { --side: var(--side-0); } .side-1 { --side: var(--side-1); } .side-2 { --side: var(--side-2); } .side-3 { --side: var(--side-3); } .side-4 { --side: var(--side-4); }
+
+*, *::before, *::after { box-sizing: border-box; }
+html { font: 16px/1.45 var(--text); color: var(--ink); background: var(--paper); -webkit-text-size-adjust: 100%; }
+body { margin: 0; }
+h1, h2, h3, h4, p, ul, ol, dl, dd, figure { margin: 0; padding: 0; }
+ul, ol { list-style: none; }
+h1, h2, h3 { font-family: var(--head); font-weight: 650; line-height: 1.15; }
+h4 { font-weight: 650; line-height: 1.3; }
+b { font-weight: 650; }
+button, input { font: inherit; color: inherit; }
+button { cursor: pointer; border: 0; background: none; padding: 0; text-align: left; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+button:disabled { opacity: .4; cursor: default; }
+a, .link, .where { color: var(--green); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+img { display: block; max-width: 100%; }
+[hidden] { display: none !important; }
+.icon { flex: none; display: block; }
+:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
+
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: var(--tap); padding: 0 11px; border: var(--line); border-radius: var(--r); background: var(--card); font-size: .94rem; line-height: 1.1; white-space: nowrap; }
+.btn:hover:not(:disabled) { border-color: var(--green); background: var(--green-3); }
+.btn:active:not(:disabled) { background: var(--green-2); }
+.btn.sq { width: var(--tap); padding: 0; }
+.btn.strong { background: var(--green); border-color: var(--green); color: #fff; }
+.btn.strong:hover:not(:disabled), .btn.strong:active:not(:disabled) { border-color: var(--green); background: #17472f; color: #fff; }
+/* How sure we are, and maybes: always a word. */
+.sure, .tag-maybe { display: inline-block; padding: 0 6px; border: var(--line); border-radius: var(--r-2); font-size: .84rem; line-height: 1.45; color: var(--ink-2); white-space: nowrap; }
+.sure.documented { background: var(--green-2); border-color: transparent; color: var(--green); }
+.sure.maybe, .tag-maybe { border-style: dashed; border-color: var(--ink-2); color: var(--ink); }
+
+.disc { flex: none; width: 34px; height: 34px; overflow: hidden; border-radius: var(--r-2); }
+.disc img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 20%; }
+.pic { background: var(--map-town); opacity: 0; transition: opacity .25s; }
+.pic.in { opacity: 1; }

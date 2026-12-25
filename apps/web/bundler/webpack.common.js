@@ -30,6 +30,7 @@ module.exports = {
       import: path.resolve(__dirname, "../src/skier/physics/snow/view.js"),
       filename: "tools/ski/snow/bundle.js",
     },
+    family: path.resolve(__dirname, "../src/family/main.jsx"),
     "skier-ragdoll": {
       import: path.resolve(__dirname, "../src/skier/physics/body/view.js"),
       filename: "tools/ski/ragdoll/bundle.js",
@@ -51,6 +52,8 @@ module.exports = {
       patterns: [
         {
           from: path.resolve(__dirname, "../static"),
+          // The family tool's plain data is private and only on Lasse's machine: never part of a build.
+          globOptions: { dot: true, ignore: ["**/tools/family/data/**"] },
           // A tool page's bundle.js keeps its name from one build to the next, and browsers hold on to it
           // for hours, while the hashed chunks it loads are replaced by every deploy: an old bundle then asks
           // for chunks that are gone and the tool fails to start. The page itself is always fetched fresh,
@@ -81,6 +84,12 @@ module.exports = {
       chunks: ['trains'],
       minify: true,
     }),
+    new HtmlWebpackPlugin({
+      template: path.resolve(__dirname, "../src/family/index.html"),
+      filename: 'tools/family/index.html',
+      chunks: ['family'],
+      minify: true,
+    }),
     new MiniCSSExtractPlugin({
       filename: "assets/[name].[contenthash].css",
       chunkFilename: "assets/[name].[contenthash].css",
@@ -93,6 +102,12 @@ module.exports = {
         test: /\.js$/,
         exclude: /node_modules/,
         use: ["babel-loader"],
+      },
+      // JSX (the family tree tool)
+      {
+        test: /\.jsx$/,
+        exclude: /node_modules/,
+        use: [{ loader: "babel-loader", options: { presets: [["@babel/preset-react", { runtime: "automatic" }]] } }],
       },
       // HTML
       {
