@@ -17,9 +17,11 @@
     <button class="ld-chip" data-view="map">Map</button>
     <button class="ld-chip" data-view="lives">Lives</button>
     <button class="ld-chip" data-view="wall">Pictures</button>
-    <button class="ld-chip" data-view="ask">Questions</button>
   </nav>
-  <input id="search" type="search" placeholder="Search" aria-label="Search people, places and records" autocomplete="off">
+  <div class="find">
+    <input id="search" type="search" placeholder="Search" aria-label="Search people, places and records" autocomplete="off" role="combobox" aria-controls="results" aria-expanded="false">
+    <div id="results" role="listbox" aria-label="Results" hidden></div>
+  </div>
 </header>
 <main id="main"></main>
 <aside id="panel" aria-label="Details" hidden></aside>

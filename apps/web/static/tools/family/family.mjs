@@ -1,5 +1,7 @@
 // Family tree. This repo is public, so the family data is only here encrypted.
-// { root, people[], places[], documents[], photos[], events[], questions[] }
+// { root, people[], places[], documents[], photos[], events[] }
+import { camera, fill } from "./camera.mjs";
+
 const $ = (s, el = document) => el.querySelector(s);
 const main = $("#main"), panel = $("#panel"), viewer = $("#viewer"), search = $("#search");
 
@@ -205,194 +207,197 @@ function layoutTree() {
   return { at, links };
 }
 
-// The tree is drawn once. After that only the camera (x, y, scale k) and the lit line change.
+// The tree is one canvas, so every zoom step is a single cheap redraw and nothing snaps between sizes.
+// Clear buttons lie on top of the boxes for clicks, the keyboard and screen readers.
 let graph;
+const FONT = getComputedStyle(document.body).fontFamily;
+const INK = { documented: "#fff", likely: "#aaa", maybe: "#888", family: "#666" };
+const smooth = (v, a, b) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
 function buildTree() {
   const { at, links } = layoutTree();
   const gens = Math.max(...[...at.values()].map((a) => a.gen)) + 1;
   const rows = Math.max(...[...at.values()].map((a) => a.y)) + 1;
   const w = PAD * 2 + gens * COL - 60, ht = TOP + rows * ROW + PAD;
-  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  svg.setAttribute("width", w);
-  svg.setAttribute("height", ht);
-  const paths = links.map(([child, parent]) => {
-    const a = at.get(child), b = at.get(parent);
-    const x1 = PAD + a.gen * COL + 220, y1 = TOP + a.y * ROW + 50;
-    const x2 = PAD + b.gen * COL, y2 = TOP + b.y * ROW + 50, mid = (x1 + x2) / 2;
-    const el = document.createElementNS(svg.namespaceURI, "path");
-    el.setAttribute("d", `M${x1} ${y1 + .5}H${mid + .5}V${y2 + .5}H${x2}`);
-    if (people.get(parent).maybe) el.classList.add("maybe");
-    svg.append(el);
-    return { child, parent, el };
-  });
-  const tree = h("div", { class: "tree", style: `width:${w}px;height:${ht}px` }, svg);
-  const nodes = new Map();
-  for (const [id, a] of at) {
-    const p = people.get(id);
-    const el = h("button", {
-      class: `node ${status(p)}${p.name_file ? "" : " bare"}`,
-      style: `left:${PAD + a.gen * COL}px;top:${TOP + a.y * ROW}px`,
-      title: p.name,
-      onclick: () => go("tree", id),
-    }, p.name_file && h("div", { class: "hand" }, nameOf(p)), h("div", { class: "who" }, h("b", {}, p.name), h("span", {}, [life(p), maybesOf(p).length && count(maybesOf(p).length)].filter(Boolean).join(", "))));
-    nodes.set(id, el);
-    tree.append(el);
+  const canvas = h("canvas"), ctx = canvas.getContext("2d");
+  ctx.font = `100px ${FONT}`;
+  const wide = () => { ctx.font = `100px ${FONT}`; return ctx.measureText("0").width / 100; };
+  // Two ways to letter a box: close up, the name in full on one line; far out, only the name, as large as it fits.
+  const SMALL = 11, LARGE = 22, ROOM = 196;
+  function letter(p, char) {
+    const fit = Math.floor(ROOM / (SMALL * char)), cut = (s) => (s.length > fit ? `${s.slice(0, fit - 1)}…` : s);
+    const across = Math.floor(ROOM / (LARGE * char)), large = [];
+    for (let word of p.name.split(" ")) {
+      if (large.length && `${large.at(-1)} ${word}`.length <= across) { large[large.length - 1] += ` ${word}`; continue; }
+      for (; word.length > across; word = word.slice(across)) large.push(word.slice(0, across));
+      large.push(word);
+    }
+    return { name: cut(p.name), life: cut([life(p), maybesOf(p).length && count(maybesOf(p).length)].filter(Boolean).join(", ")), large: large.slice(0, 3) };
   }
+  const tree = h("div", { class: "tree", style: `width:${w}px;height:${ht}px` });
+  const nodes = [...at].map(([id, a]) => {
+    const p = people.get(id);
+    const node = { id, p, kind: status(p), x: PAD + a.gen * COL, y: TOP + a.y * ROW };
+    node.el = h("button", { class: "node", style: `left:${node.x}px;top:${node.y}px`, title: `${p.name}, ${life(p)}`, onclick: () => go("tree", id) });
+    tree.append(node.el);
+    return node;
+  });
+  const nodeOf = new Map(nodes.map((n) => [n.id, n])), nodeAt = new Map(nodes.map((n) => [n.el, n]));
+  const letterAll = () => { const char = wide(); for (const n of nodes) n.text = letter(n.p, char); };
+  letterAll();
   // The headings stay at the top and keep their size at every zoom.
-  const cols = Array.from({ length: gens }, (_, g) => h("span", {}));
-  const box = h("div", { class: "graph" }, tree, h("div", { class: "cols" }, cols));
+  const cols = Array.from({ length: gens }, () => h("span", {}));
+  const box = h("div", { class: "graph" }, canvas, tree, h("div", { class: "cols" }, cols));
   const key = h("div", { class: "key" },
     h("div", { class: "zoom" },
-      h("button", { class: "ld-chip", "aria-label": "Zoom out", onclick: () => zoomBy(1 / 1.5) }, "−"),
-      h("button", { class: "ld-chip", "aria-label": "Zoom in", onclick: () => zoomBy(1.5) }, "+"),
+      h("button", { class: "ld-chip", "aria-label": "Zoom out", onclick: () => cam.zoomBy(1 / 1.6) }, "−"),
+      h("button", { class: "ld-chip", "aria-label": "Zoom in", onclick: () => cam.zoomBy(1.6) }, "+"),
       h("button", { class: "ld-chip", onclick: () => fitAll() }, "Whole tree")),
     Object.entries(CONFIDENCE).filter(([k]) => data.people.some((p) => status(p) === k)).map(([k, v]) => h("span", {}, h("i", { class: k }), v)));
 
-  const MAX = 2, still = matchMedia("(prefers-reduced-motion: reduce)");
-  const cam = { x: 0, y: 0, k: 1 }, to = { x: 0, y: 0, k: 1 };
-  let frame = 0, then = 0;
-  const size = () => [box.clientWidth, box.clientHeight];
-  const whole = () => { const [vw, vh] = size(); return Math.min(1, vw / w, vh / ht); };
-  function paint() {
-    tree.style.transform = `translate(${cam.x}px,${cam.y}px) scale(${cam.k})`;
-    // Lines keep at least one screen pixel, so the shape stays visible from far away.
-    tree.style.setProperty("--line", `${Math.max(1, 1 / cam.k)}px`);
-    // Far out, a box holds only the name, as large as it fits.
-    tree.classList.toggle("far", cam.k < .62);
+  let line = new Set(), chosen = null, hover = null;
+  // A handwritten name is decrypted the first time its box is seen close up.
+  function hand(n) {
+    if (n.hand === undefined) {
+      n.hand = null;
+      pictureUrl(n.p.name_file).then(async (src) => { const img = new Image(); img.src = src; await img.decode(); n.hand = img; cam.repaint(); }).catch(() => {});
+    }
+    return n.hand;
+  }
+  function paint({ x, y, k }, moving) {
+    const d = fill(canvas, box), [vw, vh] = cam.size(), px = Math.max(1, Math.round(d)) / d;
+    // At rest, edges sit on whole pixels and look sharp. In motion they don't, or they would jitter.
+    const snap = moving ? (v) => v : (v) => Math.round(v * d) / d;
+    ctx.setTransform(d, 0, 0, d, 0, 0);
+    ctx.clearRect(0, 0, vw, vh);
+    tree.style.transform = `translate(${x}px,${y}px) scale(${k})`;
+
+    ctx.lineWidth = px;
+    const nudge = Math.round(d) % 2 ? .5 / d : 0;
+    const wires = (list, color, dash) => {
+      ctx.strokeStyle = color;
+      ctx.setLineDash(dash ? [4 * k, 4 * k] : []);
+      ctx.beginPath();
+      for (const [child, parent] of list) {
+        const a = nodeOf.get(child), b = nodeOf.get(parent);
+        const x1 = (a.x + 220) * k + x, x2 = b.x * k + x, y1 = (a.y + 50) * k + y, y2 = (b.y + 50) * k + y;
+        if (x2 < 0 || x1 > vw || Math.max(y1, y2) < 0 || Math.min(y1, y2) > vh) continue;
+        const m = snap((x1 + x2) / 2) + nudge, top = snap(y1) + nudge, end = snap(y2) + nudge;
+        ctx.moveTo(x1, top); ctx.lineTo(m, top); ctx.lineTo(m, end); ctx.lineTo(x2, end);
+      }
+      ctx.stroke();
+    };
+    const on = ([a, b]) => line.has(a) && line.has(b), doubt = ([, b]) => !!people.get(b).maybe;
+    for (const dash of [false, true]) {
+      wires(links.filter((l) => !on(l) && doubt(l) === dash), "#666", dash);
+      wires(links.filter((l) => on(l) && doubt(l) === dash), "#fff", dash);
+    }
+
+    const near = smooth(k, .5, .68), far = 1 - smooth(k, .44, .6), legible = smooth(LARGE * k, 3, 6);
+    const seen = nodes.filter((n) => n.x * k + x < vw && (n.x + 220) * k + x > 0 && n.y * k + y < vh && (n.y + 100) * k + y > 0);
+    const dim = (n) => (line.size && !line.has(n.id) && n.id !== hover ? .45 : 1);
+    for (const n of seen) {
+      // Without handwriting a box is shorter close up.
+      const inset = n.p.name_file ? 0 : 23 * near;
+      const l = snap(n.x * k + x), t = snap((n.y + inset) * k + y), bw = snap(220 * k), bh = snap((100 - 2 * inset) * k);
+      n.at = [l, t, bh];
+      ctx.globalAlpha = dim(n);
+      const lit = n.id === chosen || n.id === hover;
+      if (lit) { ctx.fillStyle = n.id === chosen ? "#fff" : "#222"; ctx.fillRect(l, t, bw, bh); }
+      else if (legible < 1) {
+        // Too far out to read: the boxes fill in, so the shape of the family still shows.
+        ctx.globalAlpha = dim(n) * .5 * (1 - legible);
+        ctx.fillStyle = INK[n.kind];
+        ctx.fillRect(l, t, bw, bh);
+        ctx.globalAlpha = dim(n);
+      }
+      if (near && n.p.name_file) {
+        const img = hand(n);
+        ctx.globalAlpha = dim(n) * near;
+        ctx.fillStyle = "#0d0d0d";
+        ctx.fillRect(l, t, bw, 44 * k);
+        if (img) ctx.drawImage(img, l, t, bw, 44 * k);
+        ctx.globalAlpha = dim(n);
+      }
+      ctx.setLineDash(n.kind === "maybe" ? [4 * k, 4 * k] : []);
+      ctx.strokeStyle = lit ? "#fff" : INK[n.kind];
+      ctx.strokeRect(l + px / 2, t + px / 2, bw - px, bh - px);
+    }
+    ctx.textBaseline = "middle";
+    if (near) {
+      ctx.font = `${SMALL * k}px ${FONT}`;
+      for (const n of seen) {
+        const [l, t, bh] = n.at, mid = n.p.name_file ? t + 72 * k : t + bh / 2;
+        ctx.globalAlpha = dim(n) * near;
+        ctx.fillStyle = n.id === chosen ? "#000" : "#fff";
+        ctx.fillText(n.text.name, l + 12 * k, mid - 8 * k);
+        ctx.fillStyle = n.id === chosen ? "#444" : "#888";
+        ctx.fillText(n.text.life, l + 12 * k, mid + 8 * k);
+      }
+    }
+    if (far && legible) {
+      ctx.font = `${LARGE * k}px ${FONT}`;
+      for (const n of seen) {
+        const [l, t, bh] = n.at;
+        ctx.globalAlpha = dim(n) * far * legible;
+        ctx.fillStyle = n.id === chosen ? "#000" : "#fff";
+        n.text.large.forEach((s, i, all) => ctx.fillText(s, l + 12 * k, t + bh / 2 + (i - (all.length - 1) / 2) * 26 * k));
+      }
+    }
+    ctx.globalAlpha = 1;
     cols.forEach((c, g) => {
-      const text = COL * cam.k > 190 ? GENS[g] ?? `${g - 2} × great-grandparents` : COL * cam.k > 34 ? (g < 3 ? ["You", "P", "GP"][g] : `${g - 2}×`) : "";
+      const text = COL * k > 190 ? GENS[g] ?? `${g - 2} × great-grandparents` : COL * k > 34 ? (g < 3 ? ["You", "P", "GP"][g] : `${g - 2}×`) : "";
       if (c.textContent !== text) c.textContent = text;
-      c.style.transform = `translateX(${cam.x + (PAD + g * COL) * cam.k}px)`;
+      c.style.transform = `translateX(${x + (PAD + g * COL) * k}px)`;
     });
   }
-  // Keep part of the tree in view, however far someone drags.
-  function hold(c) {
-    const [vw, vh] = size(), mx = vw / 2, my = vh / 2;
-    c.x = Math.min(mx, Math.max(mx - w * c.k, c.x));
-    c.y = Math.min(my, Math.max(my - ht * c.k, c.y));
+  const whole = () => { const [vw, vh] = cam.size(); return Math.min(1, vw / w, vh / ht); };
+  const cam = camera(box, {
+    min: () => whole() * .3, max: () => 4, paint,
+    // Some of the tree stays in view, however far someone drags.
+    hold(c) {
+      const [vw, vh] = cam.size(), gx = Math.min(120, w * c.k), gy = Math.min(120, ht * c.k);
+      return { k: c.k, x: Math.min(vw - gx, Math.max(gx - w * c.k, c.x)), y: Math.min(vh - gy, Math.max(gy - ht * c.k, c.y)) };
+    },
+  });
+  new ResizeObserver(() => { if (box.clientWidth) cam.repaint(); }).observe(box);
+  document.fonts.load(`11px ${FONT}`).then(() => { letterAll(); cam.repaint(); }, () => {});
+  function fitAll() {
+    const [vw, vh] = cam.size(), k = whole() * .96;
+    cam.fly({ k, x: (vw - w * k) / 2, y: (vh - ht * k) / 2 });
   }
-  function step(now) {
-    const f = 1 - Math.exp(-Math.min(50, now - then) / 70);
-    then = now;
-    // Move the scale by ratio and the position with it, so the point being zoomed on stays put.
-    const k0 = cam.k, k1 = Math.abs(to.k / k0 - 1) < .0005 ? to.k : k0 * (to.k / k0) ** f;
-    const t = Math.abs(to.k - k0) < 1e-9 ? f : (k1 - k0) / (to.k - k0);
-    cam.x += (to.x - cam.x) * t;
-    cam.y += (to.y - cam.y) * t;
-    cam.k = k1;
-    const done = cam.k === to.k && Math.hypot(to.x - cam.x, to.y - cam.y) < .3;
-    if (done) Object.assign(cam, to);
-    paint();
-    frame = done ? 0 : requestAnimationFrame(step);
-  }
-  function glide(next, now) {
-    Object.assign(to, next);
-    hold(to);
-    if (now || still.matches) {
-      cancelAnimationFrame(frame);
-      frame = 0;
-      Object.assign(cam, to);
-      paint();
-    } else if (!frame) { then = performance.now(); frame = requestAnimationFrame(step); }
-  }
-  function zoomBy(f, px = size()[0] / 2, py = size()[1] / 2, now) {
-    const k = Math.min(MAX, Math.max(whole() * .8, to.k * f)), r = k / to.k;
-    glide({ k, x: px - (px - to.x) * r, y: py - (py - to.y) * r }, now);
-  }
-  function fitAll(now) {
-    const [vw, vh] = size(), k = whole();
-    glide({ k, x: (vw - w * k) / 2, y: (vh - ht * k) / 2 }, now);
-  }
-  // Bring a person into the part the panel leaves free, moving only if they are out of it.
+  // Bring a person to the middle of the part the panel leaves free, close enough to read.
   function focus(id, now) {
-    const a = at.get(id);
-    if (!a) return;
-    const phone = innerWidth <= 900, [vw, full] = size(), vh = full * (phone && !panel.hidden ? .35 : 1);
-    const k = now ? to.k : Math.max(.75, to.k);
-    const wx = PAD + a.gen * COL, wy = TOP + a.y * ROW;
-    const x = to.x + wx * to.k, y = to.y + wy * to.k;
-    if (!now && k === to.k && x >= 24 && x + 220 * k <= vw - 24 && y >= 48 && y + 100 * k <= vh - 24) return;
-    glide({ k, x: vw / 2 - (wx + 110) * k, y: vh / 2 - (wy + 50) * k }, now);
+    const n = nodeOf.get(id);
+    if (!n) return;
+    const [vw, vh] = cam.size(), room = innerWidth <= 900 && !panel.hidden ? .4 : 1, k = Math.max(1, cam.cam.k);
+    cam[now ? "set" : "fly"]({ k, x: vw / 2 - (n.x + 110) * k, y: vh * room / 2 - (n.y + 50) * k });
   }
-
-  box.addEventListener("wheel", (e) => {
-    e.preventDefault();
-    const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? size()[1] : 1;
-    const r = box.getBoundingClientRect();
-    // A pinch sends many small steps and a wheel few large ones; the cap makes both feel alike.
-    if (e.ctrlKey || e.metaKey) return zoomBy(Math.exp(-Math.max(-30, Math.min(30, e.deltaY * unit)) * .01), e.clientX - r.left, e.clientY - r.top);
-    const side = e.shiftKey && !e.deltaX;
-    glide({ k: to.k, x: to.x - (side ? e.deltaY : e.deltaX) * unit, y: to.y - (side ? 0 : e.deltaY) * unit });
-  }, { passive: false });
-  // Drag from anywhere, boxes included; two fingers pinch. A press that moves is not a click.
-  const held = new Map();
-  let moved = false, speed = [0, 0], stamp = 0;
-  box.addEventListener("pointerdown", (e) => {
-    if (e.pointerType === "mouse" && e.button) return;
-    if (!held.size) moved = false;
-    held.set(e.pointerId, [e.clientX, e.clientY]);
-    speed = [0, 0];
-    glide({ ...cam }, true);
-  });
-  addEventListener("pointermove", (e) => {
-    const was = held.get(e.pointerId);
-    if (!was) return;
-    const now = [e.clientX, e.clientY];
-    if (!moved) {
-      if (Math.hypot(now[0] - was[0], now[1] - was[1]) < 5 && held.size < 2) return;
-      moved = true;
-      box.classList.add("drag");
-    }
-    held.set(e.pointerId, now);
-    const other = [...held].find(([id]) => id !== e.pointerId)?.[1];
-    if (other) {
-      const r = box.getBoundingClientRect(), d = (p) => Math.hypot(p[0] - other[0], p[1] - other[1]);
-      const from = [(was[0] + other[0]) / 2, (was[1] + other[1]) / 2], mid = [(now[0] + other[0]) / 2, (now[1] + other[1]) / 2];
-      glide({ k: to.k, x: to.x + mid[0] - from[0], y: to.y + mid[1] - from[1] }, true);
-      return zoomBy(d(now) / Math.max(1, d(was)), mid[0] - r.left, mid[1] - r.top, true);
-    }
-    const dx = now[0] - was[0], dy = now[1] - was[1], dt = Math.max(1, e.timeStamp - stamp);
-    stamp = e.timeStamp;
-    speed = [speed[0] * .6 + dx / dt * .4, speed[1] * .6 + dy / dt * .4];
-    glide({ k: to.k, x: to.x + dx, y: to.y + dy }, true);
-  });
-  const drop = (e) => {
-    if (!held.delete(e.pointerId) || held.size) return;
-    box.classList.remove("drag");
-    // Let go while moving and it coasts to a stop.
-    if (moved && e.type === "pointerup" && e.timeStamp - stamp < 60) glide({ k: to.k, x: to.x + speed[0] * 120, y: to.y + speed[1] * 120 });
-  };
-  addEventListener("pointerup", drop);
-  addEventListener("pointercancel", drop);
-  box.addEventListener("click", (e) => { if (moved && e.detail) { e.preventDefault(); e.stopPropagation(); } moved = false; }, true);
+  tree.addEventListener("pointerover", (e) => { if (e.pointerType === "mouse") { hover = nodeAt.get(e.target)?.id ?? null; cam.repaint(); } });
+  tree.addEventListener("pointerleave", () => { hover = null; cam.repaint(); });
   // Tabbing to a box off screen: move the camera there, not the clipped element's own scroll.
   box.addEventListener("focusin", (e) => {
     box.scrollTo(0, 0);
-    if (!e.target.matches(":focus-visible")) return;
-    for (const [id, el] of nodes) if (el === e.target) focus(id);
+    if (e.target.matches(":focus-visible")) focus(nodeAt.get(e.target)?.id);
   });
   box.addEventListener("scroll", () => box.scrollTo(0, 0));
 
   // Light the whole line through a person: back to their ancestors and down to you.
   const childOf = new Map(links.map(([c, p]) => [p, c]));
-  function light(selected) {
-    const line = new Set();
-    const up = (id) => { line.add(id); people.get(id)?.parents?.forEach(up); };
-    if (at.has(selected)) {
-      up(selected);
-      for (let id = selected; id; id = childOf.get(id)) line.add(id);
+  function light(id) {
+    line = new Set();
+    chosen = nodeOf.has(id) ? id : null;
+    const up = (x) => { line.add(x); people.get(x)?.parents?.forEach(up); };
+    if (chosen) {
+      up(chosen);
+      for (let x = chosen; x; x = childOf.get(x)) line.add(x);
     }
-    tree.classList.toggle("lit", line.size > 0);
-    for (const [id, el] of nodes) el.classList.toggle("line", line.has(id));
-    for (const { child, parent, el } of paths) el.classList.toggle("on", line.has(child) && line.has(parent));
-    for (const [id, el] of nodes) el.classList.toggle("on", id === selected);
+    cam.repaint();
   }
   // First sight: you on the left, with the first few generations around you.
   function start() {
-    const near = [...at.values()].filter((a) => a.gen < 4), ys = near.map((a) => TOP + a.y * ROW);
-    const [vw, vh] = size(), top = Math.min(...ys), k = Math.min(1, Math.max(.35, Math.min(vh / (Math.max(...ys) + 100 - top + 80), vw / (4 * COL))));
-    const me = TOP + at.get(data.root).y * ROW + 50;
-    glide({ k, x: 0, y: vh / 2 - me * k }, true);
+    const ys = nodes.filter((n) => n.x < PAD + 4 * COL).map((n) => n.y);
+    const [vw, vh] = cam.size(), k = Math.min(1, Math.max(.35, Math.min(vh / (Math.max(...ys) - Math.min(...ys) + 180), vw / (4 * COL))));
+    cam.set({ k, x: 0, y: vh / 2 - (nodeOf.get(data.root).y + 50) * k });
   }
   // Arrow keys: right to a parent, left to the child, up and down within a generation.
   function near(id, key) {
@@ -403,17 +408,29 @@ function buildTree() {
     const d = key === "ArrowUp" ? -1 : 1;
     return [...at].filter(([, b]) => b.gen === a.gen && (b.y - a.y) * d > 0).sort((p, q) => (p[1].y - q[1].y) * d)[0]?.[0];
   }
-  return { box, key, light, focus, start, near, zoomBy, fitAll };
+  return { box, key, light, focus, start, near, has: (id) => at.has(id), zoomBy: cam.zoomBy, fitAll };
 }
-
-let treeFocus;
-function drawTree(selected) {
-  const first = !graph;
+// The tree only draws ancestors (and your siblings). For anyone else, the closest relative who is in it.
+function spotFor(id) {
+  if (!people.has(id) || graph.has(id)) return id;
+  for (const queue = [id], seen = new Set(queue); queue.length;) {
+    const x = queue.shift(), p = people.get(x);
+    if (graph.has(x)) return x;
+    for (const n of [...(p.spouses ?? []), ...(p.parents ?? []), ...data.people.filter((c) => c.parents?.includes(x) || c.spouses?.includes(x)).map((c) => c.id)])
+      if (people.has(n) && !seen.has(n)) { seen.add(n); queue.push(n); }
+  }
+  return null;
+}
+let started = false;
+function drawTree(id) {
   graph ??= buildTree();
   if (graph.box.parentNode !== main) main.replaceChildren(graph.box, graph.key);
-  graph.light(selected);
-  if (first) graph.start();
-  treeFocus = (id) => graph.focus(id);
+  if (!started) graph.start();
+  graph.light(spotFor(id));
+}
+function focusTree(id) {
+  graph.focus(spotFor(id), !started);
+  started = true;
 }
 
 function dragToScroll(tree) {
@@ -434,7 +451,7 @@ function dragToScroll(tree) {
 // ---- Map: Natural Earth outlines on a canvas, in web mercator (0..1).
 const mx = (lon) => (lon + 180) / 360;
 const my = (lat) => .5 - Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360)) / (2 * Math.PI);
-let world, view, mapStop, mapFocus, mapYear = null;
+let atlas, mapYear = null;
 
 // Where each person was, by the dated records: birth, records they appear in, death.
 // A move happened some time before the first record in the new place.
@@ -454,35 +471,57 @@ function whereIn(id, year) {
   if (!p.living && year > (yearOf(p.died?.date) ?? list.at(-1).year + 5)) return null;
   return list.findLast((x) => x.year <= year)?.place;
 }
+// Kilometres between two places.
+function apart(a, b) {
+  const r = Math.PI / 180, s = Math.sin((b.lat - a.lat) * r / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin((b.lon - a.lon) * r / 2) ** 2;
+  return 12742 * Math.asin(Math.sqrt(s));
+}
 
-async function drawMap() {
-  world ??= (await (await fetch("world.json")).json()).map((c) => {
+// Each outline in five levels of detail. A level is used while the points it leaves out are under a pixel apart.
+const DETAIL = [1e-3, 4e-4, 1.6e-4, 6.4e-5, 0];
+function outline(c) {
+  const rings = c.r.map((r) => {
+    let x = 0, y = 0;
+    const out = [];
+    for (let i = 0; i < r.length; i += 2) { x += r[i]; y += r[i + 1]; out.push([mx(x / 100), my(Math.min(84, y / 100))]); }
+    return out;
+  });
+  const all = rings.flat(), edge = (i, f) => all.reduce((m, p) => f(m, p[i]), all[0][i]);
+  const paths = DETAIL.map((gap) => {
     const path = new Path2D();
-    for (const r of c.r) {
-      let x = 0, y = 0;
-      for (let i = 0; i < r.length; i += 2) {
-        x += r[i]; y += r[i + 1];
-        path[i ? "lineTo" : "moveTo"](mx(x / 100), my(Math.min(84, y / 100)));
-      }
+    for (const ring of rings) {
+      const kept = [ring[0]];
+      for (const p of ring) { const q = kept.at(-1); if (Math.max(Math.abs(p[0] - q[0]), Math.abs(p[1] - q[1])) > gap) kept.push(p); }
+      if (kept.length < 3) continue;
+      kept.forEach((p, i) => path[i ? "lineTo" : "moveTo"](p[0], p[1]));
       path.closePath();
     }
-    return { name: c.n, x: mx(c.x), y: my(c.y), path };
+    return path;
   });
-  if (route().view !== "map") return;
+  return { x0: edge(0, Math.min), x1: edge(0, Math.max), y0: edge(1, Math.min), y1: edge(1, Math.max), paths };
+}
 
+async function buildMap() {
+  const world = (await (await fetch("world.json")).json()).filter((c) => c.r.length).map(outline);
   const canvas = h("canvas"), ctx = canvas.getContext("2d");
-  const box = h("div", { class: "map" }, canvas);
-  const shown = data.places.filter((p) => p.lat != null);
-  const total = (p) => new Set([...linked(p.id).people, ...linked(p.id).docs.map((d) => d.id)]).size;
-  const home = shown.filter((p) => p.lon > -30);
-  let here = new Map();
-  const count = (p) => (mapYear == null ? total(p) : here.get(p.id) ?? 0);
-  const pins = h("div"), pinOf = new Map();
+  const spots = data.places.filter((p) => p.lat != null).map((p) => ({ p, id: p.id, x: mx(p.lon), y: my(p.lat), folk: linked(p.id).people }));
+  const spotOf = new Map(spots.map((s) => [s.id, s]));
+  const home = spots.filter((s) => s.p.lon > -30);
+  let here = new Map(), who = null, chosen = new Set();
+
+  // A town is its picture with the name beside it.
+  const town = (id) => photosOf(id).find((f) => !f.people);
+  const pins = h("div", { class: "pins" });
+  for (const s of spots) {
+    const f = town(s.id);
+    s.pin = h("button", { class: "pin off", tabindex: -1, onclick: () => go("map", s.id) }, f ? picture(small(f.file), "") : h("i", {}), h("span", {}, h("b", {}), h("small", {})));
+    pins.append(s.pin);
+  }
   const buttons = h("div", { class: "zoom" },
-    h("button", { class: "ld-chip", onclick: () => fit(home) }, "Europe"),
-    h("button", { class: "ld-chip", onclick: () => fit(shown) }, "All"),
-    h("button", { class: "ld-chip", "aria-label": "Zoom out", onclick: () => zoom(1 / 1.6) }, "−"),
-    h("button", { class: "ld-chip", "aria-label": "Zoom in", onclick: () => zoom(1.6) }, "+"));
+    h("button", { class: "ld-chip", onclick: () => cam.fly(fit(home)) }, "Europe"),
+    h("button", { class: "ld-chip", onclick: () => cam.fly(fit(spots)) }, "All"),
+    h("button", { class: "ld-chip", "aria-label": "Zoom out", onclick: () => cam.zoomBy(1 / 1.8) }, "−"),
+    h("button", { class: "ld-chip", "aria-label": "Zoom in", onclick: () => cam.zoomBy(1.8) }, "+"));
   const years = events.map((e) => yearOf(e.date)).filter(Boolean), Y0 = Math.min(...years), Y1 = Math.max(...years);
   const slide = h("input", { type: "range", min: Y0, max: Y1, step: 1, "aria-label": "Year" });
   const said = h("div", { class: "said" }), big = h("b", { class: "year" }), playB = h("button", { class: "ld-chip" }, "Play the years"), allB = h("button", { class: "ld-chip" }, "All years");
@@ -500,7 +539,8 @@ async function drawMap() {
       const d = docs.get(e.doc);
       return h("button", { onclick: () => { pause(); if (d) openDoc(d.id); else go("map", e.people[0]); } }, d?.file && picture(small(d.file), ""), h("span", {}, h("b", {}, e.title), [yearOf(e.date), e.place && placeName(e.place)].filter(Boolean).join(", ")));
     }));
-    draw();
+    grouped = null;
+    cam.repaint();
   }
   playB.addEventListener("click", () => {
     if (timer) return pause();
@@ -510,134 +550,115 @@ async function drawMap() {
   });
   allB.addEventListener("click", () => { pause(); setYear(null); });
   slide.addEventListener("input", () => { pause(); setYear(Number(slide.value)); });
-  const time = h("div", { class: "time" }, said, h("div", {}, big, playB, allB, slide));
-  box.append(pins, buttons, time, h("div", { class: "credit" }, "Natural Earth. Today's borders."));
-  main.replaceChildren(box);
+  const time = h("div", { class: "time", "data-still": true }, said, h("div", {}, big, playB, allB, slide));
+  buttons.dataset.still = "";
+  const box = h("div", { class: "map" }, canvas, pins, buttons, time, h("div", { class: "credit" }, "Natural Earth. Today's borders."));
 
-  let W = 0, H = 0, sized = false;
-  function fit(list) {
-    const xs = list.map((p) => mx(p.lon)), ys = list.map((p) => my(p.lat));
-    if (!xs.length) { view = { x: .5, y: .35, k: W }; return draw(); }
-    const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
-    const k = Math.min((W - 160) / Math.max(x1 - x0, .01), (H - 260) / Math.max(y1 - y0, .01), 60000);
-    view = { x: (x0 + x1) / 2, y: (y0 + y1) / 2 + 24 / k, k };
-    draw();
+  // Towns that would overlap share one pin. This is worked out for steps of zoom, not for every frame,
+  // so pins hold still while the map moves. What was picked always gets its own pin.
+  const APART = [138, 50];
+  let grouped = null;
+  function group(k) {
+    const step = Math.round(Math.log2(k) * 2) / 2;
+    if (grouped === step) return;
+    grouped = step;
+    const at = 2 ** step, n = (s) => (mapYear == null ? s.folk.length : here.get(s.id) ?? 0), groups = [];
+    const rank = (s) => (chosen.has(s.id) ? 1e6 : 0) + (town(s.id) ? 1e3 : 0) + n(s);
+    for (const s of [...spots].sort((a, b) => rank(b) - rank(a))) {
+      const into = groups.find(([g]) => Math.abs(g.x - s.x) * at < APART[0] && Math.abs(g.y - s.y) * at < APART[1]);
+      if (into) into.push(s); else groups.push([s]);
+    }
+    const lead = new Map(groups.map((g) => [g[0], g]));
+    for (const s of spots) {
+      const g = lead.get(s);
+      s.pin.classList.toggle("off", !g);
+      s.pin.tabIndex = g ? 0 : -1;
+      if (!g) continue;
+      const sum = mapYear == null ? new Set(g.flatMap((x) => x.folk)).size : g.reduce((t, x) => t + n(x), 0);
+      s.pin.classList.toggle("on", chosen.has(s.id));
+      s.pin.classList.toggle("empty", !sum || (chosen.size > 0 && !chosen.has(s.id)));
+      $("b", s.pin).textContent = s.p.name.split(",")[0] + (g.length > 1 ? ` +${g.length - 1}` : "");
+      $("small", s.pin).textContent = sum ? `${sum} ${sum === 1 ? "person" : "people"}` : "";
+      s.pin.title = g.map((x) => x.p.name).join("\n");
+    }
   }
-  function zoom(f, px = W / 2, py = H / 2) {
-    const k = Math.max(300, Math.min(400000, view.k * f));
-    view.x += (px - W / 2) * (1 / view.k - 1 / k);
-    view.y += (py - H / 2) * (1 / view.k - 1 / k);
-    view.k = k;
-    draw();
-  }
-  function draw() {
-    const dpr = devicePixelRatio;
+
+  function paint({ x, y, k }) {
+    const d = fill(canvas, box), [vw, vh] = cam.size();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, canvas.width, canvas.height);
-    const k = view.k * dpr;
-    ctx.setTransform(k, 0, 0, k, canvas.width / 2 - view.x * k, canvas.height / 2 - view.y * k);
-    ctx.lineWidth = 1 / view.k;
+    ctx.setTransform(k * d, 0, 0, k * d, x * d, y * d);
+    ctx.lineWidth = 1 / k;
     ctx.fillStyle = "#161616";
     ctx.strokeStyle = "#444";
-    for (const c of world) { ctx.fill(c.path, "evenodd"); ctx.stroke(c.path); }
-
+    const level = DETAIL.findIndex((gap) => gap * k <= .7);
+    for (const c of world) {
+      if (c.x1 * k + x < 0 || c.x0 * k + x > vw || c.y1 * k + y < 0 || c.y0 * k + y > vh) continue;
+      ctx.fill(c.paths[level], "evenodd");
+      ctx.stroke(c.paths[level]);
+    }
     // Journeys, as arcs. With a year set, the latest moves are bright and the older ones fade.
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const spot = (id) => { const p = places.get(id); return [(mx(p.lon) - view.x) * view.k + W / 2, (my(p.lat) - view.y) * view.k + H / 2]; };
-    const who = people.has(route().id) ? route().id : null;
+    ctx.setTransform(d, 0, 0, d, 0, 0);
+    ctx.strokeStyle = "#fff";
     for (const m of moves) {
       if (mapYear != null && m.year > mapYear) continue;
-      const [x1, y1] = spot(m.from), [x2, y2] = spot(m.to), dx = x2 - x1, dy = y2 - y1;
-      const age = mapYear == null ? 20 : mapYear - m.year;
-      ctx.globalAlpha = who ? (m.id === who ? 1 : .08) : Math.max(.3, 1 - age / 14);
-      ctx.strokeStyle = "#fff";
-      ctx.lineWidth = m.id === who ? 1.5 : 1;
+      const a = spotOf.get(m.from), b = spotOf.get(m.to);
+      const x1 = a.x * k + x, y1 = a.y * k + y, x2 = b.x * k + x, y2 = b.y * k + y, dx = x2 - x1, dy = y2 - y1;
+      ctx.globalAlpha = who ? (m.id === who ? 1 : .08) : mapYear == null ? .3 : Math.max(.3, 1 - (mapYear - m.year) / 14);
+      ctx.lineWidth = m.id === who ? 2 : 1;
       ctx.beginPath();
       ctx.moveTo(x1, y1);
       ctx.quadraticCurveTo((x1 + x2) / 2 + dy * .18, (y1 + y2) / 2 - dx * .18, x2, y2);
       ctx.stroke();
     }
     ctx.globalAlpha = 1;
-
-    // Pins that would overlap share one marker; it splits as you zoom in.
-    const groups = [];
-    for (const p of [...shown].sort((a, b) => count(b) - count(a))) {
-      const x = (mx(p.lon) - view.x) * view.k + W / 2, y = (my(p.lat) - view.y) * view.k + H / 2;
-      const near = groups.find((g) => Math.abs(g.x - x) < 52 && Math.abs(g.y - y) < 60);
-      if (near) near.places.push(p); else groups.push({ x, y, places: [p] });
-    }
-    const used = new Set();
-    for (const g of groups) {
-      const lead = g.places.find((p) => photosOf(p.id).length) ?? g.places[0];
-      const n = g.places.reduce((sum, p) => sum + count(p), 0), more = g.places.length > 1 ? ` +${g.places.length - 1}` : "";
-      let pin = pinOf.get(lead.id);
-      if (!pin) {
-        const f = photosOf(lead.id)[0];
-        pin = h("button", { class: `pin${f ? " photo" : ""}` }, f && picture(small(f.file), ""), h("i", {}), h("span", {}));
-        pinOf.set(lead.id, pin);
-        pins.append(pin);
-      }
-      used.add(lead.id);
-      pin.hidden = false;
-      pin.style.transform = `translate(${g.x}px,${g.y}px)`;
-      pin.classList.toggle("empty", !n);
-      $("i", pin).textContent = n || "";
-      $("span", pin).textContent = lead.name + more;
-      pin.onclick = () => (more && view.k < 200000 ? zoom(3, g.x, g.y) : go("map", lead.id));
-    }
-    for (const [id, pin] of pinOf) if (!used.has(id)) pin.hidden = true;
+    group(k);
+    for (const s of spots) s.pin.style.transform = `translate(${s.x * k + x}px,${s.y * k + y}px)`;
   }
-  const ro = new ResizeObserver(() => {
-    W = box.clientWidth; H = box.clientHeight;
-    if (!W) return;
-    canvas.width = W * devicePixelRatio;
-    canvas.height = H * devicePixelRatio;
-    if (!view) fit(home);
-    setYear(mapYear);
-    if (!sized) mapFocus(route().id);
-    sized = true;
+  const cam = camera(box, {
+    min: () => 300, max: () => 400000, paint,
+    hold(c) {
+      const [vw, vh] = cam.size();
+      return { k: c.k, x: Math.min(vw / 2, Math.max(vw / 2 - c.k, c.x)), y: Math.min(vh / 2, Math.max(vh / 2 - c.k, c.y)) };
+    },
   });
-  ro.observe(box);
-  mapStop = () => { ro.disconnect(); pause(); };
-  mapFocus = (id) => {
-    if (!view || !W) return;
-    const stops = tracks.get(id)?.map((x) => places.get(x.place));
-    if (stops) return new Set(stops).size > 1 ? fit(stops) : mapFocus(stops[0].id);
-    const p = places.get(id);
-    if (p?.lat == null) return draw();
-    view.x = mx(p.lon);
-    view.y = my(p.lat) + (innerWidth <= 900 ? H * .3 / view.k : 0);
-    draw();
-  };
-
-  box.addEventListener("wheel", (e) => {
-    e.preventDefault();
-    const r = box.getBoundingClientRect();
-    zoom(Math.exp(-e.deltaY * .002), e.clientX - r.left, e.clientY - r.top);
-  }, { passive: false });
-  const touches = new Map();
-  box.addEventListener("pointerdown", (e) => {
-    if (e.target.closest("button")) return;
-    touches.set(e.pointerId, [e.clientX, e.clientY]);
-    box.setPointerCapture(e.pointerId);
-  });
-  box.addEventListener("pointermove", (e) => {
-    const was = touches.get(e.pointerId);
-    if (!was) return;
-    const other = [...touches].find(([id]) => id !== e.pointerId)?.[1];
-    if (other) {
-      const d = (a) => Math.hypot(a[0] - other[0], a[1] - other[1]);
-      const r = box.getBoundingClientRect();
-      const now = [e.clientX, e.clientY];
-      zoom(d(now) / Math.max(1, d(was)), (now[0] + other[0]) / 2 - r.left, (now[1] + other[1]) / 2 - r.top);
-    } else {
-      view.x -= (e.clientX - was[0]) / view.k;
-      view.y -= (e.clientY - was[1]) / view.k;
-      draw();
-    }
-    touches.set(e.pointerId, [e.clientX, e.clientY]);
-  });
-  for (const t of ["pointerup", "pointercancel"]) box.addEventListener(t, (e) => touches.delete(e.pointerId));
+  // On a phone the panel covers the lower part.
+  const middle = () => { const [vw, vh] = cam.size(); return [vw / 2, vh * (innerWidth <= 900 && !panel.hidden ? .2 : .5)]; };
+  const centre = (x, y, k) => { const [px, py] = middle(); return { k, x: px - x * k, y: py - y * k }; };
+  function fit(list) {
+    const xs = list.map((s) => s.x), ys = list.map((s) => s.y), [vw, vh] = cam.size(), free = middle()[1] * 2;
+    const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+    const k = Math.max(300, Math.min(Math.max(vw - 300, vw * .5) / Math.max(x1 - x0, 1e-6), Math.max(free - 200, free * .5) / Math.max(y1 - y0, 1e-6), 30000));
+    return centre((x0 + x1) / 2, (y0 + y1) / 2, k);
+  }
+  // Pick a place, or a person's whole journey: light it and travel there.
+  function focus(id, now) {
+    const stops = [...new Set((tracks.get(id) ?? []).map((t) => spotOf.get(t.place)))], s = spotOf.get(id) ?? (stops.length === 1 ? stops[0] : null);
+    who = tracks.has(id) ? id : null;
+    chosen = new Set(s ? [s.id] : stops.map((t) => t.id));
+    grouped = null;
+    const move = now ? cam.set : cam.fly;
+    if (s) {
+      // Close enough that the towns around it have their own pins, or, for a lonely one, that the country around it shows.
+      const need = Math.max(...spots.filter((o) => o !== s).map((o) => 1.2 * Math.min(APART[0] / Math.abs(o.x - s.x), APART[1] / Math.abs(o.y - s.y))));
+      const least = Math.max(3000, Math.min(30000, need)), most = need > 6000 ? Infinity : 6000;
+      move(centre(s.x, s.y, Math.min(most, Math.max(least, cam.cam.k))));
+    } else if (stops.length) move(fit(stops));
+    else cam.repaint();
+  }
+  new ResizeObserver(() => { if (box.clientWidth) cam.repaint(); }).observe(box);
+  function start() { cam.set(fit(home)); setYear(null); }
+  return { box, focus, start, pause, zoomBy: cam.zoomBy, fitAll: () => cam.fly(fit(home)) };
+}
+let mapReady;
+async function drawMap() {
+  const built = await (mapReady ??= buildMap());
+  if (route().view !== "map") return;
+  if (built.box.parentNode !== main) main.replaceChildren(built.box);
+  if (atlas) return;
+  atlas = built;
+  atlas.start();
+  atlas.focus(route().id, true);
 }
 
 function linked(placeId) {
@@ -651,12 +672,7 @@ function linked(placeId) {
 // "sorvagen" finds Sørvågen, "boguslaw" finds Bogusław.
 const PLAIN = { ø: "o", ł: "l", æ: "ae", đ: "d", ß: "ss" };
 const fold = (s) => s.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").replace(/[øłæđß]/g, (c) => PLAIN[c]);
-const row = (left, title, sub, onclick) =>
-  h(onclick ? "button" : "div", { class: "row", onclick }, h("span", {}, left), h("span", {}, h("b", {}, title), sub && h("span", { class: "sub" }, sub)));
 const names = (ids) => (ids ?? []).map((id) => people.get(id)?.name).filter(Boolean).join(", ");
-const page = (...kids) => main.replaceChildren(h("div", { class: "page" }, kids));
-
-
 // ---- Lives: one bar per person on a shared scale of years, grouped by family line. A square on a bar is a record.
 const WARS = [[1914, 1918, "1914–18"], [1939, 1945, "1939–45"]];
 let livesZoom = 1;
@@ -790,73 +806,14 @@ function masonry(tiles, min) {
   return box;
 }
 
-// ---- Ask: one question at a time, next to what we found. Answers stay in this browser until they're copied.
-const answers = (() => { try { return JSON.parse(localStorage.getItem("family-answers")) ?? {}; } catch { return {}; } })();
-const saveAnswers = () => { try { localStorage.setItem("family-answers", JSON.stringify(answers)); } catch { /* private window */ } };
-const asks = [
-  ...data.people.filter((p, i, all) => p.maybe && all.findIndex((x) => x.maybe?.q === p.maybe.q) === i).map((p) => ({ id: p.id, about: p.id, text: p.maybe.q, for: p.maybe.for, against: p.maybe.against, settle: p.maybe.settle })),
-  ...(data.questions ?? []),
-];
 const maybeBox = (p) => h("div", { class: "maybe-box" }, h("b", {}, p.maybe.q),
-  [["For", p.maybe.for], ["Against", p.maybe.against]].filter(([, t]) => t).map(([k, t]) => h("p", {}, h("span", {}, k), t)),
-  h("button", { class: "ld-chip", onclick: () => go("ask", p.id) }, answers[p.id]?.pick ? `You said: ${answers[p.id].pick}` : "Answer this"));
-function answerText() {
-  return asks.filter((a) => answers[a.id]?.pick || answers[a.id]?.note)
-    .map((a) => `${a.text}\n→ ${[answers[a.id].pick, answers[a.id].note].filter(Boolean).join(". ")}`).join("\n\n");
-}
-function drawAsk(id) {
-  if (!asks.length) return page(h("p", {}, "No questions right now."));
-  const i = Math.max(0, asks.findIndex((a) => a.id === id)), a = asks[i], mine = (answers[a.id] ??= {});
-  const step = (n) => go("ask", asks[(i + n + asks.length) % asks.length].id);
-  const depend = a.for && data.people.filter((p) => p.id !== a.about && maybesOf(p).includes(a.about)).length;
-  const p = people.get(a.about);
-  const pics = [
-    ...docsOf(a.about).filter((d) => d.file).map((d) => tile({ d, open: () => openDoc(d.id) })),
-    ...(a.places ?? [p?.born?.place, p?.died?.place, ...(p?.places ?? [])]).filter((x, n, all) => x && all.indexOf(x) === n).flatMap(photosOf).map((f) => tile({ f, open: () => openPhoto(f.id) })),
-  ].slice(0, 6);
-  const note = h("textarea", { id: "note", rows: 3, placeholder: a.hint ?? "Names, places, half-remembered stories" });
-  note.value = mine.note ?? "";
-  const copy = h("button", { class: "ld-chip" }, "Copy all answers");
-  copy.addEventListener("click", async () => {
-    const text = answerText();
-    try { await navigator.clipboard.writeText(text); copy.textContent = "Copied"; } catch { copy.textContent = "Couldn't copy"; }
-    setTimeout(() => { copy.textContent = "Copy all answers"; }, 1500);
-  });
-  const tally = h("div", { class: "tally" });
-  const mark = () => {
-    copy.disabled = !answerText();
-    tally.replaceChildren(...asks.map((q, n) => h("button", { class: `${answers[q.id]?.pick || answers[q.id]?.note ? "done" : ""}${n === i ? " on" : ""}`, title: q.text, "aria-label": `Question ${n + 1}: ${q.text}`, onclick: () => go("ask", q.id) })));
-  };
-  note.addEventListener("input", () => { mine.note = note.value.trim(); saveAnswers(); mark(); });
-  mark();
-  main.replaceChildren(h("div", { class: `ask${pics.length ? "" : " plain"}` },
-    h("div", { class: "case" },
-      h("p", { class: "dim" }, [`${i + 1} of ${asks.length}`, p?.name].filter(Boolean).join(", ")),
-      h("h2", {}, a.text),
-      [["Why ask", a.why], ["For", a.for], ["Against", a.against]].filter(([, t]) => t).map(([k, t]) => [h("h3", {}, k), h("p", {}, t)]),
-      depend > 0 && h("p", {}, `${depend} more ${depend === 1 ? "person depends" : "people depend"} on this answer.`),
-      a.open ? null : h("div", { class: "picks" }, ["Yes", "No", "Not sure"].map((t) => h("button", { class: `ld-chip${mine.pick === t ? " is-on" : ""}`, "aria-pressed": String(mine.pick === t), onclick: () => { mine.pick = mine.pick === t ? null : t; saveAnswers(); drawAsk(a.id); } }, t))),
-      h("label", { for: "note" }, a.open ? "What do you know?" : "Anything to add?"), note,
-      h("div", { class: "picks" }, h("button", { class: "ld-chip", onclick: () => step(-1) }, "Back"), h("button", { class: "ld-chip", onclick: () => step(1) }, "Next"), copy),
-      tally),
-    pics.length ? masonry(pics, 220) : null));
-}
-function drawSearch(q) {
-  const hit = (...s) => fold(s.flat().filter(Boolean).join(" ")).includes(q);
-  const ps = data.people.filter((p) => hit(p.name, p.altNames));
-  const pl = data.places.filter((p) => hit(p.name, p.note));
-  const ds = (data.documents ?? []).filter((d) => hit(d.title, d.archive, d.transcription, d.translationEn, names(d.people)));
-  const open = (v, id) => () => { search.value = ""; go(v, id); };
-  page(ps.length + pl.length + ds.length ? [
-    ps.length && [h("h2", {}, "People"), ...ps.map((p) => row(life(p), p.name, null, open("tree", p.id)))],
-    pl.length && [h("h2", {}, "Places"), ...pl.map((p) => row("", p.name, p.note, open("map", p.id)))],
-    ds.length && [h("h2", {}, "Records"), ...ds.map((d) => row(d.date ?? "Undated", d.title, names(d.people), () => openDoc(d.id)))],
-  ].filter(Boolean).flat() : h("p", {}, "Nothing matches."));
-}
+  [["For", p.maybe.for], ["Against", p.maybe.against]].filter(([, t]) => t).map(([k, t]) => h("p", {}, h("span", {}, k), t)));
 
 // ---- Details panel
 const personLinks = (title, ids) => ids?.length ? [h("h3", {}, title), ...ids.map((id) => h("button", { class: "link", onclick: () => go("tree", id) }, people.get(id).name))] : [];
 const lifePlaces = (p) => [...new Set([p.born?.place, ...(p.places ?? []), p.died?.place])].filter((x) => places.has(x));
+
+const nearby = (p) => (p.lat == null ? [] : data.places.filter((x) => x !== p && x.lat != null && apart(p, x) < 30).sort((a, b) => apart(p, a) - apart(p, b)));
 
 function drawPanel(id) {
   const p = people.get(id), pl = places.get(id);
@@ -873,6 +830,7 @@ function drawPanel(id) {
     h("h2", {}, p.name), h("p", { class: "dim" }, life(p)),
     p.altNames?.length && h("p", { class: "dim" }, `Also known as ${p.altNames.join(", ")}`),
     p.bio && h("p", {}, p.bio),
+    route().view === "tree" && spotFor(p.id) !== p.id && h("p", { class: "dim" }, `The tree only shows direct ancestors. ${people.get(spotFor(p.id))?.name ?? "Nobody"} is the closest relative in it.`),
     tracks.has(p.id) && !p.living && route().view !== "map" && h("button", { class: "ld-chip", onclick: () => go("map", p.id) }, "Follow on the map"),
     ...(p.living ? [] : [fact("Born", p.born), fact("Died", p.died)]).filter(Boolean).flat(),
     h("h3", {}, "How sure is this?"), h("p", {}, status(p) === "maybe" ? `${count(maybesOf(p).length)} between ${p.name} and the family:` : CONFIDENCE[status(p)]),
@@ -887,6 +845,7 @@ function drawPanel(id) {
   ] : [
     h("h2", {}, pl.name), pl.note && h("p", {}, pl.note),
     thumbs(photosOf(id).map((f) => tile({ f, open: () => openPhoto(f.id) }))),
+    nearby(pl).length && h("h3", {}, "Close by"), ...nearby(pl).map((x) => h("button", { class: "link", onclick: () => go("map", x.id) }, x.name)),
     ...personLinks("People", linked(id).people),
     linked(id).docs.length && h("h3", {}, "Records"), thumbs(linked(id).docs.map((d) => tile({ d, open: () => openDoc(d.id) }))),
   ]).filter(Boolean));
@@ -950,12 +909,16 @@ function openPhoto(id, list) {
 viewer.addEventListener("click", (e) => { if (e.target === viewer) viewer.close(); });
 
 // ---- Routing: #view/id
-const VIEWS = { tree: drawTree, map: drawMap, lives: drawLives, wall: drawWall, ask: drawAsk };
+const VIEWS = { tree: drawTree, map: drawMap, lives: drawLives, wall: drawWall };
 const route = () => {
   const [v, id] = location.hash.slice(1).split("/");
   return { view: VIEWS[v] ? v : "tree", id: id && decodeURIComponent(id) };
 };
-const go = (v, id) => { location.hash = id ? `${v}/${encodeURIComponent(id)}` : v; };
+// Picking what is already picked still moves back to it.
+const go = (v, id) => {
+  const hash = `#${id ? `${v}/${encodeURIComponent(id)}` : v}`;
+  if (location.hash === hash) render(); else location.hash = hash;
+};
 let last;
 function render() {
   const { view: v, id } = route();
@@ -964,36 +927,98 @@ function render() {
     b.toggleAttribute("aria-current", b.dataset.view === v);
   }
   // The lists and map stay put while the panel changes; the tree redraws to light the line.
-  if (v !== last || v === "tree" || v === "ask") {
-    mapStop?.();
-    mapStop = null;
+  if (v !== last || v === "tree") {
+    atlas?.pause();
     peek(null);
     VIEWS[v](id);
     if (v !== "tree") main.scrollTo(0, 0);
   }
   last = v;
-  drawPanel(v === "ask" || v === "wall" ? null : id);
-  for (const el of document.querySelectorAll(".life")) el.classList.toggle("on", el.dataset.id === id);
-  if (v === "map") mapFocus?.(id);
-  if (v === "tree") treeFocus(id);
+  drawPanel(v === "wall" ? null : id);
+  if (v === "map") atlas?.focus(id);
+  if (v === "tree") focusTree(id);
+  if (v === "lives") focusLife(id);
 }
-$("#views").addEventListener("click", (e) => { const b = e.target.closest("[data-view]"); if (b) { if (search.value) { search.value = ""; last = null; } go(b.dataset.view); render(); } });
-search.addEventListener("input", () => {
-  const q = fold(search.value.trim());
-  last = null;
-  if (q) { mapStop?.(); drawSearch(q); } else render();
+function focusLife(id) {
+  for (const el of document.querySelectorAll(".life")) el.classList.toggle("on", el.dataset.id === id);
+  const el = $(".life.on"), bar = el && $(".span", el);
+  if (!el) return;
+  const top = el.offsetTop - main.scrollTop, left = bar.offsetLeft - main.scrollLeft;
+  main.scrollTo({
+    top: top < 60 || top > main.clientHeight - 100 ? el.offsetTop - main.clientHeight / 2 : main.scrollTop,
+    left: left < 240 || left > main.clientWidth - 80 ? bar.offsetLeft - main.clientWidth / 2 : main.scrollLeft,
+    behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+  });
+}
+$("#views").addEventListener("click", (e) => { const b = e.target.closest("[data-view]"); if (b) go(b.dataset.view); });
+
+// ---- Search: a list under the box. Picking someone moves to them in the view that is open.
+const results = $("#results");
+let hits = [], picked = 0;
+function find(q) {
+  const hit = (...s) => fold(s.flat().filter(Boolean).join(" ")).includes(q);
+  // Names that start with the search come first.
+  const rank = (s) => (s.startsWith(q) ? 0 : s.includes(` ${q}`) ? 1 : 2);
+  const best = (list, name) => list.map((x, i) => [x, i, rank(fold(name(x)))]).sort((a, b) => a[2] - b[2] || a[1] - b[1]).map((x) => x[0]);
+  const seeker = (p) => { const v = route().view; return (v === "map" && tracks.has(p.id)) || (v === "lives" && $(`.life[data-id="${CSS.escape(p.id)}"]`)) ? v : "tree"; };
+  return [
+    ["People", best(data.people.filter((p) => hit(p.name, p.altNames)), (p) => p.name).map((p) => ({ name: p.name, sub: life(p), open: () => go(seeker(p), p.id) }))],
+    ["Places", best(data.places.filter((p) => hit(p.name, p.note)), (p) => p.name).map((p) => ({ name: p.name, sub: p.note, file: photosOf(p.id).find((f) => !f.people)?.file, open: () => go("map", p.id) }))],
+    ["Records", (data.documents ?? []).filter((d) => hit(d.title, d.archive, d.transcription, d.translationEn, names(d.people))).map((d) => ({ name: d.title, sub: [d.date, names(d.people)].filter(Boolean).join(", "), file: d.file, open: () => openDoc(d.id) }))],
+  ].filter(([, list]) => list.length);
+}
+function drawResults() {
+  const q = fold(search.value.trim()), groups = q ? find(q) : [];
+  hits = groups.flatMap(([, list]) => list);
+  picked = 0;
+  results.hidden = !q;
+  search.setAttribute("aria-expanded", String(!!q));
+  results.replaceChildren(...(hits.length ? groups.flatMap(([title, list]) => [h("h2", {}, title), ...list.map((x) =>
+    (x.el = h("button", { id: `hit-${hits.indexOf(x)}`, role: "option", tabindex: -1, onclick: () => choose(x) }, x.file && picture(small(x.file), ""), h("span", {}, h("b", {}, x.name), x.sub && h("small", {}, x.sub)))))])
+    : q ? [h("p", {}, "Nothing matches.")] : []));
+  results.scrollTop = 0;
+  mark(0);
+}
+function mark(i) {
+  if (!hits.length) return search.removeAttribute("aria-activedescendant");
+  hits[picked].el.setAttribute("aria-selected", "false");
+  picked = (i + hits.length) % hits.length;
+  hits[picked].el.setAttribute("aria-selected", "true");
+  search.setAttribute("aria-activedescendant", `hit-${picked}`);
+  if (i) hits[picked].el.scrollIntoView({ block: "nearest" });
+}
+const closeResults = () => { results.hidden = true; search.setAttribute("aria-expanded", "false"); };
+function choose(x) {
+  closeResults();
+  search.value = "";
+  search.blur();
+  x.open();
+}
+search.addEventListener("input", drawResults);
+search.addEventListener("focus", drawResults);
+search.addEventListener("keydown", (e) => {
+  if (results.hidden) return;
+  if (e.key === "ArrowDown") mark(picked + 1);
+  else if (e.key === "ArrowUp") mark(picked - 1);
+  else if (e.key === "Enter") { if (hits.length) choose(hits[picked]); }
+  else if (e.key === "Escape") { search.value = ""; closeResults(); }
+  else return;
+  e.preventDefault();
+  e.stopPropagation();
 });
+addEventListener("pointerdown", (e) => { if (!e.target.closest("#results, #search")) closeResults(); });
+
 addEventListener("keydown", (e) => {
   if (e.key === "Escape" && !viewer.open && !panel.hidden) go(route().view);
   if (e.key === "/" && document.activeElement !== search) { e.preventDefault(); search.focus(); }
 });
 addEventListener("keydown", (e) => {
-  const { view: v, id } = route();
-  if (v !== "tree" || !graph?.box.isConnected || viewer.open || e.ctrlKey || e.metaKey || e.altKey || e.target.matches("input, textarea")) return;
-  if (e.key.startsWith("Arrow")) { const to = graph.near(id, e.key); if (to) go("tree", to); }
-  else if (e.key === "+" || e.key === "=") graph.zoomBy(1.5);
-  else if (e.key === "-") graph.zoomBy(1 / 1.5);
-  else if (e.key === "0") graph.fitAll();
+  const { view: v, id } = route(), on = v === "tree" ? graph : v === "map" ? atlas : null;
+  if (!on || viewer.open || e.ctrlKey || e.metaKey || e.altKey || e.target.matches("input, textarea")) return;
+  if (v === "tree" && e.key.startsWith("Arrow")) { const to = graph.near(spotFor(id), e.key); if (to) go("tree", to); }
+  else if (e.key === "+" || e.key === "=") on.zoomBy(1.6);
+  else if (e.key === "-") on.zoomBy(1 / 1.6);
+  else if (e.key === "0") on.fitAll();
   else return;
   e.preventDefault();
 });
