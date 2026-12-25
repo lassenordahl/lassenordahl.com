@@ -29,8 +29,9 @@ function fit(ctx, words, room) {
 }
 
 // `at` is the layout, `cam` { k, x, y }, `folk` id -> { name, first, life, side, maybe, tag }, `look` id -> how someone
-// is shown, `lit` whether anything is chosen, `ways` a child's id -> 1 (their family) or 2 (the way home).
-export function paint(ctx, { at, cam, W, H, dpr, scale, c, folk, look, lit, ways }) {
+// is shown, `lit` whether anything is chosen, `ways` a child's id -> 1 (their family) or 2 (the way home), `fresh`
+// who and which lines are new since the last visit (fresh.jsx), or null.
+export function paint(ctx, { at, cam, W, H, dpr, scale, c, folk, look, lit, ways, fresh }) {
   const { k } = cam, px = (v) => Math.round(v * dpr) / dpr, X = (x) => px(cam.x + x * k), Y = (y) => px(cam.y + y * k);
   const hair = Math.max(1, Math.round(dpr)) / dpr, near = k >= NEAR, small = k < NAMES;
   // A line of width l is centred on a whole or a half pixel, whichever makes its edges sharp.
@@ -63,6 +64,7 @@ export function paint(ctx, { at, cam, W, H, dpr, scale, c, folk, look, lit, ways
   // The band of paper is never so wide that it touches the next upright.
   const halo = Math.max(0, Math.min(3, LANE * scale * k - base - .5));
   const doubt = (f) => f.from?.some((x) => folk.get(x).step);
+  const dots = [];
   for (const f of shown) {
     const top = Math.max(...f.kids.map((x) => wayOf(f, x)));
     bracket(f, f.kids, base); ctx.setLineDash([]);
@@ -70,6 +72,9 @@ export function paint(ctx, { at, cam, W, H, dpr, scale, c, folk, look, lit, ways
     ctx.strokeStyle = lit && !top ? c.edge : c["rule-2"]; ctx.lineWidth = lit && !top ? hair : base;
     if (doubt(f)) ctx.setLineDash([4, 3]);
     ctx.stroke();
+    const come = fresh ? f.kids.filter((x) => fresh.line(x.id)) : [];
+    if (come.length && !lit) { const l = px(Math.max(1.5, base * 1.25)); bracket(f, come, l); ctx.strokeStyle = c.green; ctx.lineWidth = l; ctx.stroke(); }
+    if (f.from) for (const x of come) if (fresh.line(x.id) === 2) dots.push([(X(x.x) + X(f.x)) / 2, Y(x.y)]);
     for (const n of [1, 2]) {
       const kids = f.kids.filter((x) => wayOf(f, x) >= n), l = px(n === 1 ? Math.max(1.5, base * 1.25) : Math.max(2, 3.5 * Math.min(1, k + .2)));
       if (!kids.length) continue;
@@ -96,6 +101,7 @@ export function paint(ctx, { at, cam, W, H, dpr, scale, c, folk, look, lit, ways
       // The colour of their side of the family, down the left edge.
       if (how !== "chosen") { ctx.save(); ctx.clip(); ctx.fillStyle = c.sides[p.side]; ctx.globalAlpha = pale ? .6 : 1; ctx.fillRect(x0, t, band, e - t); ctx.restore(); }
       names.push([id, n, p, how, x0, t, x1, e, pale]);
+      if (fresh?.person(id) && !near) dots.push([x1, n.first ? t + 1 : (t + e) / 2]);
     });
     // The outline: one for the block, a dashed one round a maybe, a green one round those who matter now.
     const o = hair / 2, L = x0 + o, R = x1 - o;
@@ -124,11 +130,16 @@ export function paint(ctx, { at, cam, W, H, dpr, scale, c, folk, look, lit, ways
     ctx.fillStyle = both ? c.green : lit ? c["rule-2"] : c.edge;
     ctx.fillRect(x0, y0, x1 - x0, hair);
     if (y1 - y0 > hair * 2) ctx.fillRect(x0, y1 - hair, x1 - x0, hair);
+    if (fresh?.tie(t.a, t.b)) dots.push([x1, (y0 + y1) / 2]);
     if (near) {
       ctx.font = `600 ${12.5 * k * scale}px ${c.text}`; ctx.textAlign = "center"; ctx.fillStyle = both ? c.green : c["ink-2"];
       ctx.fillText(fit(ctx, t.text, x1 - x0 - 12), (x0 + x1) / 2, (y0 + y1) / 2 + 4.3 * k * scale);
     }
   }
+
+  // What is new has a dot, the same size from any distance.
+  const dot = (x, y) => { ctx.beginPath(); ctx.arc(x, y, small ? 5 : 6, 0, 7); ctx.fillStyle = c.card; ctx.fill(); ctx.beginPath(); ctx.arc(x, y, small ? 3.5 : 4.5, 0, 7); ctx.fillStyle = c.green; ctx.fill(); };
+  for (const [x, y] of dots) dot(x, y);
 
   // ---- Words from further off, in the size of the screen.
   ctx.textAlign = "left";

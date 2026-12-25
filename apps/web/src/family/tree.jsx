@@ -3,6 +3,7 @@
 import { Key } from "./status.jsx";
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { calm, Icon, useSize } from "./bits.jsx";
+import { New, useNewInTree } from "./fresh.jsx";
 import { first } from "./model.mjs";
 import { layout, remarkOf } from "./layout.mjs";
 import { NEAR, paint, palette } from "./paint.mjs";
@@ -80,8 +81,8 @@ export function Tree({ m, person, place, onPick, scale }) {
     for (const id of path) if (m.parentsOf(id).some((x) => path.has(x))) out.set(id, 2);
     return out;
   }, [m, person, path]);
-  const colours = useMemo(palette, []);
-  useLayoutEffect(() => { scene.current = { at, W, H, scale, c: colours, folk, look, lit, ways }; draw.current(); });
+  const fresh = useNewInTree(), colours = useMemo(palette, []);
+  useLayoutEffect(() => { scene.current = { at, W, H, scale, c: colours, folk, look, lit, ways, fresh }; draw.current(); });
   useEffect(() => () => { cancelAnimationFrame(frame.current); frame.current = 0; }, []);
 
   // A choice made anywhere on the page brings those people into view, no closer or further than it has to.
@@ -144,7 +145,7 @@ export function Tree({ m, person, place, onPick, scale }) {
         </div>
         <div className="gens" aria-hidden="true" style={{ "--w": `${at.w}px` }}>{at.cols.map((c, i) => <span key={i} style={{ "--at": `${c.x}px` }}>{c.name}</span>)}</div>
       </div>
-      <Key />
+      <Key fresh={fresh} />
       <div className="zoom">
         <button className="btn sq" aria-label="Zoom in on the tree" onClick={() => { stop(); zoomBy(1.4); }}><Icon name="plus" size={18} /></button>
         <button className="btn sq" aria-label="Zoom out of the tree" onClick={() => { stop(); zoomBy(1 / 1.4); }}><Icon name="minus" size={18} /></button>
@@ -162,7 +163,7 @@ const Person = memo(function Person({ m, p, n, look, tag }) {
   return (
     <button className={`who ${look}`} data-id={p.id} style={{ left: n.x, top: n.y, width: n.w, height: n.h }} aria-label={words} aria-current={look === "chosen" || undefined} title={words}>
       <b lang="no">{p.name}</b>
-      <small><span>{years(m, p)}</span>{tag && <em>{short(tag)}</em>}</small>
+      <small><span>{years(m, p)}</span><New of={`person:${p.id}`} glance />{tag && <em>{short(tag)}</em>}</small>
       {remark && <small className="remark">{remark}</small>}
     </button>
   );

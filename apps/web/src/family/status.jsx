@@ -39,9 +39,10 @@ const nameOf = (u) => { try { const h = new URL(u).hostname.replace(/^www\./, ""
 export const Sources = ({ list }) => (list?.length ? <p className="source sources">{list.map((u, i) => <a key={u} className="out" href={u} target="_blank" rel="noreferrer">{nameOf(u)}{list.length > 1 && ` (${i + 1})`} <Icon name="out" size={15} /></a>)}</p> : null);
 
 // What the lines in the tree mean.
-export const Key = () => (
+export const Key = ({ fresh }) => (
   <p className="tree-key">
     <span><i />Confirmed or likely</span>
     <span><i className="maybe" />Maybe</span>
+    {fresh && <span><i className="dot" />New</span>}
   </p>
 );

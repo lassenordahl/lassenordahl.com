@@ -55,6 +55,18 @@ test("everyone is on the chart, and nobody stands on top of another", () => {
   for (const fs of [1, 1.3]) { const t = layout(m, { fs }); assert.equal(t.nodes.size, m.people.size); apart(t, `at ${fs}`); }
 });
 
+test("related, but nobody knows how: joined to the rest, side by side, and said in words", () => {
+  const m = buildModel({ ...data, people: [...data.people, p("aunt", "Aase Unknown", [], { spouses: ["ing"] }), p("ing", "Ingvar Unknown", [], { maybe: { q: "How?" } }), p("dad", "Dad Unknown"), p("ing2", "Kid Unknown", ["ing"])], kin: [{ a: "aunt", b: "g4", text: "related, not known how" }, { a: "aunt", b: "gone" }] });
+  const t = layout(m), tie = t.ties.find((x) => [x.a, x.b].sort().join() === "aunt,g4");
+  assert.equal(tie.text, "related, not known how");
+  assert.equal(t.nodes.get("aunt").col, t.nodes.get("g4").col);
+  assert.equal(m.pathHome("ing2").at(-1), "me");
+  assert.equal(m.status(m.people.get("ing2")), "maybe");
+  assert.deepEqual(m.relations("aunt"), ["Related to Gun Other, but nobody knows how"]);
+  assert.deepEqual(m.parentsOf("aunt"), []);
+  apart(t, "loose");
+});
+
 test("a column is a generation, whoever is in it", () => {
   const { nodes } = layout(m), col = (id) => nodes.get(id).col;
   assert.deepEqual([col("sis"), col("ma"), col("cousin"), col("bro"), col("wife"), col("x1")].map((c) => c - col("me")), [0, 1, 1, 2, 2, 3]);

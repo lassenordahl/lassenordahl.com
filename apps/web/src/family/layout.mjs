@@ -82,7 +82,7 @@ function set(b, m, strip) {
   b.h = y;
   for (const t of b.ties) {
     const year = m.wedding(t.a, t.b), wed = m.spousesOf(t.a).includes(t.b), name = m.people.get(t.a).name.split(" ")[0];
-    t.text = !wed ? (t.next ? "and" : `and ${name}`) : [t.next ? "married" : `${name} also married`, year].filter(Boolean).join(" ");
+    t.text = m.looseTie(t.a, t.b) ? (t.next ? m.looseTie(t.a, t.b) : `${name}: ${m.looseTie(t.a, t.b)}`) : !wed ? (t.next ? "and" : `and ${name}`) : [t.next ? "married" : `${name} also married`, year].filter(Boolean).join(" ");
   }
 }
 // Upside down, when that uncrosses its lines.

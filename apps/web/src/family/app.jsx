@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Icon, Pic, useMedia, useSaved } from "./bits.jsx";
 import { first, fold, buildModel } from "./model.mjs";
+import { Fresh, useFresh } from "./fresh.jsx";
 import { FamilyMap } from "./map.jsx";
 import { Story } from "./story.jsx";
 import { Tree } from "./tree.jsx";
@@ -25,6 +26,8 @@ export function App({ data }) {
   const [room, setRoom] = useSaved("family-room", EVEN), [big, setBig] = useSaved("family-text", 0);
   const phone = useMedia("(max-width: 700px)"), story = useRef(null);
   const scale = [1, 1.15, 1.3][big] ?? 1;
+  const fresh = useFresh(m, `${person}/${place}/${look?.id}`);
+  useEffect(() => { if (look) fresh.saw([`doc:${look.id}`, `photo:${look.id}`]); }, [look, fresh]);
   useEffect(() => { document.documentElement.style.fontSize = `${16 * scale}px`; }, [scale]);
 
   useEffect(() => {
@@ -54,7 +57,7 @@ export function App({ data }) {
   const chosen = m.people.get(person) ?? m.places.get(place);
 
   return (
-    <div className={`app ${phone ? "phone" : ""} tab-${tab}`}>
+    <Fresh.Provider value={fresh}><div className={`app ${phone ? "phone" : ""} tab-${tab}`}>
       <header className="top">
         <h1>Family tree</h1>
         <Find m={m} go={go} />
@@ -71,10 +74,14 @@ export function App({ data }) {
           <span><b>{chosen.name}</b><small>{person ? m.relations(person)[0] ?? m.life(chosen) : "Pictures and people from here"}</small></span>
           <em>Read<Icon name="next" size={18} /></em>
         </button>}
+        {phone && tab !== "story" && !chosen && fresh.total && <button className="peek" onClick={() => setTab("story")}>
+          <span><b>New since you were last here</b><small>{fresh.total}</small></span>
+          <em>See<Icon name="next" size={18} /></em>
+        </button>}
       </main>
       {phone && <nav className="tabs" aria-label="Views">{[["map", "Map"], ["tree", "Tree"], ["story", "Story"]].map(([k, t]) => <button key={k} aria-current={tab === k || undefined} onClick={() => setTab(k)}><Icon name={k === "story" ? "book" : k} size={20} />{t}</button>)}</nav>}
       {look && <Viewer m={m} person={person} item={look.id} list={look.list} onItem={(id) => setLook((l) => ({ ...l, id }))} onClose={() => setLook(null)} onPerson={go.person} onPlace={go.place} />}
-    </div>
+    </div></Fresh.Provider>
   );
 }
 

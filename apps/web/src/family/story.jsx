@@ -2,17 +2,19 @@
 import { Marked, cropOf } from "./marked.jsx";
 import { Fragment, useState } from "react";
 import { Disc, Icon, MaybeTag, Pic, Sure } from "./bits.jsx";
+import { Fresh, New, NewList, useNewAmong, Within } from "./fresh.jsx";
+import { linkOf } from "./fresh.mjs";
 import { HISTORY, landOf } from "./history.mjs";
 import { CONFIDENCE, first, whose, yearOf } from "./model.mjs";
 import { Search, Sources } from "./status.jsx";
 
-const Person = ({ m, id, note, go }) => {
+const Person = ({ m, id, note, go, link }) => {
   const p = m.people.get(id);
-  return <button className={`person side-${m.sideOf(id)}`} onClick={() => go.person(id)}><Disc m={m} id={id} /><span><b>{p.name}</b>{note && <small>{note}</small>}</span><small className="yrs">{m.life(p)}</small></button>;
+  return <button className={`person side-${m.sideOf(id)}`} onClick={() => go.person(id)}><Disc m={m} id={id} /><span><b>{p.name}</b> <New of={`person:${id}`} glance />{link && <New of={link} unless={`person:${id}`}>Newly joined</New>}{note && <small>{note}</small>}</span><small className="yrs">{m.life(p)}</small></button>;
 };
-function Folk({ m, ids, go, note, most = 10 }) {
+function Folk({ m, ids, go, note, link, most = 10 }) {
   const [all, setAll] = useState(false), shown = all ? ids : ids.slice(0, most);
-  return <div className="folk">{shown.map((id) => <Person key={id} m={m} id={id} go={go} note={note?.(id)} />)}{ids.length > shown.length && <button className="btn" onClick={() => setAll(true)}>Show all {ids.length}</button>}</div>;
+  return <div className="folk">{shown.map((id) => <Person key={id} m={m} id={id} go={go} note={note?.(id)} link={link?.(id)} />)}{ids.length > shown.length && <button className="btn" onClick={() => setAll(true)}>Show all {ids.length}</button>}</div>;
 }
 const Source = ({ e }) => (e.url ? <p className="source">From <a href={e.url} target="_blank" rel="noreferrer">{e.source || "the source"}</a></p> : e.source ? <p className="source">From {e.source}</p> : null);
 
@@ -42,12 +44,12 @@ function Photo({ m, f, go, list }) {
   return (
     <button className="photo" onClick={() => go.look(f.id, list)}>
       {f.file ? <Pic file={f.file} size={f.size} alt={f.title} /> : <span className="says">{f.translationEn}</span>}
-      <span><b>{f.title}</b><small>{[f.date ?? f.year, f.modern && "a present-day picture"].filter(Boolean).join(", ")}</small></span>
+      <span><New of={m.photos.has(f.id) ? `photo:${f.id}` : `doc:${f.id}`} /><b>{f.title}</b><small>{[f.date ?? f.year, f.modern && "a present-day picture"].filter(Boolean).join(", ")}</small></span>
     </button>
   );
 }
 function Photos({ m, list, go, most = 6 }) {
-  const [all, setAll] = useState(false), ids = list.map((x) => x.id), shown = all || list.length <= most ? list : list.slice(0, most);
+  const [all, setAll] = useState(useNewAmong(list.slice(most))), ids = list.map((x) => x.id), shown = all || list.length <= most ? list : list.slice(0, most);
   if (!list.length) return null;
   return <><div className={`photos n${Math.min(3, list.length)}`}>{shown.map((f) => <Photo key={f.id} m={m} f={f} go={go} list={ids} />)}</div>{shown.length < list.length && <button className="btn" onClick={() => setAll(true)}>Show all {list.length}</button>}</>;
 }
@@ -59,7 +61,7 @@ function Step({ m, e, id, go, list }) {
   return (
     <li className={`event ${e.maybe ? "is-maybe" : ""}`}>
       <div>
-      <p className="when"><b>{e.date || "Date unknown"}</b>{age != null && age >= 0 && age < 110 && e.present !== false && <span>{e.kind === "died" ? `aged about ${age}` : age === 0 ? "as a baby" : `about ${age} year${age === 1 ? "" : "s"} old`}</span>}{e.maybe && <MaybeTag />}</p>
+      <p className="when"><b>{e.date || "Date unknown"}</b>{age != null && age >= 0 && age < 110 && e.present !== false && <span>{e.kind === "died" ? `aged about ${age}` : age === 0 ? "as a baby" : `about ${age} year${age === 1 ? "" : "s"} old`}</span>}{e.maybe && <MaybeTag />}<New of={d ? `doc:${d.id}` : `story:${e.key}`} /></p>
       </div><div>
       <h4>{e.title}{(e.kind === "born" || e.kind === "died") && !id && `: ${m.people.get(e.people[0]).name}`}</h4>
       {m.places.has(e.place) && <button className="where" onClick={() => go.place(e.place)}><Icon name="pin" size={15} />{m.placeName(e.place)}</button>}
@@ -96,7 +98,7 @@ const Question = ({ m, q, go, about }) => (
 function PersonStory({ m, id, go }) {
   const p = m.people.get(id), s = m.sideOf(id), name = first(p), events = m.eventsOf(id);
   const span = m.spans.get(id), docs = events.filter((e) => e.doc).map((e) => e.doc.id), mine = m.picturesOf(id), face = m.faceOf(p);
-  const chain = m.maybesOf(id), asks = m.questionsOf(id), groups = [["Parents", m.parentsOf(id)], ["Married to", m.spousesOf(id)], ["Children", m.childrenOf(id)], ["Brothers and sisters", m.siblingsOf(id)]].filter(([, l]) => l.length);
+  const chain = m.maybesOf(id), asks = m.questionsOf(id), groups = [["Parents", m.parentsOf(id)], ["Married to", m.spousesOf(id)], ["Children", m.childrenOf(id)], ["Brothers and sisters", m.siblingsOf(id)], ["Related, but not known how", m.looseOf(id)]].filter(([, l]) => l.length);
   // The world while they lived: pictures of their places from those years, what happened there, and the news.
   const spots = [...new Set([...(m.tracks.get(id) ?? []).map((t) => t.place), ...(p.places ?? [])])].filter((x) => m.places.has(x));
   const pictures = span ? spots.flatMap((x) => m.ranked(x, span).filter((f) => !m.ofPeople(f)).sort((a, b) => !!a.modern - !!b.modern).slice(0, spots.length > 3 ? 1 : 2)) : spots.flatMap((x) => m.ranked(x).filter((f) => !m.ofPeople(f)).slice(0, 1));
@@ -106,10 +108,10 @@ function PersonStory({ m, id, go }) {
   return (
     <article className={`side-${s}`}>
       <header className="hero">
-        {face ? <button className="face" onClick={() => go.look(face.id, mine.map((f) => f.id))} aria-label={`Open the photo of ${p.name}`}><Pic file={face.file} full size={face.size} alt={p.name} /></button> : null}
+        {face ? <button className="face" onClick={() => go.look(face.id, mine.map((f) => f.id))} aria-label={`Open the photo of ${p.name}`}><Pic file={face.file} full size={face.size} alt={p.name} /><New of={`photo:${face.id}`} /></button> : null}
         <div>
           {m.relations(id).map((r, i) => <p key={r} className={i ? "kin more" : "kin"}>{r}</p>)}
-          <h2 lang="no">{p.name}</h2>
+          <h2><span lang="no">{p.name}</span> <New of={`person:${id}`} /></h2>
           <p className="life">{m.life(p)} <Sure m={m} p={p} /></p>
         </div>
       </header>
@@ -125,7 +127,7 @@ function PersonStory({ m, id, go }) {
       {events.length > 0 && <><h3>{whose(name)} life, step by step</h3><ol className="steps">{events.map((e) => <Step key={e.key} m={m} e={e} id={id} go={go} list={docs} />)}</ol></>}
 
       {groups.length > 0 && <h3>Family</h3>}
-      {groups.map(([t, l]) => <Fragment key={t}><h4 className="sub">{t}</h4><Folk m={m} ids={l} go={go} /></Fragment>)}
+      {groups.map(([t, l]) => <Fragment key={t}><h4 className="sub">{t}</h4><Folk m={m} ids={l} go={go} link={t === "Brothers and sisters" || t.startsWith("Related") ? null : (x) => linkOf(m, id, x)} /></Fragment>)}
 
       {(around.length > 0 || news.length > 0) && <h3>The world in {whose(name)} time</h3>}
       {around.length > 0 && <ol className="steps">{around.map((e) => <Step key={e.key} m={m} e={e} go={go} />)}</ol>}
@@ -169,6 +171,8 @@ function Welcome({ m, go }) {
   return (
     <article>
       <header className="hero"><div><h2>{whose(first(m.people.get(m.root)))} family tree</h2><p className="life">{m.people.size} people, {m.docs.size} records, {m.photos.size} pictures</p></div></header>
+      <NewList go={go} />
+      <Fresh.Provider value={null}>
       <p className="bio">Press anyone in the tree, or a place on the map. Drag to move about, and scroll or pinch to come closer.</p>
       <h3>Four sides of the family</h3>
       <div className="folk">{m.sides.map((s) => <button key={s.id} className={`person side-${s.n}`} onClick={() => go.person(s.id)}><i className="swatch" /><span><b>{s.name}</b><small>{s.person.name}</small></span><small className="yrs">{[...m.people.keys()].filter((id) => m.sideOf(id) === s.n).length} people</small></button>)}</div>
@@ -181,12 +185,13 @@ function Welcome({ m, go }) {
       {done.length > 0 && <><h3>Answered by the family</h3><Some list={done}>{(q) => <Question key={q.id} m={m} q={q} go={go} about />}</Some></>}
       <h3>How sure is it all?</h3>
       <dl className="sures">{Object.entries(CONFIDENCE).map(([k, v]) => <div key={k}><dt><span className={`sure ${k}`}>{v.short}</span></dt><dd>{v.long}</dd></div>)}</dl>
+      </Fresh.Provider>
     </article>
   );
 }
 
 export function Story({ m, person, place, go }) {
-  if (person) return <PersonStory key={person} m={m} id={person} go={go} />;
-  if (place) return <PlaceStory key={place} m={m} id={place} go={go} />;
+  if (person) return <Within key={person} person={person}><PersonStory m={m} id={person} go={go} /></Within>;
+  if (place) return <Within key={place}><PlaceStory m={m} id={place} go={go} /></Within>;
   return <Welcome m={m} go={go} />;
 }

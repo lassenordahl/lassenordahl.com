@@ -39,11 +39,15 @@ export function buildModel(data) {
   const born = (id) => yearOf(people.get(id)?.born?.date) ?? 9999;
   const childrenOf = (id) => [...(kids.get(id) ?? [])].sort((a, b) => born(a) - born(b));
   const spousesOf = (id) => wed.get(id) ?? [];
+  // Related, but nobody knows how: [{ a, b, text }]. The two stand together in the tree, with the words between them.
+  const loose = list("kin").filter((k) => people.has(k.a) && people.has(k.b)), looseTie = (a, b) => loose.find((k) => (k.a === a && k.b === b) || (k.a === b && k.b === a))?.text;
+  const looseOf = (id) => loose.filter((k) => k.a === id || k.b === id).map((k) => (k.a === id ? k.b : k.a));
   // Husbands and wives, and anyone they had a child with.
   const partners = new Map([...people.keys()].map((id) => [id, [...spousesOf(id)]]));
   for (const id of people.keys()) { const [a, b] = parentsOf(id); if (b) { add(partners, a, b); add(partners, b, a); } }
+  for (const k of loose) { add(partners, k.a, k.b); add(partners, k.b, k.a); }
   const siblingsOf = (id) => [...new Set(parentsOf(id).flatMap(childrenOf))].filter((x) => x !== id).sort((a, b) => born(a) - born(b));
-  const nearOf = (id) => [...parentsOf(id), ...childrenOf(id), ...spousesOf(id)];
+  const nearOf = (id) => [...parentsOf(id), ...childrenOf(id), ...spousesOf(id), ...looseOf(id)];
 
   // Man or woman, for "mother" or "brother". The data lists the father first, then the mother.
   const votes = new Map();
@@ -133,6 +137,7 @@ export function buildModel(data) {
     if (!p) return [];
     if (parentsOf(id).includes(next)) return [`${say(id, "Son", "Daughter", "Child")} of ${p.name}`];
     if (spousesOf(id).includes(next)) return [`Married to ${p.name}`];
+    if (looseTie(id, next)) return [`${/perhaps/.test(looseTie(id, next)) ? "Perhaps related" : "Related"} to ${p.name}, but nobody knows how`];
     return [`${say(id, "Father", "Mother", "Parent")} of ${p.name}`];
   }
   // Labels for the cards around someone.
@@ -223,7 +228,7 @@ export function buildModel(data) {
 
   return {
     data, root, people, places, docs, photos, questions: list("questions"), threads: list("threads"), events, sides, gen, tracks, folk, spans,
-    parentsOf, childrenOf, spousesOf, siblingsOf, wedding, partnersOf: (id) => partners.get(id), bornIn: born, upFrom, sideOf, pathHome, childTo, maybesOf, status, kin, relations, role, life, placeName,
+    parentsOf, childrenOf, spousesOf, siblingsOf, wedding, partnersOf: (id) => partners.get(id), looseTie, looseOf, bornIn: born, upFrom, sideOf, pathHome, childTo, maybesOf, status, kin, relations, role, life, placeName,
     eventsOf, whereIn, ofPeople, photosOf, picturesOf, faceOf, ranked, known,
     docsOf: (id) => [...docs.values()].filter((d) => d.people?.includes(id)),
     threadsOf: (id) => list("threads").filter((t) => t.about === id),
