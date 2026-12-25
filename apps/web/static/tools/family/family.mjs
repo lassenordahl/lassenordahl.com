@@ -26,7 +26,7 @@ async function makeKey(password) {
     raw, { name: "AES-GCM", length: 256 }, false, ["decrypt"]);
 }
 async function unlock(file, withKey = key) {
-  const res = await fetch(`locked/${file}`);
+  const res = await fetch(`locked/${file}`, { cache: "no-cache" });
   if (!res.ok) throw new Error(`${file}: ${res.status}`);
   const buf = await res.arrayBuffer();
   return crypto.subtle.decrypt({ name: "AES-GCM", iv: buf.slice(0, 12) }, withKey, buf.slice(12));
