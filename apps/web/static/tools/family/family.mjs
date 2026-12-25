@@ -1,5 +1,5 @@
 // Family tree. This repo is public, so the family data is only here encrypted.
-// { root, people[], places[], documents[], events[], questions[] }
+// { root, people[], places[], documents[], photos[], events[], questions[] }
 const $ = (s, el = document) => el.querySelector(s);
 const main = $("#main"), panel = $("#panel"), viewer = $("#viewer"), search = $("#search");
 
@@ -75,7 +75,7 @@ if (LOCAL) data = await (await fetch("data/family.json", { cache: "no-store" }))
 else {
   // A link can carry the password: /tools/family/#password. It leaves the address bar once used.
   const hash = decodeURIComponent(location.hash.slice(1));
-  const linked = /^(tree|map|timeline|records|open)?(\/|$)/.test(hash) ? null : hash;
+  const linked = /^(tree|map|lives|wall|ask)?(\/|$)/.test(hash) ? null : hash;
   if (linked) history.replaceState(null, "", location.pathname + location.search);
   for (const password of [linked, remember.get()]) {
     if (!password || data) continue;
@@ -85,13 +85,28 @@ else {
   data ??= await askPassword();
 }
 const byId = (list) => new Map((list ?? []).map((x) => [x.id, x]));
-const people = byId(data.people), places = byId(data.places), docs = byId(data.documents);
+const people = byId(data.people), places = byId(data.places), docs = byId(data.documents), photos = byId(data.photos);
 
 const CONFIDENCE = {
-  documented: "Proven by records",
-  probable: "Probable: records fit, link not proven",
+  documented: "Backed by records",
   family: "Told by the family",
+  maybe: "Maybe: depends on a link nobody has proven yet",
 };
+// A person's `maybe` ({ q, for, against, settle }) is a doubtful step: is this the right person?
+// Everyone reached through that step is a maybe too, so collect the steps between each person and the root.
+const maybes = new Map([[data.root, []]]);
+for (const queue = [data.root]; queue.length;) {
+  const id = queue.shift(), p = people.get(id);
+  const near = [...(p.parents ?? []), ...(p.spouses ?? []), ...data.people.filter((x) => x.parents?.includes(id) || x.spouses?.includes(id)).map((x) => x.id)];
+  for (const n of near) {
+    if (maybes.has(n) || !people.has(n)) continue;
+    maybes.set(n, people.get(n).maybe ? [...maybes.get(id), n] : maybes.get(id));
+    queue.push(n);
+  }
+}
+const maybesOf = (p) => maybes.get(p.id) ?? (p.maybe ? [p.id] : []);
+const status = (p) => maybesOf(p).length ? "maybe" : ["documented", "probable"].includes(p.confidence) ? "documented" : "family";
+const count = (n) => `${n} maybe${n === 1 ? "" : "s"}`;
 const life = (p) => {
   if (p.living) return "Living";
   const b = p.born?.date, d = p.died?.date;
@@ -118,8 +133,39 @@ for (const d of data.documents ?? []) {
 const when = (s) => { const t = Date.parse(`${s} UTC`); return /\d{4}/.test(s) && !Number.isNaN(t) ? t : Date.UTC(yearOf(s), 0); };
 events.sort((a, b) => when(a.date) - when(b.date));
 
+// ---- Pictures. Each has a small copy, s-<name>, for the tree, the wall and the panel.
+const urls = new Map();
+function pictureUrl(file) {
+  if (LOCAL) return Promise.resolve(`data/${file}`);
+  if (!urls.has(file)) {
+    const url = unlock(file.split("/").pop().replace(".webp", ".enc")).then((b) => URL.createObjectURL(new Blob([b], { type: "image/webp" })));
+    url.catch(() => urls.delete(file));
+    urls.set(file, url);
+  }
+  return urls.get(file);
+}
+const small = (file) => file.replace(/([^/]+)$/, "s-$1");
+const inView = new IntersectionObserver((seen) => {
+  for (const { target, isIntersecting } of seen) {
+    if (!isIntersecting) continue;
+    inView.unobserve(target);
+    pictureUrl(target.dataset.file).then((src) => { target.src = src; }, () => target.classList.add("missing"));
+  }
+}, { rootMargin: "300px" });
+// Pictures are decrypted when they come near the screen; size keeps their place until then.
+function picture(file, alt, size) {
+  const img = h("img", { alt, "data-file": file, width: size?.[0], height: size?.[1], draggable: "false" });
+  img.addEventListener("load", () => img.classList.add("in"));
+  inView.observe(img);
+  return img;
+}
+// A person's own handwritten name, cut from a record.
+const nameOf = (p) => p.name_file && picture(p.name_file, `${p.name}, as written in a record`);
+const docsOf = (id) => (data.documents ?? []).filter((d) => d.people?.includes(id));
+const photosOf = (place) => (data.photos ?? []).filter((x) => x.place === place);
+
 // ---- Tree: ancestors run left to right, one column per generation.
-const COL = 260, ROW = 76, PAD = 24, TOP = 56;
+const COL = 280, ROW = 108, PAD = 24, TOP = 56;
 const GENS = ["You", "Parents", "Grandparents", "Great-grandparents"];
 let scrollPos = null;
 
@@ -159,10 +205,11 @@ function drawTree(selected) {
   svg.setAttribute("height", ht);
   for (const [child, parent] of links) {
     const a = at.get(child), b = at.get(parent);
-    const x1 = PAD + a.gen * COL + 200, y1 = TOP + a.y * ROW + 28;
-    const x2 = PAD + b.gen * COL, y2 = TOP + b.y * ROW + 28, mid = (x1 + x2) / 2;
+    const x1 = PAD + a.gen * COL + 220, y1 = TOP + a.y * ROW + 44;
+    const x2 = PAD + b.gen * COL, y2 = TOP + b.y * ROW + 44, mid = (x1 + x2) / 2;
     const path = document.createElementNS(svg.namespaceURI, "path");
     path.setAttribute("d", `M${x1} ${y1 + .5}H${mid + .5}V${y2 + .5}H${x2}`);
+    if (people.get(parent).maybe) path.classList.add("maybe");
     if (line.has(child) && line.has(parent)) path.classList.add("on");
     svg.append(path);
   }
@@ -174,11 +221,11 @@ function drawTree(selected) {
   for (const [id, a] of at) {
     const p = people.get(id);
     tree.append(h("button", {
-      class: `node ${p.confidence ?? "family"}${id === selected ? " on" : ""}`,
+      class: `node ${status(p)}${p.name_file ? "" : " bare"}${id === selected ? " on" : ""}`,
       style: `left:${PAD + a.gen * COL}px;top:${TOP + a.y * ROW}px`,
       title: p.name,
       onclick: () => go("tree", id),
-    }, h("b", {}, p.name), h("span", {}, life(p))));
+    }, p.name_file && h("div", { class: "hand" }, nameOf(p)), h("b", {}, p.name), h("span", {}, [life(p), maybesOf(p).length && count(maybesOf(p).length)].filter(Boolean).join(", "))));
   }
   main.replaceChildren(tree, h("div", { class: "key" },
     Object.entries(CONFIDENCE).map(([k, v]) => h("span", {}, h("i", { class: k }), v))));
@@ -187,11 +234,11 @@ function drawTree(selected) {
   const a = at.get(selected) ?? (scrollPos ? null : at.get(data.root));
   if (a) {
     const phone = innerWidth <= 900;
-    const vw = main.clientWidth - (selected && !phone && panel.hidden ? 360 : 0);
+    const vw = main.clientWidth - (selected && !phone && panel.hidden ? 420 : 0);
     const vh = main.clientHeight * (selected && phone ? .35 : 1);
     const x = PAD + a.gen * COL, y = TOP + a.y * ROW;
-    const off = x < main.scrollLeft || x + 200 > main.scrollLeft + vw || y < main.scrollTop || y + 56 > main.scrollTop + vh - 48;
-    if (off) main.scrollTo(x + 100 - vw / 2, y + 28 - vh / 2);
+    const off = x < main.scrollLeft || x + 220 > main.scrollLeft + vw || y < main.scrollTop || y + 88 > main.scrollTop + vh - 48;
+    if (off) main.scrollTo(x + 110 - vw / 2, y + 44 - vh / 2);
   }
   dragToScroll(tree);
 }
@@ -214,7 +261,26 @@ function dragToScroll(tree) {
 // ---- Map: Natural Earth outlines on a canvas, in web mercator (0..1).
 const mx = (lon) => (lon + 180) / 360;
 const my = (lat) => .5 - Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360)) / (2 * Math.PI);
-let world, view, mapStop, mapFocus;
+let world, view, mapStop, mapFocus, mapYear = null;
+
+// Where each person was, by the dated records: birth, records they appear in, death.
+// A move happened some time before the first record in the new place.
+const tracks = new Map();
+for (const p of data.people) {
+  const stops = p.living ? [] : [p.born, p.died].map((f, i) => f?.place && yearOf(f.date) && { year: yearOf(f.date), place: f.place, order: i * 2 });
+  for (const e of events) {
+    const d = e.doc && docs.get(e.doc);
+    if (e.place && yearOf(e.date) && (d ? (d.there ?? d.people) : p.living ? e.people : [])?.includes(p.id)) stops.push({ year: yearOf(e.date), place: e.place, order: 1 });
+  }
+  const list = stops.filter((x) => x && places.get(x.place)?.lat != null).sort((a, b) => a.year - b.year || a.order - b.order);
+  if (list.length) tracks.set(p.id, list);
+}
+const moves = [...tracks].flatMap(([id, list]) => list.slice(1).map((b, i) => ({ id, from: list[i].place, to: b.place, year: b.year })).filter((m) => m.from !== m.to));
+function whereIn(id, year) {
+  const p = people.get(id), list = tracks.get(id);
+  if (!p.living && year > (yearOf(p.died?.date) ?? list.at(-1).year + 5)) return null;
+  return list.findLast((x) => x.year <= year)?.place;
+}
 
 async function drawMap() {
   world ??= (await (await fetch("world.json")).json()).map((c) => {
@@ -234,24 +300,54 @@ async function drawMap() {
   const canvas = h("canvas"), ctx = canvas.getContext("2d");
   const box = h("div", { class: "map" }, canvas);
   const shown = data.places.filter((p) => p.lat != null);
-  const count = (p) => new Set([...linked(p.id).people, ...linked(p.id).docs.map((d) => d.id)]).size;
+  const total = (p) => new Set([...linked(p.id).people, ...linked(p.id).docs.map((d) => d.id)]).size;
   const home = shown.filter((p) => p.lon > -30);
-  const pins = h("div");
+  let here = new Map();
+  const count = (p) => (mapYear == null ? total(p) : here.get(p.id) ?? 0);
+  const pins = h("div"), pinOf = new Map();
   const buttons = h("div", { class: "zoom" },
     h("button", { class: "ld-chip", onclick: () => fit(home) }, "Europe"),
     h("button", { class: "ld-chip", onclick: () => fit(shown) }, "All"),
     h("button", { class: "ld-chip", "aria-label": "Zoom out", onclick: () => zoom(1 / 1.6) }, "−"),
     h("button", { class: "ld-chip", "aria-label": "Zoom in", onclick: () => zoom(1.6) }, "+"));
-  box.append(pins, buttons, h("div", { class: "credit" }, "Natural Earth. Today's borders."));
+  const years = events.map((e) => yearOf(e.date)).filter(Boolean), Y0 = Math.min(...years), Y1 = Math.max(...years);
+  const slide = h("input", { type: "range", min: Y0, max: Y1, step: 1, "aria-label": "Year" });
+  const said = h("div", { class: "said" }), big = h("b", { class: "year" }), playB = h("button", { class: "ld-chip" }, "Play the years"), allB = h("button", { class: "ld-chip" }, "All years");
+  let timer;
+  const pause = () => { clearInterval(timer); timer = null; playB.textContent = "Play the years"; };
+  function setYear(y) {
+    mapYear = y;
+    here = new Map();
+    if (y != null) for (const id of tracks.keys()) { const at = whereIn(id, y); if (at) here.set(at, (here.get(at) ?? 0) + 1); }
+    slide.value = y ?? Y1;
+    big.textContent = y ?? `${Y0}–${Y1}`;
+    allB.hidden = y == null;
+    const recent = y == null ? [] : events.filter((e) => yearOf(e.date) <= y && yearOf(e.date) > y - 6).slice(-3).reverse();
+    said.replaceChildren(...recent.map((e) => {
+      const d = docs.get(e.doc);
+      return h("button", { onclick: () => { pause(); if (d) openDoc(d.id); else go("map", e.people[0]); } }, d?.file && picture(small(d.file), ""), h("span", {}, h("b", {}, e.title), [yearOf(e.date), e.place && placeName(e.place)].filter(Boolean).join(", ")));
+    }));
+    draw();
+  }
+  playB.addEventListener("click", () => {
+    if (timer) return pause();
+    playB.textContent = "Pause";
+    if (mapYear == null || mapYear >= Y1) setYear(Y0);
+    timer = setInterval(() => (mapYear >= Y1 ? pause() : setYear(mapYear + 1)), 180);
+  });
+  allB.addEventListener("click", () => { pause(); setYear(null); });
+  slide.addEventListener("input", () => { pause(); setYear(Number(slide.value)); });
+  const time = h("div", { class: "time" }, said, h("div", {}, big, playB, allB, slide));
+  box.append(pins, buttons, time, h("div", { class: "credit" }, "Natural Earth. Today's borders."));
   main.replaceChildren(box);
 
-  let W = 0, H = 0;
+  let W = 0, H = 0, sized = false;
   function fit(list) {
     const xs = list.map((p) => mx(p.lon)), ys = list.map((p) => my(p.lat));
     if (!xs.length) { view = { x: .5, y: .35, k: W }; return draw(); }
     const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
-    const k = Math.min((W - 160) / Math.max(x1 - x0, .01), (H - 160) / Math.max(y1 - y0, .01));
-    view = { x: (x0 + x1) / 2, y: (y0 + y1) / 2, k };
+    const k = Math.min((W - 160) / Math.max(x1 - x0, .01), (H - 260) / Math.max(y1 - y0, .01), 60000);
+    view = { x: (x0 + x1) / 2, y: (y0 + y1) / 2 + 24 / k, k };
     draw();
   }
   function zoom(f, px = W / 2, py = H / 2) {
@@ -272,34 +368,70 @@ async function drawMap() {
     ctx.strokeStyle = "#444";
     for (const c of world) { ctx.fill(c.path, "evenodd"); ctx.stroke(c.path); }
 
-    // Pins closer than 34px share one marker; it splits as you zoom in.
+    // Journeys, as arcs. With a year set, the latest moves are bright and the older ones fade.
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const spot = (id) => { const p = places.get(id); return [(mx(p.lon) - view.x) * view.k + W / 2, (my(p.lat) - view.y) * view.k + H / 2]; };
+    const who = people.has(route().id) ? route().id : null;
+    for (const m of moves) {
+      if (mapYear != null && m.year > mapYear) continue;
+      const [x1, y1] = spot(m.from), [x2, y2] = spot(m.to), dx = x2 - x1, dy = y2 - y1;
+      const age = mapYear == null ? 20 : mapYear - m.year;
+      ctx.globalAlpha = who ? (m.id === who ? 1 : .08) : Math.max(.3, 1 - age / 14);
+      ctx.strokeStyle = "#fff";
+      ctx.lineWidth = m.id === who ? 1.5 : 1;
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.quadraticCurveTo((x1 + x2) / 2 + dy * .18, (y1 + y2) / 2 - dx * .18, x2, y2);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+
+    // Pins that would overlap share one marker; it splits as you zoom in.
     const groups = [];
     for (const p of [...shown].sort((a, b) => count(b) - count(a))) {
       const x = (mx(p.lon) - view.x) * view.k + W / 2, y = (my(p.lat) - view.y) * view.k + H / 2;
-      const near = groups.find((g) => Math.hypot(g.x - x, g.y - y) < 34);
+      const near = groups.find((g) => Math.abs(g.x - x) < 52 && Math.abs(g.y - y) < 60);
       if (near) near.places.push(p); else groups.push({ x, y, places: [p] });
     }
-    pins.replaceChildren(...groups.map((g) => {
-      const n = g.places.reduce((s, p) => s + count(p), 0);
-      const more = g.places.length > 1 ? ` +${g.places.length - 1}` : "";
-      return h("button", {
-        class: "pin", style: `transform:translate(${g.x}px,${g.y}px)`,
-        onclick: () => (more && view.k < 200000 ? zoom(3, g.x, g.y) : go("map", g.places[0].id)),
-      }, h("i", {}, String(n || "·")), h("span", {}, g.places[0].name + more));
-    }));
+    const used = new Set();
+    for (const g of groups) {
+      const lead = g.places.find((p) => photosOf(p.id).length) ?? g.places[0];
+      const n = g.places.reduce((sum, p) => sum + count(p), 0), more = g.places.length > 1 ? ` +${g.places.length - 1}` : "";
+      let pin = pinOf.get(lead.id);
+      if (!pin) {
+        const f = photosOf(lead.id)[0];
+        pin = h("button", { class: `pin${f ? " photo" : ""}` }, f && picture(small(f.file), ""), h("i", {}), h("span", {}));
+        pinOf.set(lead.id, pin);
+        pins.append(pin);
+      }
+      used.add(lead.id);
+      pin.hidden = false;
+      pin.style.transform = `translate(${g.x}px,${g.y}px)`;
+      pin.classList.toggle("empty", !n);
+      $("i", pin).textContent = n || "";
+      $("span", pin).textContent = lead.name + more;
+      pin.onclick = () => (more && view.k < 200000 ? zoom(3, g.x, g.y) : go("map", lead.id));
+    }
+    for (const [id, pin] of pinOf) if (!used.has(id)) pin.hidden = true;
   }
   const ro = new ResizeObserver(() => {
     W = box.clientWidth; H = box.clientHeight;
     if (!W) return;
     canvas.width = W * devicePixelRatio;
     canvas.height = H * devicePixelRatio;
-    if (view) draw(); else { fit(home); mapFocus(route().id); }
+    if (!view) fit(home);
+    setYear(mapYear);
+    if (!sized) mapFocus(route().id);
+    sized = true;
   });
   ro.observe(box);
-  mapStop = () => ro.disconnect();
+  mapStop = () => { ro.disconnect(); pause(); };
   mapFocus = (id) => {
+    if (!view || !W) return;
+    const stops = tracks.get(id)?.map((x) => places.get(x.place));
+    if (stops) return new Set(stops).size > 1 ? fit(stops) : mapFocus(stops[0].id);
     const p = places.get(id);
-    if (p?.lat == null || !view) return;
+    if (p?.lat == null) return draw();
     view.x = mx(p.lon);
     view.y = my(p.lat) + (innerWidth <= 900 ? H * .3 / view.k : 0);
     draw();
@@ -351,26 +483,147 @@ const row = (left, title, sub, onclick) =>
 const names = (ids) => (ids ?? []).map((id) => people.get(id)?.name).filter(Boolean).join(", ");
 const page = (...kids) => main.replaceChildren(h("div", { class: "page" }, kids));
 
-function drawTimeline() {
-  const out = [];
-  let century;
-  for (const e of events) {
-    const c = Math.floor(yearOf(e.date) / 100) * 100;
-    if (c !== century) out.push(h("h2", {}, `${(century = c)}s`));
-    const click = e.doc ? () => openDoc(e.doc) : e.people?.[0] ? () => go("timeline", e.people[0]) : null;
-    out.push(row(e.date, e.title, [e.place && placeName(e.place), e.note].filter(Boolean).join(". "), click));
-  }
-  page(out.length ? out : h("p", {}, "No dated events yet."));
+
+// ---- Lives: one bar per person on a shared scale of years, with their records on it.
+const HISTORY = [[1814, 1905, "Norway in union with Sweden"], [1914, 1918, "First World War"], [1939, 1945, "Second World War"], [1945, 1989, "Communist Poland"]];
+let perYear = 7, livesSide = "all";
+function sideOf(id) {
+  const [dad, mum] = people.get(data.root).parents;
+  const from = (root) => { const seen = new Set([root]); const q = [root]; while (q.length) { const p = people.get(q.shift()); for (const n of [...(p.parents ?? []), ...(p.id === root ? [] : [...(p.spouses ?? []), ...data.people.filter((x) => x.parents?.includes(p.id) || x.spouses?.includes(p.id)).map((x) => x.id)])]) if (!seen.has(n) && n !== dad && n !== mum && people.has(n) && n !== data.root) { seen.add(n); q.push(n); } } return seen; };
+  sideOf.dad ??= from(dad); sideOf.mum ??= from(mum);
+  return sideOf.mum.has(id) ? "mum" : "dad";
 }
-function drawRecords() {
-  const list = data.documents ?? [];
-  page(h("h2", {}, `${list.length} records`),
-    list.map((d) => row(d.date ?? "Undated", d.title, [names(d.people), d.archive].filter(Boolean).join(". "), () => openDoc(d.id))));
+function drawLives(selected) {
+  const rows = data.people.filter((p) => !p.living && yearOf(p.born?.date) && (livesSide === "all" || sideOf(p.id) === livesSide))
+    .sort((a, b) => when(a.born.date) - when(b.born.date));
+  const START = Math.floor(Math.min(...rows.map((p) => yearOf(p.born.date))) / 10) * 10 - 5, END = new Date().getFullYear() + 1;
+  const ROWH = 58, HEAD = 64, x = (y) => 24 + (y - START) * perYear;
+  const w = x(END) + 200, ht = HEAD + rows.length * ROWH + 80;
+  const box = h("div", { class: "lives", style: `width:${w}px;height:${ht}px` });
+  for (const [a, b, t] of HISTORY) if (b > START) box.append(h("div", { class: "era", style: `left:${x(Math.max(a, START))}px;width:${(b - Math.max(a, START)) * perYear}px` }, h("span", {}, t)));
+  for (let y = Math.ceil(START / 10) * 10; y < END; y += 10) box.append(h("div", { class: "decade", style: `left:${x(y)}px` }, h("span", {}, String(y))));
+  const ages = [];
+  rows.forEach((p, i) => {
+    const b = yearOf(p.born.date), d = yearOf(p.died?.date), top = HEAD + i * ROWH;
+    const mine = docsOf(p.id).filter((r) => yearOf(r.date) && (r.there ?? r.people).includes(p.id));
+    const end = d ?? Math.max(b + 12, ...mine.map((r) => yearOf(r.date) + 4));
+    const age = h("i", {});
+    ages.push({ b, end, d, age });
+    box.append(h("button", { class: `life ${status(p)}${d ? "" : " open"}${p.id === selected ? " on" : ""}`, "data-id": p.id, style: `left:${x(b)}px;top:${top}px;width:${(end - b) * perYear}px`, onclick: () => go("lives", p.id) },
+      h("b", {}, p.name, age)));
+    let lastX = -99;
+    for (const r of mine.filter((r) => r.file).sort((m, n) => when(m.date) - when(n.date))) {
+      const at = Math.max(x(yearOf(r.date)), lastX + 26);
+      lastX = at;
+      box.append(h("button", { class: "bead", title: `${r.date}: ${r.title}`, "aria-label": `${r.date}: ${r.title}`, style: `left:${at - 12}px;top:${top + 21}px`, onclick: () => openDoc(r.id) }, picture(small(r.file), "")));
+    }
+  });
+  const line = h("div", { class: "now" }, h("span", {}));
+  box.append(line);
+  box.addEventListener("pointermove", (e) => {
+    const y = Math.floor(START + (e.clientX - box.getBoundingClientRect().left - 24) / perYear);
+    line.style.left = `${x(y)}px`;
+    line.style.display = "block";
+    $("span", line).textContent = y;
+    $("span", line).style.top = `${main.scrollTop + 32}px`;
+    for (const a of ages) a.age.textContent = y >= a.b && y <= a.end ? `  ${y - a.b}` : "";
+  });
+  box.addEventListener("pointerleave", () => { line.style.display = "none"; ages.forEach((a) => { a.age.textContent = ""; }); });
+  const again = (f) => () => { const mid = (main.scrollLeft + main.clientWidth / 2 - 24) / perYear, top = main.scrollTop; f(); drawLives(route().id); main.scrollTo(24 + mid * perYear - main.clientWidth / 2, top); };
+  const chip = (t, on, f) => h("button", { class: `ld-chip${on ? " is-on" : ""}`, onclick: again(f) }, t);
+  main.replaceChildren(box, h("div", { class: "bar" },
+    [["all", "Everyone"], ["dad", "Jorn's side"], ["mum", "Izabela's side"]].map(([k, t]) => chip(t, livesSide === k, () => { livesSide = k; })),
+    h("button", { class: "ld-chip gap", "aria-label": "Zoom out", onclick: again(() => { perYear = Math.max(3, perYear / 1.4); }) }, "−"),
+    h("button", { class: "ld-chip", "aria-label": "Zoom in", onclick: again(() => { perYear = Math.min(40, perYear * 1.4); }) }, "+"),
+    h("span", { class: "dim" }, "Move across the years to see ages")));
+  dragToScroll(box);
 }
-function drawOpen() {
-  page((data.questions ?? []).flatMap((g) => [h("h2", {}, g.title),
-    ...g.items.map((q) => h("div", { class: "row" }, h("span", {}, q.about ?? ""), h("span", {}, h("b", {}, q.text),
-      q.why && h("span", { class: "sub" }, q.why), q.url && h("a", { href: q.url, target: "_blank", rel: "noreferrer" }, "Open the record"))))]));
+
+// ---- Wall: every picture, scan and place, oldest first.
+let wallKind = "all";
+function wallItems() {
+  const ds = (data.documents ?? []).map((d) => ({ d, year: yearOf(d.date) ?? 9999, open: () => openDoc(d.id, wallItems()) }));
+  const ps = (data.photos ?? []).map((f) => ({ f, year: yearOf(f.year) ?? 9998, open: () => openPhoto(f.id, wallItems()) }));
+  return [...(wallKind === "places" ? [] : ds), ...(wallKind === "records" ? [] : ps)].sort((a, b) => a.year - b.year);
+}
+const photoLine = (f) => [placeName(f.place), f.year].filter(Boolean).join(", ");
+function tile({ d, f, open }) {
+  if (f) return h("button", { class: "tile", onclick: open }, picture(small(f.file), f.title, f.size), h("span", {}, h("b", {}, f.title), photoLine(f)));
+  return h("button", { class: `tile${d.file ? "" : " words"}`, onclick: open },
+    d.file ? picture(small(d.file), d.title, d.size) : h("p", {}, d.translationEn),
+    h("span", {}, h("b", {}, d.title), [d.date, d.place && placeName(d.place)].filter(Boolean).join(", ")));
+}
+function drawWall() {
+  const chip = (k, t) => h("button", { class: `ld-chip${wallKind === k ? " is-on" : ""}`, onclick: () => { wallKind = k; drawWall(); main.scrollTo(0, 0); } }, t);
+  main.replaceChildren(h("div", { class: "wallbar" }, chip("all", "Everything"), chip("records", "Records"), chip("places", "Places")), masonry(wallItems().map(tile), 260));
+}
+// Tiles go to the shortest column, so the wall still reads left to right by date.
+function masonry(tiles, min) {
+  const box = h("div", { class: "wall" });
+  const lay = () => {
+    const n = Math.max(2, Math.floor(box.clientWidth / min)), cols = Array.from({ length: n }, () => ({ el: h("div"), tall: 0 }));
+    if (box.children.length === n) return;
+    for (const t of tiles) {
+      const img = $("img", t), c = cols.reduce((a, b) => (b.tall < a.tall - .01 ? b : a));
+      c.el.append(t);
+      c.tall += (img?.getAttribute("width") ? img.getAttribute("height") / img.getAttribute("width") : .5) + .25;
+    }
+    box.replaceChildren(...cols.map((c) => c.el));
+  };
+  new ResizeObserver(lay).observe(box);
+  return box;
+}
+
+// ---- Ask: one question at a time, next to what we found. Answers stay in this browser until they're copied.
+const answers = (() => { try { return JSON.parse(localStorage.getItem("family-answers")) ?? {}; } catch { return {}; } })();
+const saveAnswers = () => { try { localStorage.setItem("family-answers", JSON.stringify(answers)); } catch { /* private window */ } };
+const asks = [
+  ...data.people.filter((p) => p.maybe).map((p) => ({ id: p.id, about: p.id, text: p.maybe.q, for: p.maybe.for, against: p.maybe.against, settle: p.maybe.settle })),
+  ...(data.questions ?? []),
+];
+const maybeBox = (p) => h("div", { class: "maybe-box" }, h("b", {}, p.maybe.q),
+  [["For", p.maybe.for], ["Against", p.maybe.against]].filter(([, t]) => t).map(([k, t]) => h("p", {}, h("span", {}, k), t)),
+  h("button", { class: "ld-chip", onclick: () => go("ask", p.id) }, answers[p.id]?.pick ? `You said: ${answers[p.id].pick}` : "Answer this"));
+function answerText() {
+  return asks.filter((a) => answers[a.id]?.pick || answers[a.id]?.note)
+    .map((a) => `${a.text}\n→ ${[answers[a.id].pick, answers[a.id].note].filter(Boolean).join(". ")}`).join("\n\n");
+}
+function drawAsk(id) {
+  if (!asks.length) return page(h("p", {}, "No questions right now."));
+  const i = Math.max(0, asks.findIndex((a) => a.id === id)), a = asks[i], mine = (answers[a.id] ??= {});
+  const step = (n) => go("ask", asks[(i + n + asks.length) % asks.length].id);
+  const depend = a.for && data.people.filter((p) => p.id !== a.about && maybesOf(p).includes(a.about)).length;
+  const p = people.get(a.about);
+  const pics = [
+    ...docsOf(a.about).filter((d) => d.file).map((d) => tile({ d, open: () => openDoc(d.id) })),
+    ...(a.places ?? [p?.born?.place, p?.died?.place, ...(p?.places ?? [])]).filter((x, n, all) => x && all.indexOf(x) === n).flatMap(photosOf).map((f) => tile({ f, open: () => openPhoto(f.id) })),
+  ].slice(0, 6);
+  const note = h("textarea", { id: "note", rows: 3, placeholder: a.hint ?? "Names, places, half-remembered stories" });
+  note.value = mine.note ?? "";
+  const copy = h("button", { class: "ld-chip" }, "Copy all answers");
+  copy.addEventListener("click", async () => {
+    const text = answerText();
+    try { await navigator.clipboard.writeText(text); copy.textContent = "Copied"; } catch { copy.textContent = "Couldn't copy"; }
+    setTimeout(() => { copy.textContent = "Copy all answers"; }, 1500);
+  });
+  const tally = h("div", { class: "tally" });
+  const mark = () => {
+    copy.disabled = !answerText();
+    tally.replaceChildren(...asks.map((q, n) => h("button", { class: `${answers[q.id]?.pick || answers[q.id]?.note ? "done" : ""}${n === i ? " on" : ""}`, title: q.text, "aria-label": `Question ${n + 1}: ${q.text}`, onclick: () => go("ask", q.id) })));
+  };
+  note.addEventListener("input", () => { mine.note = note.value.trim(); saveAnswers(); mark(); });
+  mark();
+  main.replaceChildren(h("div", { class: `ask${pics.length ? "" : " plain"}` },
+    h("div", { class: "case" },
+      h("p", { class: "dim" }, [`${i + 1} of ${asks.length}`, p?.name].filter(Boolean).join(", ")),
+      h("h2", {}, a.text),
+      [["Why ask", a.why], ["For", a.for], ["Against", a.against]].filter(([, t]) => t).map(([k, t]) => [h("h3", {}, k), h("p", {}, t)]),
+      depend > 0 && h("p", {}, `${depend} more ${depend === 1 ? "person depends" : "people depend"} on this answer.`),
+      a.open ? null : h("div", { class: "picks" }, ["Yes", "No", "Not sure"].map((t) => h("button", { class: `ld-chip${mine.pick === t ? " is-on" : ""}`, "aria-pressed": String(mine.pick === t), onclick: () => { mine.pick = mine.pick === t ? null : t; saveAnswers(); drawAsk(a.id); } }, t))),
+      h("label", { for: "note" }, a.open ? "What do you know?" : "Anything to add?"), note,
+      h("div", { class: "picks" }, h("button", { class: "ld-chip", onclick: () => step(-1) }, "Back"), h("button", { class: "ld-chip", onclick: () => step(1) }, "Next"), copy),
+      tally),
+    pics.length ? masonry(pics, 220) : null));
 }
 function drawSearch(q) {
   const hit = (...s) => fold(s.flat().filter(Boolean).join(" ")).includes(q);
@@ -387,62 +640,101 @@ function drawSearch(q) {
 
 // ---- Details panel
 const personLinks = (title, ids) => ids?.length ? [h("h3", {}, title), ...ids.map((id) => h("button", { class: "link", onclick: () => go("tree", id) }, people.get(id).name))] : [];
-const docLinks = (list) => list.length ? [h("h3", {}, "Records"), ...list.map((d) => h("button", { class: "link", onclick: () => openDoc(d.id) }, `${d.date ? d.date + "  " : ""}${d.title}`))] : [];
+const lifePlaces = (p) => [...new Set([p.born?.place, ...(p.places ?? []), p.died?.place])].filter((x) => places.has(x));
 
 function drawPanel(id) {
   const p = people.get(id), pl = places.get(id);
   panel.hidden = !(p || pl);
   main.classList.toggle("with-panel", !panel.hidden);
   if (panel.hidden) return;
+  const thumbs = (list) => list.length ? h("div", { class: "thumbs" }, list) : null;
   const close = h("button", { class: "ld-chip close", "aria-label": "Close details", onclick: () => go(route().view) }, "×");
   const known = (ids) => (ids ?? []).filter((x) => people.has(x));
   const fact = (label, f) => f && (f.date || f.place) && [h("h3", {}, label), h("p", {}, [f.date, f.place && placeName(f.place)].filter(Boolean).join(", "))];
   panel.replaceChildren(close, ...(p ? [
+    p.name_file && h("div", { class: "hand" }, nameOf(p)),
     h("h2", {}, p.name), h("p", { class: "dim" }, life(p)),
     p.altNames?.length && h("p", { class: "dim" }, `Also known as ${p.altNames.join(", ")}`),
     p.bio && h("p", {}, p.bio),
+    tracks.has(p.id) && !p.living && route().view !== "map" && h("button", { class: "ld-chip", onclick: () => go("map", p.id) }, "Follow on the map"),
     ...(p.living ? [] : [fact("Born", p.born), fact("Died", p.died)]).filter(Boolean).flat(),
-    h("h3", {}, "How we know"), h("p", {}, CONFIDENCE[p.confidence ?? "family"]), p.reasoning && h("p", {}, p.reasoning),
+    h("h3", {}, "How sure is this?"), h("p", {}, status(p) === "maybe" ? `${count(maybesOf(p).length)} between ${p.name} and the family:` : CONFIDENCE[status(p)]),
+    ...maybesOf(p).filter((x) => x !== p.id).map((x) => h("button", { class: "link", onclick: () => go("tree", x) }, people.get(x).maybe.q)),
+    p.maybe && maybeBox(p), p.reasoning && h("p", {}, p.reasoning),
     ...personLinks("Parents", known(p.parents)), ...personLinks("Married", known(p.spouses)),
     ...personLinks("Children", childrenOf(p.id).map((c) => c.id)),
-    ...docLinks((data.documents ?? []).filter((d) => d.people?.includes(p.id))),
+    docsOf(p.id).length && h("h3", {}, "Records"),
+    thumbs(docsOf(p.id).map((d) => tile({ d, open: () => openDoc(d.id) }))),
+    lifePlaces(p).length && h("h3", {}, "Places"),
+    ...lifePlaces(p).map((x) => [h("button", { class: "link", onclick: () => go("map", x) }, placeName(x)), thumbs(photosOf(x).slice(0, 2).map((f) => tile({ f, open: () => openPhoto(f.id) })))]).flat(),
   ] : [
     h("h2", {}, pl.name), pl.note && h("p", {}, pl.note),
-    ...personLinks("People", linked(id).people), ...docLinks(linked(id).docs),
+    thumbs(photosOf(id).map((f) => tile({ f, open: () => openPhoto(f.id) }))),
+    ...personLinks("People", linked(id).people),
+    linked(id).docs.length && h("h3", {}, "Records"), thumbs(linked(id).docs.map((d) => tile({ d, open: () => openDoc(d.id) }))),
   ]).filter(Boolean));
   panel.scrollTop = 0;
 }
 
-const scans = new Map();
-function scanUrl(file) {
-  if (LOCAL) return Promise.resolve(`data/${file}`);
-  if (!scans.has(file)) {
-    const url = unlock(file.replace("scans/", "").replace(".webp", ".enc")).then((b) => URL.createObjectURL(new Blob([b], { type: "image/webp" })));
-    url.catch(() => scans.delete(file));
-    scans.set(file, url);
-  }
-  return scans.get(file);
-}
-
-function openDoc(id) {
-  const d = docs.get(id);
-  const block = (t, s) => s ? [h("h3", {}, t), h("p", {}, s)] : [];
-  const pic = d.file && h("div", { class: "pic" }, h("img", { alt: d.title }));
-  if (pic) scanUrl(d.file).then((src) => { $("img", pic).src = src; }, () => pic.replaceChildren(h("p", { class: "dim" }, "The scan couldn't load.")));
-  pic?.addEventListener("click", () => pic.classList.toggle("big"));
+// `list` is the wall's order, so the arrows walk along it.
+function show(file, title, text, mine, list, box) {
+  const at = list?.findIndex((x) => (x.d ?? x.f).id === mine) ?? -1;
+  const step = (n) => list[(at + n + list.length) % list.length].open();
+  const pic = file && h("div", { class: "pic" }, h("div", { class: "sheet" }, picture(small(file), title), box && h("i", { class: "found", style: `left:${box[0] * 100}%;top:${box[1] * 100}%;width:${box[2] * 100}%;height:${box[3] * 100}%` })));
+  viewer.onkeydown = (e) => { if (at >= 0 && e.key === "ArrowRight") step(1); if (at >= 0 && e.key === "ArrowLeft") step(-1); };
   viewer.replaceChildren(
-    h("button", { class: "ld-chip close", "aria-label": "Close record", onclick: () => viewer.close() }, "×"),
-    h("div", { class: `in${pic ? "" : " text"}` }, pic, h("div", { class: "txt" },
-      h("h2", {}, d.title), h("p", { class: "dim" }, [d.date, d.place && placeName(d.place)].filter(Boolean).join(", ")),
-      block("In English", d.translationEn), block("As written", d.transcription), block("People", names(d.people)),
-      block("Source", [d.archive, d.reference, d.licence].filter(Boolean).join("\n")),
-      d.url && h("p", {}, h("a", { href: d.url, target: "_blank", rel: "noreferrer" }, "Open the original")))));
-  viewer.showModal();
+    h("div", { class: "tools" }, at >= 0 && [h("button", { class: "ld-chip", "aria-label": "Previous", onclick: () => step(-1) }, "←"), h("button", { class: "ld-chip", "aria-label": "Next", onclick: () => step(1) }, "→")],
+      h("button", { class: "ld-chip", "aria-label": "Close", onclick: () => viewer.close() }, "×")),
+    h("div", { class: `in${pic ? "" : " text"}` }, pic, h("div", { class: "txt" }, h("h2", {}, title), text)));
+  if (!viewer.open) viewer.showModal();
+  if (!pic) return;
+  const sheet = $(".sheet", pic), img = $("img", pic);
+  pictureUrl(file).then((src) => { const full = new Image(); full.onload = () => { img.src = src; }; full.src = src; }, () => {});
+  // Click to look closer (straight to the family's entry when we know where it is), drag to move, click to step back.
+  const zoom = (k, fx, fy) => {
+    sheet.style.width = `${k * 100}%`;
+    pic.classList.toggle("big", k > 1);
+    pic.scrollTo(fx * sheet.clientWidth - pic.clientWidth / 2, fy * sheet.clientHeight - pic.clientHeight / 2);
+  };
+  let from, moved;
+  pic.addEventListener("pointerdown", (e) => { from = [e.clientX, e.clientY, pic.scrollLeft, pic.scrollTop]; moved = false; });
+  pic.addEventListener("pointermove", (e) => {
+    if (!from || e.pointerType !== "mouse") return;
+    if (Math.hypot(e.clientX - from[0], e.clientY - from[1]) > 4) moved = true;
+    if (moved) pic.scrollTo(from[2] + from[0] - e.clientX, from[3] + from[1] - e.clientY);
+  });
+  for (const t of ["pointerup", "pointerleave", "pointercancel"]) pic.addEventListener(t, () => { from = null; });
+  pic.addEventListener("click", (e) => {
+    if (moved) return;
+    if (pic.classList.contains("big")) return zoom(1, 0, 0);
+    const r = sheet.getBoundingClientRect();
+    zoom(3, (e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height);
+  });
+  if (box) $(".found", pic).addEventListener("click", (e) => { if (pic.classList.contains("big") || moved) return; e.stopPropagation(); zoom(Math.min(4, Math.max(1.6, .95 / box[2])), box[0] + box[2] / 2, box[1] + box[3] / 2); });
+}
+const block = (t, s) => s ? [h("h3", {}, t), h("p", {}, s)] : [];
+const inTree = (ids) => (ids ?? []).filter((id) => people.has(id)).map((id) => h("button", { class: "link", onclick: () => { viewer.close(); go("tree", id); } }, people.get(id).name));
+function openDoc(id, list) {
+  const d = docs.get(id);
+  show(d.file, d.title, [
+    h("p", { class: "dim" }, [d.date, d.place && placeName(d.place)].filter(Boolean).join(", ")),
+    block("In English", d.translationEn), block("As written", d.transcription), h("h3", {}, "People"), inTree(d.people),
+    block("Source", [d.archive, d.reference, d.licence].filter(Boolean).join("\n")),
+    d.url && h("p", {}, h("a", { href: d.url, target: "_blank", rel: "noreferrer" }, "Open the original"))], id, list, d.box);
+}
+function openPhoto(id, list) {
+  const f = photos.get(id);
+  show(f.file, f.title, [
+    h("p", { class: "dim" }, photoLine(f)),
+    h("p", {}, "A picture of the place, not of the family."),
+    h("h3", {}, "Family here"), inTree(linked(f.place).people),
+    block("Source", [f.author, f.licence, "Wikimedia Commons"].filter(Boolean).join("\n")),
+    h("p", {}, h("a", { href: f.page, target: "_blank", rel: "noreferrer" }, "Open the original"))], id, list);
 }
 viewer.addEventListener("click", (e) => { if (e.target === viewer) viewer.close(); });
 
 // ---- Routing: #view/id
-const VIEWS = { tree: drawTree, map: drawMap, timeline: drawTimeline, records: drawRecords, open: drawOpen };
+const VIEWS = { tree: drawTree, map: drawMap, lives: drawLives, wall: drawWall, ask: drawAsk };
 const route = () => {
   const [v, id] = location.hash.slice(1).split("/");
   return { view: VIEWS[v] ? v : "tree", id: id && decodeURIComponent(id) };
@@ -457,14 +749,15 @@ function render() {
     b.toggleAttribute("aria-current", b.dataset.view === v);
   }
   // The lists and map stay put while the panel changes; the tree redraws to light the line.
-  if (v !== last || v === "tree") {
+  if (v !== last || v === "tree" || v === "ask") {
     mapStop?.();
     mapStop = null;
     VIEWS[v](id);
     if (v !== "tree") main.scrollTo(0, 0);
   }
   last = v;
-  drawPanel(id);
+  drawPanel(v === "ask" || v === "wall" ? null : id);
+  for (const el of document.querySelectorAll(".life")) el.classList.toggle("on", el.dataset.id === id);
   if (v === "map") mapFocus?.(id);
 }
 $("#views").addEventListener("click", (e) => { const b = e.target.closest("[data-view]"); if (b) { if (search.value) { search.value = ""; last = null; } go(b.dataset.view); render(); } });
