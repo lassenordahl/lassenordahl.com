@@ -170,6 +170,9 @@ const photosOf = (place) => (data.photos ?? []).filter((x) => x.place === place)
 const COL = 280, ROW = 120, PAD = 24, TOP = 56;
 const GENS = ["You", "Parents", "Grandparents", "Great-grandparents"];
 let scrollPos = null;
+// Zoom: names stay readable down to half size.
+const ZOOMS = [0.4, 0.5, 0.65, 0.8, 1, 1.25];
+let zoom = 1;
 
 function layoutTree() {
   const at = new Map(), links = [];
@@ -215,7 +218,8 @@ function drawTree(selected) {
     if (line.has(child) && line.has(parent)) path.classList.add("on");
     svg.append(path);
   }
-  const tree = h("div", { class: "tree", style: `width:${w}px;height:${ht}px;min-width:100%;min-height:100%` }, svg);
+  const tree = h("div", { class: "tree", style: `width:${w}px;height:${ht}px;transform:scale(${zoom})` }, svg);
+  const stage = h("div", { class: "stage", style: `width:${w * zoom}px;height:${ht * zoom}px;min-width:100%;min-height:100%` }, tree);
   for (let g = 0; g < gens; g++) {
     const label = GENS[g] ?? `${g - 2} × great-grandparents`;
     tree.append(h("div", { class: "col", style: `left:${PAD + g * COL}px` }, label));
@@ -229,7 +233,10 @@ function drawTree(selected) {
       onclick: () => go("tree", id),
     }, p.name_file && h("div", { class: "hand" }, nameOf(p)), h("div", { class: "who" }, h("b", {}, p.name), h("span", {}, [life(p), maybesOf(p).length && count(maybesOf(p).length)].filter(Boolean).join(", ")))));
   }
-  main.replaceChildren(tree, h("div", { class: "key" },
+  main.replaceChildren(stage, h("div", { class: "key" },
+    h("div", { class: "zoom" },
+      h("button", { class: "ld-chip", "aria-label": "Zoom out", onclick: () => setZoom(-1) }, "\u2212"),
+      h("button", { class: "ld-chip", "aria-label": "Zoom in", onclick: () => setZoom(1) }, "+")),
     Object.entries(CONFIDENCE).map(([k, v]) => h("span", {}, h("i", { class: k }), v))));
   if (scrollPos) main.scrollTo(...scrollPos);
   // Bring the chosen person (or, on the first visit, you) into the part the panel leaves free.
@@ -238,12 +245,29 @@ function drawTree(selected) {
     const phone = innerWidth <= 900;
     const vw = main.clientWidth - (selected && !phone && panel.hidden ? 420 : 0);
     const vh = main.clientHeight * (selected && phone ? .35 : 1);
-    const x = PAD + a.gen * COL, y = TOP + a.y * ROW;
-    const off = x < main.scrollLeft || x + 220 > main.scrollLeft + vw || y < main.scrollTop || y + 100 > main.scrollTop + vh - 48;
-    if (off) main.scrollTo(x + 110 - vw / 2, y + 50 - vh / 2);
+    const x = (PAD + a.gen * COL) * zoom, y = (TOP + a.y * ROW) * zoom;
+    const off = x < main.scrollLeft || x + 220 * zoom > main.scrollLeft + vw || y < main.scrollTop || y + 100 * zoom > main.scrollTop + vh - 48;
+    if (off) main.scrollTo(x + 110 * zoom - vw / 2, y + 50 * zoom - vh / 2);
   }
-  dragToScroll(tree);
+  dragToScroll(stage);
 }
+
+// Keep the point under the middle of the view (or the cursor) still while the scale changes.
+function setZoom(step, at) {
+  const i = ZOOMS.indexOf(zoom), next = ZOOMS[Math.min(ZOOMS.length - 1, Math.max(0, i + step))];
+  if (next === zoom) return;
+  const px = at ? at[0] : main.clientWidth / 2, py = at ? at[1] : main.clientHeight / 2;
+  const x = (main.scrollLeft + px) / zoom, y = (main.scrollTop + py) / zoom;
+  zoom = next;
+  scrollPos = [x * zoom - px, y * zoom - py];
+  drawTree(route().id);
+}
+main.addEventListener("wheel", (e) => {
+  if (route().view !== "tree" || !(e.ctrlKey || e.metaKey)) return;
+  e.preventDefault();
+  const b = main.getBoundingClientRect();
+  setZoom(e.deltaY < 0 ? 1 : -1, [e.clientX - b.left, e.clientY - b.top]);
+}, { passive: false });
 
 function dragToScroll(tree) {
   tree.addEventListener("pointerdown", (e) => {

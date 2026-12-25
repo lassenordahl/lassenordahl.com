@@ -27,8 +27,9 @@ header h1 { font-size: var(--ld-h2); white-space: nowrap; }
 .lock p { font-size: var(--ld-ui); }
 
 /* Tree */
-.tree { position: relative; cursor: grab; }
-.tree.drag { cursor: grabbing; user-select: none; }
+.stage { position: relative; cursor: grab; }
+.stage.drag { cursor: grabbing; user-select: none; }
+.tree { position: relative; transform-origin: 0 0; }
 .tree svg { position: absolute; inset: 0; pointer-events: none; }
 .tree path { fill: none; stroke: var(--ld-ink-4); }
 .tree path.on { stroke: var(--ld-ink); }
@@ -51,6 +52,8 @@ header h1 { font-size: var(--ld-h2); white-space: nowrap; }
 .key .likely { border-color: var(--ld-ink-2); }
 .node:hover, .node.on { background: var(--ld-ink); color: var(--ld-bg); border-color: var(--ld-ink); }
 .node:hover span, .node.on span { color: #444; }
+.key .zoom { display: flex; gap: 4px; margin-right: 8px; }
+.key .zoom .ld-chip { min-width: 28px; }
 .key { position: sticky; left: 0; bottom: 0; box-sizing: border-box; width: 100%; display: flex; flex-wrap: wrap; gap: 4px 24px; background: var(--ld-bg); color: var(--ld-ink-3); padding: 12px var(--ld-gutter); border-top: 1px solid var(--ld-hover); }
 .key i { display: inline-block; width: 16px; height: 8px; margin-right: 8px; border: 1px solid var(--ld-ink-4); }
 .key .documented { border-color: var(--ld-ink); }
