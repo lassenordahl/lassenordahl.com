@@ -22,6 +22,7 @@
 }
 
 /* Hidden as well as see-through once faded, so it takes no clicks or focus. */
+.arm-stage .arm-hud,
 .arm-stage .arm-inset {
   transition: opacity 0.9s ease, visibility 0.9s;
 }
@@ -143,10 +144,11 @@
   }
 }
 
-/* The small window fades away when the screen has no room for it beside the
-   page: the 608px column, plus on each side the window (--side), its 24px margin
-   and a 24px gap. V still swaps the views. */
+/* The readout and the small window fade away when the screen has no room for
+   them beside the page: the 608px column, plus on each side a panel (--side),
+   its 24px margin and a 24px gap. V still swaps the views. */
 @media (max-width: 1077px) {
+  .arm-stage .arm-hud,
   .arm-stage .arm-inset {
     opacity: 0;
     visibility: hidden;
