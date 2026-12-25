@@ -235,3 +235,10 @@ export function buildModel(data) {
     questionsOf: (id) => list("questions").filter((q) => q.about === id),
   };
 }
+
+// The same family with only the direct line in it: the one the chart starts from, and their ancestors.
+export function directLine(m) {
+  const only = (ids) => ids.filter((id) => m.gen.has(id));
+  const narrowed = Object.fromEntries(["parentsOf", "childrenOf", "spousesOf", "siblingsOf", "partnersOf"].map((k) => [k, (id) => only(m[k](id))]));
+  return { ...m, ...narrowed, people: new Map([...m.people].filter(([id]) => m.gen.has(id))) };
+}

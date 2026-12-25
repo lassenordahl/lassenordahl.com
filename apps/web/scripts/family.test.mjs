@@ -111,3 +111,15 @@ test("two brackets that pass each other do not share an upright", () => {
   const { families } = layout(m);
   for (const a of families) for (const b of families) if (a !== b && a.x === b.x && a.top < b.end && b.top < a.end) assert.ok(a.end - a.top < 1 || b.end - b.top < 1);
 });
+
+test("the direct line keeps the start and their ancestors, and nobody else", async () => {
+  const { buildModel, directLine } = await import("../src/family/model.mjs");
+  const { layout } = await import("../src/family/layout.mjs");
+  const p = (id, more) => ({ id, name: id, ...more });
+  const m = buildModel({ root: "me", people: [
+    p("me", { parents: ["mum", "dad"] }), p("sis", { parents: ["mum", "dad"] }), p("mum"), p("dad", { parents: ["gran"], spouses: ["mum", "second"] }),
+    p("second"), p("half", { parents: ["dad", "second"] }), p("gran"), p("uncle", { parents: ["gran"] }),
+  ] });
+  assert.deepEqual([...layout(directLine(m)).nodes.keys()].sort(), ["dad", "gran", "me", "mum"]);
+  assert.equal(layout(m).nodes.size, 8);
+});

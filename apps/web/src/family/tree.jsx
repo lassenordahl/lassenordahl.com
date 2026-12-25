@@ -2,9 +2,9 @@
 // pinch to zoom, press someone to choose them. The words are the page's own; paint.mjs draws the blocks and brackets.
 import { Key } from "./status.jsx";
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { calm, Icon, useSize } from "./bits.jsx";
+import { calm, Icon, useSaved, useSize } from "./bits.jsx";
 import { New, useNewInTree } from "./fresh.jsx";
-import { first } from "./model.mjs";
+import { directLine, first } from "./model.mjs";
 import { layout, remarkOf } from "./layout.mjs";
 import { NEAR, paint, palette } from "./paint.mjs";
 
@@ -21,9 +21,12 @@ function useMeasure() {
   }, [ready]);
 }
 
-export function Tree({ m, person, place, onPick, scale }) {
+export function Tree({ m, person, place, onPick, onHome, scale }) {
   const pane = useRef(null), sheet = useRef(null), root = useRef(null), canvas = useRef(null), [W, H] = useSize(pane), measure = useMeasure();
-  const at = useMemo(() => layout(m, { fs: scale, measure }), [m, scale, measure]);
+  // Only the direct line, or everyone. Choosing a relative from elsewhere on the page shows everyone, so they can be seen.
+  const [wanted, setWanted] = useSaved("family-direct", false), direct = wanted && (!person || m.gen.has(person));
+  const show = (only) => { setWanted(only); if (only && person && !m.gen.has(person)) onHome(); };
+  const at = useMemo(() => layout(direct ? directLine(m) : m, { fs: scale, measure }), [m, direct, scale, measure]);
 
   // The camera: how big, and where the chart's corner is in the pane. Moved without React, so it stays smooth.
   const cam = useRef(null), flight = useRef(0);
@@ -144,6 +147,9 @@ export function Tree({ m, person, place, onPick, scale }) {
           {[...at.nodes].map(([id, n]) => <Person key={id} m={m} p={m.people.get(id)} n={n} look={look(id) || (lit ? "pale" : "")} tag={kin.get(id)} />)}
         </div>
         <div className="gens" aria-hidden="true" style={{ "--w": `${at.w}px` }}>{at.cols.map((c, i) => <span key={i} style={{ "--at": `${c.x}px` }}>{c.name}</span>)}</div>
+      </div>
+      <div className="who-shown" role="group" aria-label="Who the tree shows">
+        {[[true, "Direct line"], [false, "Everyone"]].map(([v, t]) => <button key={t} className="btn" aria-pressed={direct === v} onClick={() => show(v)}>{t}</button>)}
       </div>
       <Key fresh={fresh} />
       <div className="zoom">

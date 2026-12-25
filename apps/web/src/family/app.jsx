@@ -67,7 +67,7 @@ export function App({ data }) {
       <main className="desk" style={{ "--map": `${room[0]}%`, "--story": `${room[1]}%` }}>
         <FamilyMap m={m} person={person} place={place} onPlace={go.place} />
         {divider(0, "Room for the map and the tree")}
-        <Tree m={m} person={person} place={place} onPick={go.person} scale={scale} />
+        <Tree m={m} person={person} place={place} onPick={go.person} onHome={go.home} scale={scale} />
         {divider(1, "Room for the tree and the story")}
         <aside className="story" ref={story} aria-label="Story"><Story m={m} person={person} place={place} go={go} /></aside>
         {phone && tab !== "story" && chosen && <button className="peek" onClick={() => setTab("story")}>
