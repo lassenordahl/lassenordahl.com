@@ -142,7 +142,7 @@ export function camera(box, { min, max, hold = (c) => c, paint }) {
   addEventListener("pointercancel", drop);
   box.addEventListener("click", (e) => { if (moved && e.detail) { e.preventDefault(); e.stopPropagation(); } moved = false; }, true);
 
-  return { cam, size, set, fly, zoomBy, repaint: () => paint(cam, !!run) };
+  return { cam, size, set, fly, zoomBy, repaint: () => { if (box.clientWidth) paint(cam, !!run); } };
 }
 
 // Match a canvas to its box, in device pixels. Resizing clears it, so draw right after.

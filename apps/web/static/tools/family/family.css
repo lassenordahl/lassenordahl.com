@@ -37,11 +37,12 @@ header h1 { font-size: var(--ld-h2); white-space: nowrap; }
 #main:has(> .graph) { display: grid; grid-template-rows: minmax(0, 1fr) auto; overflow: hidden; }
 .graph { position: relative; min-width: 0; overflow: hidden; cursor: grab; touch-action: none; user-select: none; }
 .graph canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
-.graph.drag, .graph.drag .node { cursor: grabbing; }
+.graph.drag { cursor: grabbing; }
 .cols { position: absolute; inset: 0 0 auto; height: 32px; background: var(--ld-bg); color: var(--ld-ink-3); pointer-events: none; }
 .cols span { position: absolute; left: 0; top: 8px; white-space: nowrap; }
-.tree { position: absolute; left: 0; top: 0; transform-origin: 0 0; will-change: transform; }
-.node { position: absolute; width: 220px; height: 100px; padding: 0; border: 0; background: none; cursor: pointer; }
+.tree { position: absolute; left: 0; top: 0; width: 0; height: 0; transform-origin: 0 0; }
+.node { position: absolute; width: 220px; height: 100px; padding: 0; border: 0; background: none; pointer-events: none; }
+.graph.over:not(.drag) { cursor: pointer; }
 .node:focus-visible { outline: 3px solid var(--ld-ink); outline-offset: 4px; }
 .hand { flex: none; height: 44px; overflow: hidden; background: #0d0d0d; }
 .hand img { display: block; width: 100%; height: 100%; object-fit: cover; }

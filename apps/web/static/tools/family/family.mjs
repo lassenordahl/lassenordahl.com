@@ -208,7 +208,8 @@ function layoutTree() {
 }
 
 // The tree is one canvas, so every zoom step is a single cheap redraw and nothing snaps between sizes.
-// Clear buttons lie on top of the boxes for clicks, the keyboard and screen readers.
+// Clicks are looked up by position. Clear buttons over the boxes serve the keyboard and screen readers;
+// they only move when the camera rests, and never form a layer of their own (a phone can't hold one that big).
 let graph;
 const FONT = getComputedStyle(document.body).fontFamily;
 const INK = { documented: "#fff", likely: "#aaa", maybe: "#888", family: "#666" };
@@ -233,7 +234,7 @@ function buildTree() {
     }
     return { name: cut(p.name), life: cut([life(p), maybesOf(p).length && count(maybesOf(p).length)].filter(Boolean).join(", ")), large: large.slice(0, 3) };
   }
-  const tree = h("div", { class: "tree", style: `width:${w}px;height:${ht}px` });
+  const tree = h("div", { class: "tree" });
   const nodes = [...at].map(([id, a]) => {
     const p = people.get(id);
     const node = { id, p, kind: status(p), x: PAD + a.gen * COL, y: TOP + a.y * ROW };
@@ -244,6 +245,8 @@ function buildTree() {
   const nodeOf = new Map(nodes.map((n) => [n.id, n])), nodeAt = new Map(nodes.map((n) => [n.el, n]));
   const letterAll = () => { const char = wide(); for (const n of nodes) n.text = letter(n.p, char); };
   letterAll();
+  // Free space above each box, for a first name when the box is too small to hold one.
+  for (const n of nodes) n.free = Math.min(...nodes.filter((o) => o.x === n.x && o.y < n.y).map((o) => n.y - o.y - 100), 1e4);
   // The headings stay at the top and keep their size at every zoom.
   const cols = Array.from({ length: gens }, () => h("span", {}));
   const box = h("div", { class: "graph" }, canvas, tree, h("div", { class: "cols" }, cols));
@@ -269,7 +272,7 @@ function buildTree() {
     const snap = moving ? (v) => v : (v) => Math.round(v * d) / d;
     ctx.setTransform(d, 0, 0, d, 0, 0);
     ctx.clearRect(0, 0, vw, vh);
-    tree.style.transform = `translate(${x}px,${y}px) scale(${k})`;
+    if (!moving) tree.style.transform = `translate(${x}px,${y}px) scale(${k})`;
 
     ctx.lineWidth = px;
     const nudge = Math.round(d) % 2 ? .5 / d : 0;
@@ -343,6 +346,24 @@ function buildTree() {
         n.text.large.forEach((s, i, all) => ctx.fillText(s, l + 12 * k, t + bh / 2 + (i - (all.length - 1) / 2) * 26 * k));
       }
     }
+    if (legible < 1) {
+      ctx.font = `10px ${FONT}`;
+      // Closest generations first; a name that would cover a box or another name is left out.
+      const taken = seen.map((n) => [n.at[0], n.at[1], 220 * k, n.at[2]]);
+      for (const n of [...seen].sort((a, b) => a.x - b.x)) {
+        const room = smooth(n.free * k, 12, 18), [l, t] = n.at, first = n.p.name.split(" ")[0];
+        if (!room) continue;
+        const long = ctx.measureText(first).width;
+        if (taken.some(([x2, y2, w2, h2]) => l < x2 + w2 && l + long > x2 && t - 12 < y2 + h2 && t - 2 > y2)) continue;
+        taken.push([l, t - 12, long + 4, 10]);
+        ctx.globalAlpha = room * (1 - legible) * .7;
+        ctx.fillStyle = "#000";
+        ctx.fillRect(l - 1, t - 13, long + 3, 12);
+        ctx.globalAlpha = dim(n) * room * (1 - legible);
+        ctx.fillStyle = "#fff";
+        ctx.fillText(first, l, t - 7);
+      }
+    }
     ctx.globalAlpha = 1;
     cols.forEach((c, g) => {
       const text = COL * k > 190 ? GENS[g] ?? `${g - 2} × great-grandparents` : COL * k > 34 ? (g < 3 ? ["You", "P", "GP"][g] : `${g - 2}×`) : "";
@@ -372,8 +393,15 @@ function buildTree() {
     const [vw, vh] = cam.size(), room = innerWidth <= 900 && !panel.hidden ? .4 : 1, k = Math.max(1, cam.cam.k);
     cam[now ? "set" : "fly"]({ k, x: vw / 2 - (n.x + 110) * k, y: vh * room / 2 - (n.y + 50) * k });
   }
-  tree.addEventListener("pointerover", (e) => { if (e.pointerType === "mouse") { hover = nodeAt.get(e.target)?.id ?? null; cam.repaint(); } });
-  tree.addEventListener("pointerleave", () => { hover = null; cam.repaint(); });
+  function under(e) {
+    const r = box.getBoundingClientRect(), { x, y, k } = cam.cam, wx = (e.clientX - r.left - x) / k, wy = (e.clientY - r.top - y) / k;
+    return nodes.find((n) => wx >= n.x && wx <= n.x + 220 && wy >= n.y && wy <= n.y + 100)?.id ?? null;
+  }
+  const point = (id) => { if (id !== hover) { hover = id; box.classList.toggle("over", !!id); box.title = id ? people.get(id).name : ""; cam.repaint(); } };
+  box.addEventListener("pointermove", (e) => { if (e.pointerType === "mouse" && !box.classList.contains("drag")) point(under(e)); });
+  box.addEventListener("pointerleave", () => point(null));
+  // A click from the keyboard has no position (detail 0) and goes to the button itself.
+  box.addEventListener("click", (e) => { const id = e.detail && under(e); if (id) go("tree", id); });
   // Tabbing to a box off screen: move the camera there, not the clipped element's own scroll.
   box.addEventListener("focusin", (e) => {
     box.scrollTo(0, 0);
@@ -393,11 +421,14 @@ function buildTree() {
     }
     cam.repaint();
   }
-  // First sight: you on the left, with the first few generations around you.
+  // First sight: you on the left with the first generations around you. A phone is too narrow for that, so it gets all of them.
   function start() {
-    const ys = nodes.filter((n) => n.x < PAD + 4 * COL).map((n) => n.y);
-    const [vw, vh] = cam.size(), k = Math.min(1, Math.max(.35, Math.min(vh / (Math.max(...ys) - Math.min(...ys) + 180), vw / (4 * COL))));
-    cam.set({ k, x: 0, y: vh / 2 - (nodeOf.get(data.root).y + 50) * k });
+    const [vw, vh] = cam.size(), phone = vw < 700;
+    const ys = nodes.filter((n) => n.x < PAD + 4 * COL).map((n) => n.y), top = Math.min(...ys), low = Math.max(...ys) + 100;
+    const k = Math.min(1, (vh - 72) / (phone ? ht - TOP : low - top), vw / (4 * COL));
+    if (phone) return cam.set({ k, x: 0, y: 48 - TOP * k });
+    const near = Math.max(.35, k);
+    cam.set({ k: near, x: 0, y: vh / 2 - (nodeOf.get(data.root).y + 50) * near });
   }
   // Arrow keys: right to a parent, left to the child, up and down within a generation.
   function near(id, key) {
@@ -408,7 +439,7 @@ function buildTree() {
     const d = key === "ArrowUp" ? -1 : 1;
     return [...at].filter(([, b]) => b.gen === a.gen && (b.y - a.y) * d > 0).sort((p, q) => (p[1].y - q[1].y) * d)[0]?.[0];
   }
-  return { box, key, light, focus, start, near, has: (id) => at.has(id), zoomBy: cam.zoomBy, fitAll };
+  return { box, key, light, focus, start, near, has: (id) => at.has(id), zoomBy: cam.zoomBy, repaint: cam.repaint, fitAll };
 }
 // The tree only draws ancestors (and your siblings). For anyone else, the closest relative who is in it.
 function spotFor(id) {
@@ -648,7 +679,7 @@ async function buildMap() {
   }
   new ResizeObserver(() => { if (box.clientWidth) cam.repaint(); }).observe(box);
   function start() { cam.set(fit(home)); setYear(null); }
-  return { box, focus, start, pause, zoomBy: cam.zoomBy, fitAll: () => cam.fly(fit(home)) };
+  return { box, focus, start, pause, zoomBy: cam.zoomBy, repaint: cam.repaint, fitAll: () => cam.fly(fit(home)) };
 }
 let mapReady;
 async function drawMap() {
@@ -1022,6 +1053,11 @@ addEventListener("keydown", (e) => {
   else return;
   e.preventDefault();
 });
+// A phone may empty a canvas while the page is in the background; draw it again on the way back.
+const redraw = () => { if (!document.hidden) { graph?.repaint(); atlas?.repaint(); } };
+document.addEventListener("visibilitychange", redraw);
+addEventListener("pageshow", redraw);
+addEventListener("focus", redraw);
 addEventListener("hashchange", render);
 render();
 
