@@ -30,3 +30,6 @@ apps/web/src/blog/posts.json
 # Worker secrets, including backups such as .dev.vars.bak
 .dev.vars*
 !.dev.vars.example
+
+# Family tool: private family data stays local, this repo is public
+apps/web/static/tools/family/data/

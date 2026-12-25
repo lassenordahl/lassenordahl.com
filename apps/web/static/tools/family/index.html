@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>family tree - lasse's website</title>
+<link rel="stylesheet" href="/tools/_ld/ld.css">
+<link rel="stylesheet" href="family.css">
+</head>
+<body>
+<header>
+  <a class="back" href="/tools/">← Tools</a>
+  <h1>Family tree</h1>
+  <nav id="views" class="ld-chips" aria-label="Views">
+    <button class="ld-chip" data-view="tree">Tree</button>
+    <button class="ld-chip" data-view="map">Map</button>
+    <button class="ld-chip" data-view="timeline">Timeline</button>
+    <button class="ld-chip" data-view="records">Records</button>
+    <button class="ld-chip" data-view="open">Open questions</button>
+  </nav>
+  <input id="search" type="search" placeholder="Search" aria-label="Search people, places and records" autocomplete="off">
+</header>
+<main id="main"></main>
+<aside id="panel" aria-label="Details" hidden></aside>
+<dialog id="viewer" aria-label="Record"></dialog>
+<script type="module" src="family.js"></script>
+</body>
+</html>
