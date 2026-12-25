@@ -19,6 +19,12 @@ header h1 { font-size: var(--ld-h2); white-space: nowrap; }
 .page h2:first-child { margin-top: 0; }
 .dim { color: var(--ld-ink-3); }
 
+.is-locked #views, .is-locked #search { display: none; }
+.lock { max-width: 280px; margin: 20vh auto 0; padding: 0 24px; }
+.lock div { display: flex; gap: 8px; margin: 8px 0; }
+.lock input { flex: 1; min-width: 0; padding: 6px 12px; background: var(--ld-bg); color: var(--ld-ink); border: 1px solid var(--ld-rule); border-radius: 0; font: 16px var(--ld-font); }
+.lock p { font-size: var(--ld-ui); }
+
 /* Tree */
 .tree { position: relative; cursor: grab; }
 .tree.drag { cursor: grabbing; user-select: none; }

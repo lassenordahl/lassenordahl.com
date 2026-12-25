@@ -1,4 +1,4 @@
-// Family tree. Data lives in data/family.json, which is gitignored: this repo is public.
+// Family tree. This repo is public, so the family data is only here encrypted.
 // { root, people[], places[], documents[], events[], questions[] }
 const $ = (s, el = document) => el.querySelector(s);
 const main = $("#main"), panel = $("#panel"), viewer = $("#viewer"), search = $("#search");
@@ -15,14 +15,66 @@ function h(tag, props = {}, ...kids) {
   return el;
 }
 
+// The public site only has locked/: the same data, encrypted with the family password (AES-GCM).
+// data/ is the plain copy, on Lasse's machine only. Add ?locked to test the locked version there.
+const LOCAL = ["localhost", "127.0.0.1"].includes(location.hostname) && !location.search.includes("locked");
+const bytes = (s) => new TextEncoder().encode(s);
+let key;
+async function makeKey(password) {
+  const raw = await crypto.subtle.importKey("raw", bytes(password), "PBKDF2", false, ["deriveKey"]);
+  return crypto.subtle.deriveKey({ name: "PBKDF2", hash: "SHA-256", salt: bytes("lassenordahl.com/tools/family"), iterations: 600000 },
+    raw, { name: "AES-GCM", length: 256 }, false, ["decrypt"]);
+}
+async function unlock(file, withKey = key) {
+  const res = await fetch(`locked/${file}`);
+  if (!res.ok) throw new Error(`${file}: ${res.status}`);
+  const buf = await res.arrayBuffer();
+  return crypto.subtle.decrypt({ name: "AES-GCM", iv: buf.slice(0, 12) }, withKey, buf.slice(12));
+}
+async function open(password) {
+  const k = await makeKey(password.trim().toLowerCase());
+  const plain = await unlock("family.enc", k);
+  key = k;
+  return JSON.parse(new TextDecoder().decode(plain));
+}
+const remember = {
+  get: () => { try { return localStorage.getItem("family-password"); } catch { return null; } },
+  set: (v) => { try { localStorage.setItem("family-password", v); } catch { /* private window: ask again next time */ } },
+};
+function askPassword() {
+  document.body.classList.add("is-locked");
+  return new Promise((done) => {
+    const input = h("input", { id: "password", type: "password", autocomplete: "current-password", required: true });
+    const note = h("p", { class: "dim", role: "status" });
+    const button = h("button", { class: "ld-chip" }, "Open");
+    main.replaceChildren(h("form", {
+      class: "lock",
+      onsubmit: async (e) => {
+        e.preventDefault();
+        button.disabled = true;
+        note.textContent = "";
+        try {
+          const opened = await open(input.value);
+          remember.set(input.value);
+          document.body.classList.remove("is-locked");
+          main.replaceChildren();
+          done(opened);
+        } catch (err) {
+          note.textContent = err.name === "OperationError" ? "That password didn't work." : "The page couldn't load. Try again.";
+          input.select();
+        }
+        button.disabled = false;
+      },
+    }, h("label", { for: "password" }, "Password"), h("div", {}, input, button), note));
+    input.focus();
+  });
+}
+
 let data;
-try {
-  const res = await fetch("data/family.json", { cache: "no-store" });
-  if (!res.ok) throw new Error(res.status);
-  data = await res.json();
-} catch {
-  main.append(h("div", { class: "page" }, h("p", {}, "The family data isn't on this copy of the site.")));
-  throw new Error("data/family.json is missing");
+if (LOCAL) data = await (await fetch("data/family.json", { cache: "no-store" })).json();
+else {
+  const saved = remember.get();
+  data = (saved && await open(saved).catch(() => null)) || await askPassword();
 }
 const byId = (list) => new Map((list ?? []).map((x) => [x.id, x]));
 const people = byId(data.people), places = byId(data.places), docs = byId(data.documents);
@@ -353,10 +405,22 @@ function drawPanel(id) {
   panel.scrollTop = 0;
 }
 
+const scans = new Map();
+function scanUrl(file) {
+  if (LOCAL) return Promise.resolve(`data/${file}`);
+  if (!scans.has(file)) {
+    const url = unlock(file.replace("scans/", "").replace(".webp", ".enc")).then((b) => URL.createObjectURL(new Blob([b], { type: "image/webp" })));
+    url.catch(() => scans.delete(file));
+    scans.set(file, url);
+  }
+  return scans.get(file);
+}
+
 function openDoc(id) {
   const d = docs.get(id);
   const block = (t, s) => s ? [h("h3", {}, t), h("p", {}, s)] : [];
-  const pic = d.file && h("div", { class: "pic" }, h("img", { src: `data/${d.file}`, alt: d.title }));
+  const pic = d.file && h("div", { class: "pic" }, h("img", { alt: d.title }));
+  if (pic) scanUrl(d.file).then((src) => { $("img", pic).src = src; }, () => pic.replaceChildren(h("p", { class: "dim" }, "The scan couldn't load.")));
   pic?.addEventListener("click", () => pic.classList.toggle("big"));
   viewer.replaceChildren(
     h("button", { class: "ld-chip close", "aria-label": "Close record", onclick: () => viewer.close() }, "×"),
@@ -409,7 +473,7 @@ addEventListener("hashchange", render);
 render();
 
 // On this machine only: reload when the data file changes, so research shows up as it lands.
-if (location.hostname === "localhost" || location.hostname === "127.0.0.1") {
+if (LOCAL) {
   let seen;
   setInterval(async () => {
     const res = await fetch("data/family.json", { method: "HEAD", cache: "no-store" }).catch(() => null);
