@@ -1,6 +1,7 @@
 /* Arm view of the site: the page floats in 3D between two layers of arm. */
 
 .arm-stage {
+  --side: 187px; /* the readout on the left and the small window on the right */
   position: fixed;
   inset: 0;
   z-index: 100;
@@ -61,6 +62,7 @@
   position: absolute;
   left: 24px;
   bottom: 24px;
+  width: var(--side);
   color: #666;
   line-height: 1.5;
   pointer-events: none;
@@ -92,7 +94,7 @@
   position: absolute;
   right: 24px;
   bottom: 24px;
-  width: 320px;
+  width: var(--side);
   color: #666;
   cursor: pointer;
 }
@@ -142,9 +144,9 @@
 }
 
 /* The small window fades away when the screen has no room for it beside the
-   page: the 608px column, plus on each side the window (320px), its 24px margin
+   page: the 608px column, plus on each side the window (--side), its 24px margin
    and a 24px gap. V still swaps the views. */
-@media (max-width: 1343px) {
+@media (max-width: 1077px) {
   .arm-stage .arm-inset {
     opacity: 0;
     visibility: hidden;
