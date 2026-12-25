@@ -89,6 +89,7 @@ const people = byId(data.people), places = byId(data.places), docs = byId(data.d
 
 const CONFIDENCE = {
   documented: "Backed by records",
+  likely: "Likely: the records fit, but one link is unproven",
   family: "Told by the family",
   maybe: "Maybe: depends on a link nobody has proven yet",
 };
@@ -105,7 +106,7 @@ for (const queue = [data.root]; queue.length;) {
   }
 }
 const maybesOf = (p) => maybes.get(p.id) ?? (p.maybe ? [p.id] : []);
-const status = (p) => maybesOf(p).length ? "maybe" : ["documented", "probable"].includes(p.confidence) ? "documented" : "family";
+const status = (p) => maybesOf(p).length ? "maybe" : p.confidence === "documented" ? "documented" : p.confidence === "probable" ? "likely" : "family";
 const count = (n) => `${n} maybe${n === 1 ? "" : "s"}`;
 const life = (p) => {
   if (p.living) return "Living";

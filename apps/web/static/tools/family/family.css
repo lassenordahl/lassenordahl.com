@@ -47,6 +47,8 @@ header h1 { font-size: var(--ld-h2); white-space: nowrap; }
 .node.documented { border-color: var(--ld-ink); }
 .tree path.maybe { stroke-dasharray: 4 4; }
 .node.maybe { border-style: dashed; border-color: var(--ld-ink-3); }
+.node.likely { border-color: var(--ld-ink-2); }
+.key .likely { border-color: var(--ld-ink-2); }
 .node:hover, .node.on { background: var(--ld-ink); color: var(--ld-bg); border-color: var(--ld-ink); }
 .node:hover span, .node.on span { color: #444; }
 .key { position: sticky; left: 0; bottom: 0; box-sizing: border-box; width: 100%; display: flex; flex-wrap: wrap; gap: 4px 24px; background: var(--ld-bg); color: var(--ld-ink-3); padding: 12px var(--ld-gutter); border-top: 1px solid var(--ld-hover); }
